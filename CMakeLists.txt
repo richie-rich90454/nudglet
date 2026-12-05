@@ -1,0 +1,86 @@
+cmake_minimum_required(VERSION 3.28)
+
+project(Nudglet VERSION 0.1.0 LANGUAGES CXX)
+
+include(CTest)
+
+option(NUDGLET_BUILD_TESTS "Build Nudglet automated tests" ${BUILD_TESTING})
+
+find_package(CLI11 CONFIG QUIET)
+if(TARGET CLI11::CLI11)
+    set(NUDGLET_CLI11_TARGET CLI11::CLI11)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(CLI11 REQUIRED IMPORTED_TARGET cli11)
+    set(NUDGLET_CLI11_TARGET PkgConfig::CLI11)
+endif()
+
+find_package(nlohmann_json CONFIG QUIET)
+if(TARGET nlohmann_json::nlohmann_json)
+    set(NUDGLET_JSON_TARGET nlohmann_json::nlohmann_json)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(NLOHMANN_JSON REQUIRED IMPORTED_TARGET nlohmann_json)
+    set(NUDGLET_JSON_TARGET PkgConfig::NLOHMANN_JSON)
+endif()
+
+find_package(spdlog CONFIG REQUIRED)
+
+add_library(nudglet_core
+    core/src/diagnostics/drive_preflight.cpp
+    core/src/diagnostics/file_identity.cpp
+)
+
+target_include_directories(nudglet_core
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/core/include>
+        $<INSTALL_INTERFACE:include>
+)
+
+target_compile_features(nudglet_core PUBLIC cxx_std_20)
+set_target_properties(nudglet_core PROPERTIES CXX_EXTENSIONS OFF)
+
+if(MSVC)
+    target_compile_options(nudglet_core PRIVATE /W4 /permissive- /EHsc)
+else()
+    target_compile_options(nudglet_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+endif()
+
+add_executable(nudglet app/cli/main.cpp)
+target_compile_features(nudglet PRIVATE cxx_std_20)
+set_target_properties(nudglet PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(nudglet
+    PRIVATE
+        nudglet_core
+        ${NUDGLET_CLI11_TARGET}
+        ${NUDGLET_JSON_TARGET}
+        spdlog::spdlog
+)
+
+if(NUDGLET_BUILD_TESTS)
+    find_package(Catch2 3 CONFIG REQUIRED)
+
+    add_executable(nudglet_core_tests
+        tests/diagnostics_test.cpp
+    )
+    target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
+    set_target_properties(nudglet_core_tests PROPERTIES CXX_EXTENSIONS OFF)
+    target_link_libraries(nudglet_core_tests
+        PRIVATE
+            nudglet_core
+            Catch2::Catch2WithMain
+    )
+
+    include(Catch)
+    catch_discover_tests(nudglet_core_tests)
+endif()
+
+include(GNUInstallDirs)
+install(TARGETS nudglet nudglet_core
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+install(DIRECTORY core/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+include(CPack)

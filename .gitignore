@@ -78,6 +78,7 @@ compile_commands.json
 
 # vcpkg
 vcpkg_installed/
+.tools/vcpkg/
 
 # debug information files
 *.dwo
