@@ -77,20 +77,26 @@ TEST_CASE("File Identity Doctor accepts a valid signature with a supported exten
 TEST_CASE("File Identity Doctor distinguishes truncated, empty, and unknown files") {
     TemporaryDirectory temporary_directory;
     const auto truncated_path = temporary_directory.path() / "partial.pdf";
+    const auto incomplete_header_path = temporary_directory.path() / "incomplete-header.pdf";
     const auto empty_path = temporary_directory.path() / "empty.bin";
     const auto unknown_path = temporary_directory.path() / "data.bin";
     write_bytes(truncated_path, "%PDF");
+    write_bytes(incomplete_header_path, "%PDF-");
     write_bytes(empty_path, "");
     write_bytes(unknown_path, "not a recognized signature");
 
     const auto truncated = nudglet::diagnostics::inspect_file_identity(truncated_path);
+    const auto incomplete_header = nudglet::diagnostics::inspect_file_identity(incomplete_header_path);
     const auto empty = nudglet::diagnostics::inspect_file_identity(empty_path);
     const auto unknown = nudglet::diagnostics::inspect_file_identity(unknown_path);
 
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(truncated));
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(incomplete_header));
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(empty));
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(unknown));
     CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(truncated).state ==
+          nudglet::diagnostics::FileIdentityState::probable_truncated_signature);
+    CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(incomplete_header).state ==
           nudglet::diagnostics::FileIdentityState::probable_truncated_signature);
     CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(empty).state ==
           nudglet::diagnostics::FileIdentityState::empty);

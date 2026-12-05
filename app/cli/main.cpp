@@ -2,6 +2,7 @@
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/operation/operation_result.h"
+#include "nudglet/utility/utf8.h"
 
 #include <CLI/CLI.hpp>
 #include <nlohmann/json.hpp>
@@ -23,13 +24,8 @@ using nudglet::diagnostics::DriveTarget;
 using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
 
-[[nodiscard]] std::string to_utf8(const std::filesystem::path& path) {
-    const auto value = path.generic_u8string();
-    return {reinterpret_cast<const char*>(value.data()), value.size()};
-}
-
 [[nodiscard]] json to_json(const FileIdentityReport& report) {
-    return {{"path", to_utf8(report.path)},
+    return {{"path", nudglet::utility::to_utf8(report.path.generic_u8string())},
             {"state", nudglet::diagnostics::to_string(report.state)},
             {"format", report.format_name},
             {"expected_extensions", report.expected_extensions},
@@ -84,8 +80,8 @@ void print_identity(const FileIdentityReport& report, bool as_json) {
         return;
     }
 
-    std::cout << to_utf8(report.path) << ": " << report.format_name << " ("
-              << nudglet::diagnostics::to_string(report.state) << ")\n"
+    std::cout << nudglet::utility::to_utf8(report.path.generic_u8string()) << ": " << report.format_name
+              << " (" << nudglet::diagnostics::to_string(report.state) << ")\n"
               << report.explanation << '\n';
     if (report.extension_mismatch) {
         std::cout << "Actual extension: " << report.actual_extension << "\nExpected: ";

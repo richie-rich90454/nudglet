@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/diagnostics/drive_preflight.h"
+#include "nudglet/utility/utf8.h"
 
 #include <algorithm>
 #include <string_view>
@@ -16,10 +17,6 @@ namespace {
 
 [[nodiscard]] bool uses_case_insensitive_names(DriveTarget target) noexcept {
     return target != DriveTarget::linux;
-}
-
-[[nodiscard]] std::string to_utf8(const std::u8string& value) {
-    return {reinterpret_cast<const char*>(value.data()), value.size()};
 }
 
 [[nodiscard]] std::size_t utf16_code_unit_count(std::string_view text) noexcept {
@@ -56,7 +53,7 @@ namespace {
 }
 
 [[nodiscard]] std::size_t path_length(const std::filesystem::path& path, DriveTarget target) {
-    const auto text = to_utf8(path.generic_u8string());
+    const auto text = utility::to_utf8(path.generic_u8string());
     if (target == DriveTarget::windows || target == DriveTarget::fat32) {
         return utf16_code_unit_count(text);
     }
@@ -136,7 +133,7 @@ void add_issue(DrivePreflightReport& report, const DrivePreflightOptions& option
 }
 
 [[nodiscard]] std::string relative_path_text(const std::filesystem::path& path) {
-    return to_utf8(path.generic_u8string());
+    return utility::to_utf8(path.generic_u8string());
 }
 
 } // namespace
@@ -144,7 +141,7 @@ void add_issue(DrivePreflightReport& report, const DrivePreflightOptions& option
 std::vector<DrivePreflightIssue> validate_filename(const std::filesystem::path& relative_path,
                                                    const DrivePreflightOptions& options) {
     std::vector<DrivePreflightIssue> issues;
-    const auto filename = to_utf8(relative_path.filename().u8string());
+    const auto filename = utility::to_utf8(relative_path.filename().u8string());
     const auto full_path_length = path_length(relative_path, options.target);
     const auto max_path_length =
         options.max_path_length == 0 ? default_path_limit(options.target) : options.max_path_length;
@@ -242,7 +239,7 @@ OperationResult<DrivePreflightReport> preflight_directory(const std::filesystem:
         const auto entry_path = iterator->path();
         const auto relative_path = entry_path.lexically_relative(root);
         const auto relative_text = relative_path_text(relative_path);
-        const auto filename_text = to_utf8(entry_path.filename().u8string());
+        const auto filename_text = utility::to_utf8(entry_path.filename().u8string());
 
         const auto symlink = iterator->is_symlink(filesystem_error);
         if (filesystem_error) {

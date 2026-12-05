@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/utility/utf8.h"
 
 #include <algorithm>
 #include <array>
@@ -13,12 +14,16 @@
 namespace nudglet::diagnostics {
 namespace {
 
+enum class HeaderValidation { none, pdf_version };
+
 struct Signature {
     std::string_view name;
     std::string_view bytes;
     std::size_t offset;
     std::initializer_list<std::string_view> extensions;
     std::string_view required_prefix{};
+    std::size_t minimum_size{};
+    HeaderValidation validation{HeaderValidation::none};
 };
 
 constexpr std::string_view kWebp = "WEBP";
@@ -54,7 +59,7 @@ constexpr std::string_view kCab{"MSCF", 4};
 constexpr std::string_view kIco{"\0\0\x01\0", 4};
 
 constexpr std::array<Signature, 29> kSignatures{{
-    {"PDF document", kPdf, 0, {".pdf"}},
+    {"PDF document", kPdf, 0, {".pdf"}, {}, 8, HeaderValidation::pdf_version},
     {"PNG image", kPng, 0, {".png"}},
     {"JPEG image", kJpeg, 0, {".jpg", ".jpeg", ".jpe"}},
     {"GIF image", kGif87a, 0, {".gif"}},
@@ -105,12 +110,12 @@ constexpr std::array<Signature, 29> kSignatures{{
 }
 
 [[nodiscard]] std::string path_text(const std::filesystem::path& path) {
-    const auto extension = path.extension().u8string();
-    return {reinterpret_cast<const char*>(extension.data()), extension.size()};
+    return utility::to_utf8(path.extension().u8string());
 }
 
 [[nodiscard]] bool bytes_match(std::string_view bytes, const Signature& signature) noexcept {
-    if (bytes.size() < signature.offset + signature.bytes.size()) {
+    const auto minimum_size = std::max(signature.minimum_size, signature.offset + signature.bytes.size());
+    if (bytes.size() < minimum_size) {
         return false;
     }
     if (!signature.required_prefix.empty() &&
@@ -118,14 +123,25 @@ constexpr std::array<Signature, 29> kSignatures{{
          bytes.substr(0, signature.required_prefix.size()) != signature.required_prefix)) {
         return false;
     }
-    return bytes.substr(signature.offset, signature.bytes.size()) == signature.bytes;
+    if (bytes.substr(signature.offset, signature.bytes.size()) != signature.bytes) {
+        return false;
+    }
+    if (signature.validation == HeaderValidation::pdf_version) {
+        return bytes[5] >= '0' && bytes[5] <= '9' && bytes[6] == '.' && bytes[7] >= '0' && bytes[7] <= '9';
+    }
+    return true;
 }
 
 [[nodiscard]] bool is_probable_truncated_match(std::string_view bytes, const Signature& signature) noexcept {
-    if (signature.offset != 0 || bytes.empty() || bytes.size() >= signature.bytes.size()) {
+    if (signature.offset != 0 || bytes.empty()) {
         return false;
     }
-    return signature.bytes.substr(0, bytes.size()) == bytes;
+    const auto minimum_size = std::max(signature.minimum_size, signature.bytes.size());
+    if (bytes.size() >= minimum_size) {
+        return false;
+    }
+    const auto comparable_size = std::min(bytes.size(), signature.bytes.size());
+    return signature.bytes.substr(0, comparable_size) == bytes.substr(0, comparable_size);
 }
 
 [[nodiscard]] bool extension_is_expected(std::string_view actual, const std::vector<std::string>& expected) {
