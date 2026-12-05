@@ -1,0 +1,189 @@
+# Nudglet Implementation Status
+
+This tracker records verified implementation state against `FULL_PLAN.md`. A capability is not complete until its behavior, validation, failure handling, tests, UI and CLI integration, output verification, and documentation meet the definition of done.
+
+## Current milestone
+
+**Phase 0 — Foundation and Phase 1 file diagnostics (in progress).** Initial inspection found only the product specification, GPL-3.0-only license, and `.gitignore`. A C++20 core and CLI now build locally; File Identity & Signature Doctor and Cross-Platform Drive Preflight are the first active capability implementations.
+
+## Environment and foundation
+
+| Requirement | Status | Evidence / next step |
+|---|---|---|
+| Repository inspection and preservation | Complete | Clean `main` branch at initial inspection; existing `FULL_PLAN.md`, `LICENSE`, and `.gitignore` preserved. |
+| C++20 compiler | Tested | GCC 16.2 compiled the core, CLI, and tests. Clang 23 is available; MSVC `cl.exe` was not found. |
+| CMake and Ninja | Tested | CMake 4.4.2 configured and built the project with Ninja 1.13.2. |
+| vcpkg manifest tooling | In progress | Added a pinned registry baseline and repository-local bootstrap scripts; vcpkg was not available locally, so the manifest build has not been run. |
+| FLTK 1.4.5 and FLUID | Not started | Neither FLTK nor FLUID was found through the current package lookup. |
+| Core library and capability registry | In progress | `nudglet_core` contains file-signature and directory-portability diagnostics; the 100-entry descriptor registry remains to be implemented. |
+| Shared operation, validation, cancellation, and result model | In progress | Added typed operation errors and a stop-token cancellation seam used by the directory scan; planning, progress, artifacts, and output verification remain. |
+| CLI11 command-line application | In progress | Shared-core commands provide human-readable and JSON output for file identification and portability checks; batch input, stdin, shell completion, and the remaining operations are outstanding. |
+| FLTK desktop shell | Not started | Build after FLTK is available; keep processing logic in the shared core. |
+| Worker process and versioned IPC | Not started | Add worker lifecycle, bounded messages, cancellation, and cleanup. |
+| Temporary artifact handling | Not started | Use randomized application-specific paths and preserve originals. |
+| Automated tests and CTest | In progress | Eleven Catch2 behavior tests pass on Windows with MSYS2 GCC 16.2; one case-collision test is skipped because the local filesystem is case-insensitive. CLI JSON and exit codes were manually exercised. Cross-platform, integration, and broader capability coverage remain. |
+| CI and packaging foundation | Not started | Add Windows, macOS, and Linux build paths after local build is established. |
+| Security, privacy, and license inventory | Not started | Maintain accurate records; make no unsupported compliance claims. |
+| Memory and performance measurements | Not started | Measure release builds; do not report estimates as measurements. |
+| Required repository documentation | In progress | Added README, CONTRIBUTING, SECURITY, and a preliminary dependency notice. Exact resolved dependency versions and release notices remain to be audited. |
+
+## Capability catalog
+
+Statuses use the vocabulary from the implementation directive. Names and scope below mirror the authoritative catalog. A capability stays in progress until its full behavior, validation, tests, UI and CLI integration, output verification, and documentation are complete.
+
+### A. Screen, scanning, and visual extraction
+
+| # | Capability | Status |
+|---:|---|---|
+| 1 | Universal Code Reader | Not started |
+| 2 | QR & Barcode Payload Builder | Not started |
+| 3 | Screen-to-Table Extractor | Not started |
+| 4 | Scrolling Capture Stitcher | Not started |
+| 5 | Scan Batch Deskewer | Not started |
+| 6 | Document Photo Rectifier | Not started |
+| 7 | Share Check | Not started |
+| 8 | Redaction Verifier | Not started |
+| 9 | Visual Difference & Alignment | Not started |
+| 10 | Visual Duplicate Clusterer | Not started |
+
+### B. PDF and document diagnostics
+
+| # | Capability | Status |
+|---:|---|---|
+| 11 | Upload Doctor | Not started |
+| 12 | Keep This Page Sharp | Not started |
+| 13 | Table Rescue | Not started |
+| 14 | PDF Structure Doctor | Not started |
+| 15 | Searchable PDF Maker | Not started |
+| 16 | True PDF Redaction | Not started |
+| 17 | PDF Geometry Normalizer | Not started |
+| 18 | PDF Font & Glyph Auditor | Not started |
+| 19 | PDF Form & Annotation Integrity Doctor | Not started |
+| 20 | PDF Submission Preflight | Not started |
+
+### C. Image integrity, metadata, and watermarks
+
+| # | Capability | Status |
+|---:|---|---|
+| 21 | Image Metadata & Privacy Auditor | Not started |
+| 22 | Watermark Studio | Not started |
+| 23 | Authorized Visible Watermark Cleanup | Not started |
+| 24 | AI Provenance Inspector | Not started |
+| 25 | Image Color Profile Doctor | Not started |
+| 26 | Alpha Edge & Halo Repair | Not started |
+| 27 | Image Format Compatibility Doctor | Not started |
+| 28 | Animated Image Integrity Doctor | Not started |
+| 29 | EXIF Timestamp & Timezone Corrector | Not started |
+| 30 | Image Print-Size Preflight | Not started |
+
+### D. Text, writing, and document content
+
+| # | Capability | Status |
+|---:|---|---|
+| 31 | Unicode Detective | Not started |
+| 32 | Text Cleanup | Not started |
+| 33 | Natural Rewrite / AI Humanizer | Not started |
+| 34 | Terminology Consistency Auditor | Not started |
+| 35 | Text Compare & Merge | Not started |
+| 36 | Citation & DOI Auditor | Not started |
+| 37 | Markdown Repair & Linter | Not started |
+| 38 | Markdown Asset & Link Auditor | Not started |
+| 39 | Email Thread Cleaner | Not started |
+| 40 | Text & Document Secret Scrubber | Not started |
+
+### E. Structured data and developer utilities
+
+| # | Capability | Status |
+|---:|---|---|
+| 41 | Structured Data Workbench | Not started |
+| 42 | CSV Repair | Not started |
+| 43 | CSV Locale & Type Normalizer | Not started |
+| 44 | JSONL / NDJSON Repair | Not started |
+| 45 | JSON Schema Inference & Validator | Not started |
+| 46 | Regex Workbench | Not started |
+| 47 | Encoding & Line Ending Doctor | Not started |
+| 48 | JWT / JWS Inspector | Not started |
+| 49 | PEM & Certificate Bundle Inspector | Not started |
+| 50 | OpenAPI Contract Diff | Not started |
+
+### F. Project diagnostics and engineering workflows
+
+| # | Capability | Status |
+|---:|---|---|
+| 51 | Secret Scanner | Not started |
+| 52 | Log Timeline Correlator | Not started |
+| 53 | Stack Trace Organizer | Not started |
+| 54 | Git Patch & Conflict Inspector | Not started |
+| 55 | Configuration File Doctor | Not started |
+| 56 | Dependency License & SBOM Auditor | Not started |
+| 57 | SQL Schema & Migration Diff | Not started |
+| 58 | Build Log Root-Cause Extractor | Not started |
+| 59 | Binary & Hex Inspector | Not started |
+| 60 | Release Artifact Preflight | Not started |
+
+### G. Links, web diagnostics, and network content
+
+| # | Capability | Status |
+|---:|---|---|
+| 61 | Link Rescue | Not started |
+| 62 | Redirect Chain Auditor | Not started |
+| 63 | Domain Homograph Inspector | Not started |
+| 64 | Batch Link Extractor & Deduplicator | Not started |
+| 65 | Broken Link Checker | Not started |
+| 66 | HAR Privacy Sanitizer | Not started |
+| 67 | HAR Timeline Explorer | Not started |
+| 68 | HTTP Response Diagnoser | Not started |
+| 69 | DNS & TLS Diagnoser | Not started |
+| 70 | URL Query Inspector & Diff | Not started |
+
+### H. Files, archives, and cross-platform compatibility
+
+| # | Capability | Status |
+|---:|---|---|
+| 71 | File Identity & Signature Doctor | In progress |
+| 72 | File & Folder Content Diff | Not started |
+| 73 | Archive Inspector | Not started |
+| 74 | Archive Safety Preflight | Not started |
+| 75 | Cross-Platform Drive Preflight | In progress |
+| 76 | Filename Portability & Collision Resolver | Not started |
+| 77 | Exact Duplicate Finder | Not started |
+| 78 | Near-Duplicate Document Finder | Not started |
+| 79 | Verified File Splitter & Joiner | Not started |
+| 80 | Folder Snapshot & Manifest | Not started |
+
+### I. Media and specialized content diagnostics
+
+| # | Capability | Status |
+|---:|---|---|
+| 81 | Audio Transcriber | Not started |
+| 82 | Subtitle Synchronizer | Not started |
+| 83 | Subtitle Encoding & Format Repair | Not started |
+| 84 | Audio Silence & Gap Inspector | Not started |
+| 85 | Loudness & Clipping Auditor | Not started |
+| 86 | Media Compatibility Doctor | Not started |
+| 87 | Video Frame Contact Sheet & Extractor | Not started |
+| 88 | Media Metadata Privacy Cleaner | Not started |
+| 89 | Corrupt Media Triage | Not started |
+| 90 | Audio/Video Synchronization Diagnoser | Not started |
+
+### J. Transfer, personal data, and workflows
+
+| # | Capability | Status |
+|---:|---|---|
+| 91 | Local Network Drop | Not started |
+| 92 | Cross-Device Handoff | Not started |
+| 93 | VCF Contact Repair & Deduplicator | Not started |
+| 94 | ICS Calendar Repair & Deduplicator | Not started |
+| 95 | Email Archive Attachment Extractor | Not started |
+| 96 | Email Authentication Header Analyzer | Not started |
+| 97 | Submission Package Validator | Not started |
+| 98 | Quick Capture Shelf | Not started |
+| 99 | Workflow Composer | Not started |
+| 100 | Batch Action Queue | Not started |
+
+## Immediate next tasks
+
+1. Establish the desktop build using the specified FLTK 1.4.5/FLUID stack; investigate a pinned, checksummed local dependency route because the current environment has neither FLTK nor FLUID.
+2. Add the 100-entry lightweight capability registry and expand the shared operation model without initializing heavy engines.
+3. Complete and integrate the first file diagnostics into the GUI, then continue with Unicode Detective, Link Rescue, and the remaining Phase 1 hero capabilities.
+4. Resolve the pinned vcpkg manifest build and add cross-platform CI without changing global toolchains.
