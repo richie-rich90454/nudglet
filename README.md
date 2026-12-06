@@ -6,12 +6,13 @@ Nudglet is a local-first native desktop utility suite written in C++20. Its full
 
 ## Current development state
 
-The current build produces a command-line application and shared C++ core. Three diagnostics and one text cleanup operation are available:
+The current build produces a command-line application and shared C++ core. Three diagnostics and two text operations are available:
 
 - `file identify` checks a file header against common format signatures and reports extension mismatches.
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
 - `text unicode-detect` reports invisible, unusual, nonbreaking, bidi-control, and confusable Unicode characters and checks NFC and NFKC normalization.
 - `text cleanup` normalizes whitespace and line endings, removes copied formatting artifacts and adjacent duplicate lines, fixes common Markdown list spacing, and joins wrapped prose.
+- `text rewrite` analyzes sentence length, repeated wording, and English readability, then offers a deterministic rewrite preview for safe concision edits.
 - `capabilities list` shows all 100 catalog entries with their current implementation states.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
@@ -51,6 +52,8 @@ nudglet text unicode-detect --file ./notes.txt --json
 cat ./notes.txt | nudglet text unicode-detect --stdin --json
 nudglet text cleanup --file ./notes.txt --json
 cat ./notes.txt | nudglet text cleanup --stdin
+nudglet text rewrite --file ./draft.txt --json
+cat ./draft.txt | nudglet text rewrite --stdin --text-only
 nudglet capabilities list --search unicode --json
 ```
 
@@ -59,6 +62,8 @@ nudglet capabilities list --search unicode --json
 `text unicode-detect` accepts a UTF-8 argument, `--file PATH`, or `--stdin`, and exits with status 1 when it finds suspicious characters or text that is not NFC or NFKC normalized. It rejects invalid UTF-8 and inputs over 1 MiB. Confusable findings are candidates for review, not claims of malicious intent.
 
 `text cleanup` accepts the same input sources, rejects invalid UTF-8, limits input to 1 MiB and 100,000 lines, and writes cleaned text to standard output without changing the source. Its JSON output includes the cleaned text and byte/change counts. By default it straightens typographic quotes, removes soft hyphens and zero-width copy artifacts, collapses repeated spaces and blank lines, removes adjacent duplicate lines, normalizes Markdown list spacing, and joins wrapped prose. Fenced and indented code lines are preserved. Use `--quotes preserve`, `--keep-copy-artifacts`, `--keep-duplicate-lines`, or `--no-join-wrapped-lines` to retain those parts of the input.
+
+`text rewrite` accepts the same input sources, rejects invalid UTF-8, and limits input to 1 MiB, 200,000 words, and 100,000 sentences. It reports repeated words and sentences, long sentences, sentence-length variation, and deterministic concision suggestions. The report returns at most 10,000 findings and marks the report when that limit is reached. The rewritten preview applies only adjacent repeated-word removal and the listed phrase substitutions; it never changes the source. English Flesch scores use an approximate syllable heuristic and are computed only for text with ASCII letters, so they may be misleading for non-English writing. Use `--json` for structured output or `--text-only` for just the preview. This build performs local deterministic analysis and does not provide AI rewriting.
 
 `capabilities list` is a lightweight catalog; entries marked `not_started` describe planned capabilities and are not available for processing. Implementation state is separate from metadata completeness: empty formats or platform lists on entries with incomplete metadata mean those details have not yet been declared or verified.
 

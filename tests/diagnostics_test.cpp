@@ -2,11 +2,13 @@
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_model.h"
 #include "nudglet/operation/operation_result.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -68,8 +70,9 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(unicode->descriptor.implementation_state ==
           nudglet::capabilities::ImplementationState::in_progress);
     CHECK(unicode->descriptor.metadata_complete);
-    for (const auto identifier : {"nudglet.capability.031", "nudglet.capability.032",
-                                  "nudglet.capability.071", "nudglet.capability.075"}) {
+    for (const auto identifier :
+         {"nudglet.capability.031", "nudglet.capability.032", "nudglet.capability.033",
+          "nudglet.capability.071", "nudglet.capability.075"}) {
         const auto* capability = nudglet::capabilities::find_capability(identifier);
         REQUIRE(capability != nullptr);
         const auto& permissions = capability->descriptor.required_permissions;
@@ -82,6 +85,13 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(text_cleanup->descriptor.implementation_state ==
           nudglet::capabilities::ImplementationState::in_progress);
     CHECK(text_cleanup->descriptor.metadata_complete);
+
+    const auto* natural_rewrite = nudglet::capabilities::find_capability("nudglet.capability.033");
+    REQUIRE(natural_rewrite != nullptr);
+    CHECK(natural_rewrite->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(natural_rewrite->descriptor.metadata_complete);
+    CHECK(natural_rewrite->descriptor.supports_preview);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -265,6 +275,121 @@ TEST_CASE("Text Cleanup rejects invalid UTF-8 and input above its byte limit") {
     REQUIRE(std::holds_alternative<nudglet::OperationError>(line_limited_result));
     CHECK(std::get<nudglet::OperationError>(line_limited_result).code ==
           nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Natural Rewrite reports writing metrics and deterministic safe suggestions") {
+    const std::string input = "In order to make a decision, we can improve the result. The the result works.";
+    const auto result = nudglet::diagnostics::analyze_natural_rewrite(input);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::NaturalRewriteReport>(result);
+    CHECK(report.word_count == 15);
+    CHECK(report.sentence_count == 2);
+    CHECK(report.average_sentence_words == Catch::Approx(7.5));
+    CHECK(report.flesch_reading_ease.has_value());
+    CHECK(report.flesch_kincaid_grade.has_value());
+    CHECK(report.applied_suggestion_count == 3);
+    CHECK(report.rewritten_text == "To decide, we can improve the result. The result works.");
+
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::NaturalRewriteFindingKind::awkward_phrase;
+          }) == 2);
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::NaturalRewriteFindingKind::repeated_word;
+          }) == 1);
+    CHECK(input == "In order to make a decision, we can improve the result. The the result works.");
+}
+
+TEST_CASE("Natural Rewrite flags repeated sentences, long sentences, and variable sentence lengths") {
+    const auto repetition = nudglet::diagnostics::analyze_natural_rewrite("This works. This works.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(repetition));
+    const auto& repetition_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(repetition);
+    CHECK(std::count_if(
+              repetition_report.findings.begin(), repetition_report.findings.end(), [](const auto& finding) {
+                  return finding.kind == nudglet::diagnostics::NaturalRewriteFindingKind::repeated_sentence;
+              }) == 1);
+    CHECK(repetition_report.rewritten_text == "This works. This works.");
+
+    const auto long_sentence = nudglet::diagnostics::analyze_natural_rewrite(
+        "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+        "seventeen eighteen nineteen twenty twentyone twentytwo twentythree twentyfour twentyfive twentysix "
+        "twentyseven twentyeight twentynine thirty thirtyone thirtytwo thirtythree.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(long_sentence));
+    const auto& long_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(long_sentence);
+    CHECK(std::any_of(long_report.findings.begin(), long_report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::NaturalRewriteFindingKind::long_sentence;
+    }));
+
+    const auto variable = nudglet::diagnostics::analyze_natural_rewrite(
+        "Short. This is a considerably longer sentence with many words for analysis. Tiny.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(variable));
+    const auto& variable_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(variable);
+    CHECK(std::any_of(
+        variable_report.findings.begin(), variable_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::NaturalRewriteFindingKind::sentence_length_variation;
+        }));
+}
+
+TEST_CASE("Natural Rewrite handles UTF-8 offsets and rejects invalid or excessive input") {
+    const auto multilingual = nudglet::diagnostics::analyze_natural_rewrite("你好。再见。");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(multilingual));
+    const auto& multilingual_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(multilingual);
+    CHECK(multilingual_report.sentence_count == 2);
+    CHECK_FALSE(multilingual_report.flesch_reading_ease.has_value());
+    CHECK(multilingual_report.rewritten_text == "你好。再见。");
+
+    const std::string invalid_utf8{"ok\xff", 3};
+    const auto invalid = nudglet::diagnostics::analyze_natural_rewrite(invalid_utf8);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid));
+    CHECK(std::get<nudglet::OperationError>(invalid).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string oversized(nudglet::diagnostics::kNaturalRewriteMaximumInputBytes + 1U, 'x');
+    const auto too_large = nudglet::diagnostics::analyze_natural_rewrite(oversized);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_large));
+    CHECK(std::get<nudglet::OperationError>(too_large).code == nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Natural Rewrite respects phrase boundaries and handles empty or punctuation-only text") {
+    const auto embedded = nudglet::diagnostics::analyze_natural_rewrite("disorder to proceed.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(embedded));
+    CHECK(std::get<nudglet::diagnostics::NaturalRewriteReport>(embedded).findings.empty());
+
+    const auto uppercase = nudglet::diagnostics::analyze_natural_rewrite("IN ORDER TO CONTINUE.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(uppercase));
+    CHECK(std::get<nudglet::diagnostics::NaturalRewriteReport>(uppercase).rewritten_text == "TO CONTINUE.");
+
+    for (const auto input : {std::string_view{}, std::string_view{"...?!"}}) {
+        const auto result = nudglet::diagnostics::analyze_natural_rewrite(input);
+        REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(result));
+        const auto& report = std::get<nudglet::diagnostics::NaturalRewriteReport>(result);
+        CHECK(report.word_count == 0);
+        CHECK(report.sentence_count == 0);
+        CHECK_FALSE(report.flesch_reading_ease.has_value());
+        CHECK(report.rewritten_text == input);
+    }
+}
+
+TEST_CASE("Natural Rewrite caps returned findings for highly repetitive input") {
+    std::string input;
+    for (std::size_t index = 0; index < nudglet::diagnostics::kNaturalRewriteMaximumFindings + 1U; ++index) {
+        auto suffix_value = index;
+        std::string word = "token";
+        for (std::size_t character_index = 0; character_index < 4U; ++character_index) {
+            word.push_back(static_cast<char>('a' + suffix_value % 26U));
+            suffix_value /= 26U;
+        }
+        word.front() = 'T';
+        input.append(word).push_back(' ');
+        input.append(word).append(". ");
+    }
+
+    const auto result = nudglet::diagnostics::analyze_natural_rewrite(input);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::NaturalRewriteReport>(result);
+    CHECK(report.findings.size() == nudglet::diagnostics::kNaturalRewriteMaximumFindings);
+    CHECK(report.findings_truncated);
+    CHECK(report.applied_suggestion_count == nudglet::diagnostics::kNaturalRewriteMaximumFindings);
+    CHECK(report.output_bytes < report.input_bytes);
 }
 
 } // namespace

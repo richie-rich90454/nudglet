@@ -31,6 +31,7 @@ add_library(nudglet_core
     core/src/capabilities/capability_registry.cpp
     core/src/diagnostics/drive_preflight.cpp
     core/src/diagnostics/file_identity.cpp
+    core/src/diagnostics/natural_rewrite.cpp
     core/src/diagnostics/text_cleanup.cpp
     core/src/diagnostics/unicode_detective.cpp
     core/src/utility/text_input.cpp

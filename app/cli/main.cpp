@@ -2,6 +2,7 @@
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
@@ -432,6 +433,125 @@ int main(int argc, char** argv) {
                       << '\n';
         } else {
             std::cout << report.cleaned_text;
+        }
+    });
+
+    auto* rewrite_command =
+        text_command->add_subcommand("rewrite", "Analyze writing and suggest deterministic clarity edits.");
+    std::optional<std::string> rewrite_input;
+    std::optional<std::string> rewrite_file;
+    bool rewrite_stdin = false;
+    bool rewrite_json = false;
+    bool rewrite_text_only = false;
+    rewrite_command->add_option("text", rewrite_input, "UTF-8 text to analyze and rewrite.");
+    rewrite_command->add_option("--file", rewrite_file, "Read UTF-8 text from a regular file.");
+    rewrite_command->add_flag("--stdin", rewrite_stdin, "Read UTF-8 text from standard input.");
+    rewrite_command->add_flag("--json", rewrite_json, "Write analysis, findings, and preview as JSON.");
+    rewrite_command->add_flag("--text-only", rewrite_text_only,
+                              "Write only the deterministic rewritten preview.");
+    rewrite_command->callback([&]() {
+        if (rewrite_json && rewrite_text_only) {
+            print_error(nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                                "Choose either --json or --text-only, not both."},
+                        rewrite_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto rewrite_file_path =
+            rewrite_file.has_value() ? std::optional<std::filesystem::path>(path_from_utf8(*rewrite_file))
+                                     : std::nullopt;
+        const nudglet::utility::TextInputRequest request{rewrite_input, rewrite_file_path, rewrite_stdin};
+        const auto text_result = nudglet::utility::read_text_input(request, std::cin, "Natural Rewrite");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, rewrite_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto result = nudglet::diagnostics::analyze_natural_rewrite(std::get<std::string>(text_result));
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, rewrite_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<nudglet::diagnostics::NaturalRewriteReport>(result);
+        if (rewrite_text_only) {
+            std::cout << report.rewritten_text;
+            return;
+        }
+        if (rewrite_json) {
+            json findings = json::array();
+            for (const auto& finding : report.findings) {
+                findings.push_back(json{{"kind", nudglet::diagnostics::to_string(finding.kind)},
+                                        {"byte_offset", finding.byte_offset},
+                                        {"byte_length", finding.byte_length},
+                                        {"original_text", finding.original_text},
+                                        {"suggested_text", finding.suggested_text},
+                                        {"explanation", finding.explanation},
+                                        {"safe_to_apply", finding.safe_to_apply}});
+            }
+            std::cout << json{{"rewritten_text", report.rewritten_text},
+                              {"input_bytes", report.input_bytes},
+                              {"output_bytes", report.output_bytes},
+                              {"word_count", report.word_count},
+                              {"sentence_count", report.sentence_count},
+                              {"average_sentence_words", report.average_sentence_words},
+                              {"sentence_length_standard_deviation",
+                               report.sentence_length_standard_deviation},
+                              {"flesch_reading_ease", report.flesch_reading_ease.has_value()
+                                                          ? json(*report.flesch_reading_ease)
+                                                          : json(nullptr)},
+                              {"flesch_kincaid_grade", report.flesch_kincaid_grade.has_value()
+                                                           ? json(*report.flesch_kincaid_grade)
+                                                           : json(nullptr)},
+                              {"applied_suggestion_count", report.applied_suggestion_count},
+                              {"findings_truncated", report.findings_truncated},
+                              {"findings", std::move(findings)}}
+                             .dump(2)
+                      << '\n';
+            return;
+        }
+
+        std::cout << "Natural Rewrite analysis\n"
+                  << "Words: " << report.word_count << '\n'
+                  << "Sentences: " << report.sentence_count << '\n'
+                  << std::fixed << std::setprecision(1)
+                  << "Average sentence length: " << report.average_sentence_words << " words\n"
+                  << "Sentence length standard deviation: " << report.sentence_length_standard_deviation
+                  << " words\n";
+        if (report.flesch_reading_ease.has_value() && report.flesch_kincaid_grade.has_value()) {
+            std::cout << "English readability estimate (syllable heuristic): Flesch "
+                      << *report.flesch_reading_ease << ", grade " << *report.flesch_kincaid_grade << '\n';
+        } else {
+            std::cout << "English readability estimate: unavailable for this text.\n";
+        }
+        if (report.findings.empty()) {
+            std::cout << "Suggestions: none found.\n";
+        } else {
+            std::cout << "Suggestions:\n";
+            for (const auto& finding : report.findings) {
+                std::cout << "- " << nudglet::diagnostics::to_string(finding.kind) << " at byte "
+                          << finding.byte_offset << ": " << finding.explanation;
+                if (finding.safe_to_apply) {
+                    std::cout << " Suggested edit: ";
+                    if (finding.suggested_text.empty()) {
+                        std::cout << "remove the repeated span";
+                    } else {
+                        std::cout << std::quoted(finding.suggested_text);
+                    }
+                } else if (!finding.suggested_text.empty()) {
+                    std::cout << " " << finding.suggested_text;
+                }
+                std::cout << '\n';
+            }
+        }
+        if (report.findings_truncated) {
+            std::cout << "Some findings were omitted because the report reached its safety limit.\n";
+        }
+        std::cout << "\nDeterministic preview:\n" << report.rewritten_text;
+        if (report.rewritten_text.empty() || report.rewritten_text.back() != '\n') {
+            std::cout << '\n';
         }
     });
 
