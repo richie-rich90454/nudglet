@@ -32,6 +32,7 @@ add_library(nudglet_core
     core/src/diagnostics/drive_preflight.cpp
     core/src/diagnostics/file_identity.cpp
     core/src/diagnostics/natural_rewrite.cpp
+    core/src/diagnostics/terminology_auditor.cpp
     core/src/diagnostics/text_cleanup.cpp
     core/src/diagnostics/unicode_detective.cpp
     core/src/utility/text_input.cpp
@@ -92,6 +93,13 @@ if(NUDGLET_BUILD_TESTS)
 
     include(Catch)
     catch_discover_tests(nudglet_core_tests)
+    add_test(
+        NAME terminology_cli_glossary_validation
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/terminology-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminology_cli_test.cmake"
+    )
 endif()
 
 include(GNUInstallDirs)

@@ -3,6 +3,7 @@
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
+#include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
@@ -17,12 +18,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <iomanip>
 #include <iostream>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -35,6 +38,8 @@ using nudglet::diagnostics::DrivePreflightReport;
 using nudglet::diagnostics::DriveTarget;
 using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
+using nudglet::diagnostics::TerminologyAuditReport;
+using nudglet::diagnostics::TerminologyFinding;
 using nudglet::diagnostics::UnicodeFinding;
 using nudglet::diagnostics::UnicodeReport;
 
@@ -156,6 +161,194 @@ using nudglet::diagnostics::UnicodeReport;
             {"is_nfc_normalized", report.is_nfc_normalized},
             {"is_nfkc_normalized", report.is_nfkc_normalized},
             {"finding_count", report.finding_count},
+            {"findings_truncated", report.findings_truncated},
+            {"findings", std::move(findings)}};
+}
+
+[[nodiscard]] nudglet::OperationResult<nudglet::diagnostics::TerminologyGlossary>
+parse_terminology_glossary(const json& value) {
+    using nudglet::diagnostics::TerminologyAbbreviation;
+    using nudglet::diagnostics::TerminologyEntry;
+    using nudglet::diagnostics::TerminologyGlossary;
+
+    if (!value.is_object()) {
+        return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                       "The terminology glossary root must be a JSON object."};
+    }
+    const auto reject_unknown_keys = [](const json& object, std::initializer_list<std::string_view> allowed,
+                                        std::string_view description) -> std::optional<std::string> {
+        for (auto iterator = object.begin(); iterator != object.end(); ++iterator) {
+            const auto key = std::string_view(iterator.key());
+            if (std::find(allowed.begin(), allowed.end(), key) == allowed.end()) {
+                return "The " + std::string(description) + " contains an unsupported field.";
+            }
+        }
+        return std::nullopt;
+    };
+    if (const auto error =
+            reject_unknown_keys(value, {"terms", "abbreviations", "known_abbreviations"}, "glossary root");
+        error.has_value()) {
+        return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input, *error};
+    }
+    TerminologyGlossary glossary;
+    std::size_t parsed_form_count = 0;
+    const auto parse_array = [&](std::string_view field, std::size_t maximum_items,
+                                 auto&& parse_item) -> std::optional<std::string> {
+        const auto key = std::string(field);
+        if (!value.contains(key)) {
+            return std::nullopt;
+        }
+        const auto& array = value.at(key);
+        if (!array.is_array()) {
+            return "The glossary field '" + key + "' must be an array.";
+        }
+        if (array.size() > maximum_items) {
+            return "The glossary field '" + key + "' exceeds its " + std::to_string(maximum_items) +
+                   "-item limit.";
+        }
+        for (std::size_t index = 0; index < array.size(); ++index) {
+            if (const auto error = parse_item(array[index], index); error.has_value()) {
+                return error;
+            }
+        }
+        return std::nullopt;
+    };
+
+    if (const auto error = parse_array(
+            "terms", nudglet::diagnostics::kTerminologyMaximumEntries,
+            [&](const json& item, std::size_t index) -> std::optional<std::string> {
+                if (!item.is_object()) {
+                    return "Glossary term " + std::to_string(index) + " must be an object.";
+                }
+                if (const auto error = reject_unknown_keys(
+                        item, {"preferred", "variants", "enforce_capitalization"}, "glossary term");
+                    error.has_value()) {
+                    return error;
+                }
+                if (!item.is_object() || !item.contains("preferred") || !item.at("preferred").is_string()) {
+                    return "Glossary term " + std::to_string(index) + " needs a string 'preferred' value.";
+                }
+                TerminologyEntry entry;
+                entry.preferred_term = item.at("preferred").get<std::string>();
+                if (++parsed_form_count > nudglet::diagnostics::kTerminologyMaximumForms) {
+                    return "The glossary exceeds the terminology form limit.";
+                }
+                if (item.contains("variants")) {
+                    if (!item.at("variants").is_array()) {
+                        return "Glossary term " + std::to_string(index) +
+                               " has a non-array 'variants' field.";
+                    }
+                    if (item.at("variants").size() >= nudglet::diagnostics::kTerminologyMaximumForms) {
+                        return "A glossary term exceeds the terminology form limit.";
+                    }
+                    for (const auto& variant : item.at("variants")) {
+                        if (!variant.is_string()) {
+                            return "Every glossary variant must be a string.";
+                        }
+                        if (++parsed_form_count > nudglet::diagnostics::kTerminologyMaximumForms) {
+                            return "The glossary exceeds the terminology form limit.";
+                        }
+                        entry.variants.push_back(variant.get<std::string>());
+                    }
+                }
+                if (item.contains("enforce_capitalization")) {
+                    if (!item.at("enforce_capitalization").is_boolean()) {
+                        return "Glossary field 'enforce_capitalization' must be a boolean.";
+                    }
+                    entry.enforce_capitalization = item.at("enforce_capitalization").get<bool>();
+                }
+                glossary.terms.push_back(std::move(entry));
+                return std::nullopt;
+            });
+        error.has_value()) {
+        return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input, *error};
+    }
+    if (const auto error = parse_array(
+            "abbreviations", nudglet::diagnostics::kTerminologyMaximumEntries,
+            [&](const json& item, std::size_t index) -> std::optional<std::string> {
+                if (!item.is_object()) {
+                    return "Glossary abbreviation " + std::to_string(index) + " must be an object.";
+                }
+                if (const auto error =
+                        reject_unknown_keys(item, {"abbreviation", "definition"}, "glossary abbreviation");
+                    error.has_value()) {
+                    return error;
+                }
+                if (!item.is_object() || !item.contains("abbreviation") ||
+                    !item.at("abbreviation").is_string() || !item.contains("definition") ||
+                    !item.at("definition").is_string()) {
+                    return "Glossary abbreviation " + std::to_string(index) +
+                           " needs string 'abbreviation' and 'definition' values.";
+                }
+                glossary.abbreviations.push_back(TerminologyAbbreviation{
+                    item.at("abbreviation").get<std::string>(), item.at("definition").get<std::string>()});
+                return std::nullopt;
+            });
+        error.has_value()) {
+        return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input, *error};
+    }
+    if (const auto error =
+            parse_array("known_abbreviations", nudglet::diagnostics::kTerminologyMaximumEntries,
+                        [&](const json& item, std::size_t) -> std::optional<std::string> {
+                            if (!item.is_string()) {
+                                return "Every known abbreviation must be a string.";
+                            }
+                            glossary.known_abbreviations.push_back(item.get<std::string>());
+                            return std::nullopt;
+                        });
+        error.has_value()) {
+        return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input, *error};
+    }
+    return glossary;
+}
+
+[[nodiscard]] bool has_excessive_json_nesting(std::string_view text) noexcept {
+    constexpr std::size_t maximum_depth = 64U;
+    std::size_t depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (const char character : text) {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (character == '\\') {
+                escaped = true;
+            } else if (character == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (character == '"') {
+            in_string = true;
+        } else if (character == '{' || character == '[') {
+            if (++depth > maximum_depth) {
+                return true;
+            }
+        } else if ((character == '}' || character == ']') && depth > 0U) {
+            --depth;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] json to_json(const TerminologyFinding& finding) {
+    return {{"kind", nudglet::diagnostics::to_string(finding.kind)},
+            {"byte_offset", finding.byte_offset},
+            {"byte_length", finding.byte_length},
+            {"found_text", finding.found_text},
+            {"preferred_term", finding.preferred_term},
+            {"explanation", finding.explanation}};
+}
+
+[[nodiscard]] json to_json(const TerminologyAuditReport& report) {
+    json findings = json::array();
+    for (const auto& finding : report.findings) {
+        findings.push_back(to_json(finding));
+    }
+    return {{"input_bytes", report.input_bytes},
+            {"glossary_entry_count", report.glossary_entry_count},
+            {"abbreviation_count", report.abbreviation_count},
+            {"finding_count", report.findings.size()},
             {"findings_truncated", report.findings_truncated},
             {"findings", std::move(findings)}};
 }
@@ -552,6 +745,130 @@ int main(int argc, char** argv) {
         std::cout << "\nDeterministic preview:\n" << report.rewritten_text;
         if (report.rewritten_text.empty() || report.rewritten_text.back() != '\n') {
             std::cout << '\n';
+        }
+    });
+
+    auto* terminology_command =
+        text_command->add_subcommand("terminology-audit", "Check text against a user-defined glossary.");
+    std::optional<std::string> terminology_input;
+    std::optional<std::string> terminology_file;
+    std::string terminology_glossary_file;
+    bool terminology_stdin = false;
+    bool terminology_json = false;
+    terminology_command->add_option("text", terminology_input, "UTF-8 text to audit.");
+    terminology_command->add_option("--file", terminology_file, "Read UTF-8 text from a regular file.");
+    terminology_command->add_flag("--stdin", terminology_stdin, "Read UTF-8 text from standard input.");
+    terminology_command->add_option("--glossary", terminology_glossary_file, "JSON glossary file.")
+        ->required();
+    terminology_command->add_flag("--json", terminology_json, "Write structured JSON output.");
+    terminology_command->callback([&]() {
+        const nudglet::utility::TextInputRequest glossary_request{
+            std::nullopt, path_from_utf8(terminology_glossary_file), false};
+        const auto glossary_text_result =
+            nudglet::utility::read_text_input(glossary_request, std::cin, "Terminology glossary");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&glossary_text_result)) {
+            print_error(*error, terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& glossary_json_text = std::get<std::string>(glossary_text_result);
+        if (has_excessive_json_nesting(glossary_json_text)) {
+            print_error(nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                                "The terminology glossary JSON exceeds the 64-level nesting "
+                                                "limit."},
+                        terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        json glossary_json;
+        bool duplicate_json_key = false;
+        std::vector<std::unordered_set<std::string>> object_keys;
+        const auto duplicate_key_callback = [&duplicate_json_key,
+                                             &object_keys](int, json::parse_event_t event, json& parsed) {
+            if (event == json::parse_event_t::object_start) {
+                object_keys.emplace_back();
+            } else if (event == json::parse_event_t::key && parsed.is_string()) {
+                if (object_keys.empty() || !object_keys.back().insert(parsed.get<std::string>()).second) {
+                    duplicate_json_key = true;
+                }
+            } else if (event == json::parse_event_t::object_end && !object_keys.empty()) {
+                object_keys.pop_back();
+            }
+            return true;
+        };
+        try {
+            glossary_json = json::parse(glossary_json_text, duplicate_key_callback);
+        } catch (const json::parse_error& error) {
+            print_error(nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                                "Could not parse the terminology glossary JSON near byte " +
+                                                    std::to_string(error.byte) + "."},
+                        terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+        if (duplicate_json_key) {
+            print_error(
+                nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                        "The terminology glossary JSON contains a duplicate object key."},
+                terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto glossary_result = parse_terminology_glossary(glossary_json);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&glossary_result)) {
+            print_error(*error, terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto terminology_file_path =
+            terminology_file.has_value()
+                ? std::optional<std::filesystem::path>(path_from_utf8(*terminology_file))
+                : std::nullopt;
+        const nudglet::utility::TextInputRequest text_request{terminology_input, terminology_file_path,
+                                                              terminology_stdin};
+        const auto text_result =
+            nudglet::utility::read_text_input(text_request, std::cin, "Terminology Auditor");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto result = nudglet::diagnostics::audit_terminology(
+            std::get<std::string>(text_result),
+            std::get<nudglet::diagnostics::TerminologyGlossary>(glossary_result));
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, terminology_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<TerminologyAuditReport>(result);
+        if (terminology_json) {
+            std::cout << to_json(report).dump(2) << '\n';
+        } else {
+            std::cout << "Terminology audit checked " << report.glossary_entry_count << " glossary terms and "
+                      << report.abbreviation_count << " declared abbreviations.\n";
+            for (const auto& finding : report.findings) {
+                std::cout << '[' << nudglet::diagnostics::to_string(finding.kind) << "] at byte "
+                          << finding.byte_offset << ": " << std::quoted(finding.found_text);
+                if (!finding.preferred_term.empty()) {
+                    std::cout << "; preferred: " << std::quoted(finding.preferred_term);
+                }
+                std::cout << ". " << finding.explanation << '\n';
+            }
+            if (report.findings.empty()) {
+                std::cout << "No terminology consistency issues were found.\n";
+            }
+            if (report.findings_truncated) {
+                std::cout << "Some findings were omitted because the report reached its safety limit.\n";
+            }
+        }
+        if (!report.findings.empty()) {
+            operation_exit_code = 1;
         }
     });
 

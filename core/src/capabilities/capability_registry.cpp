@@ -40,6 +40,10 @@ constexpr std::array<std::string_view, 2> kDiagnosticOutputs{"Human-readable rep
 constexpr std::array<std::string_view, 2> kTextCleanupOutputs{"Cleaned UTF-8 text", "JSON change summary"};
 constexpr std::array<std::string_view, 3> kNaturalRewriteOutputs{
     "Deterministic rewritten preview", "Writing analysis and suggestions", "JSON report"};
+constexpr std::array<std::string_view, 2> kTerminologyInputs{"UTF-8 text (argument, regular file, or stdin)",
+                                                             "User-defined JSON terminology glossary"};
+constexpr std::array<std::string_view, 2> kTerminologyOutputs{"Reviewable terminology findings",
+                                                              "JSON audit report"};
 constexpr std::array<PlatformSupport, 1> kWindowsPlatform{PlatformSupport::windows};
 constexpr std::array<PermissionRequirement, 1> kReadLocalFiles{PermissionRequirement::read_local_files};
 
@@ -186,10 +190,13 @@ constexpr std::array<Capability, 100> kCapabilities{{
         "rewrite humanize sentence length readability repetition style", "FULL_PLAN.md §33",
         ImplementationState::in_progress, kNaturalRewriteInputs, kNaturalRewriteOutputs, kWindowsPlatform,
         kReadLocalFiles, {}, false, true, false, Reversibility::read_only, true),
-    make_capability("nudglet.capability.034", "Terminology Consistency Auditor",
-                    CapabilityCategory::text_and_writing,
-                    "Find inconsistent terms and spellings across documents.",
-                    "terminology glossary consistency", "FULL_PLAN.md §34"),
+    make_capability(
+        "nudglet.capability.034", "Terminology Consistency Auditor", CapabilityCategory::text_and_writing,
+        "Audit text against a user-defined glossary for inconsistent terms, capitalization, and "
+        "undefined abbreviations.",
+        "terminology glossary consistency abbreviation spelling capitalization", "FULL_PLAN.md §34",
+        ImplementationState::in_progress, kTerminologyInputs, kTerminologyOutputs, kWindowsPlatform,
+        kReadLocalFiles, {}, false, false, false, Reversibility::read_only, true),
     make_capability("nudglet.capability.035", "Text Compare & Merge", CapabilityCategory::text_and_writing,
                     "Compare text versions and merge selected changes.", "text diff merge",
                     "FULL_PLAN.md §35"),

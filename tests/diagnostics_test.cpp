@@ -3,6 +3,7 @@
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
+#include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_model.h"
@@ -72,7 +73,7 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(unicode->descriptor.metadata_complete);
     for (const auto identifier :
          {"nudglet.capability.031", "nudglet.capability.032", "nudglet.capability.033",
-          "nudglet.capability.071", "nudglet.capability.075"}) {
+          "nudglet.capability.034", "nudglet.capability.071", "nudglet.capability.075"}) {
         const auto* capability = nudglet::capabilities::find_capability(identifier);
         REQUIRE(capability != nullptr);
         const auto& permissions = capability->descriptor.required_permissions;
@@ -92,6 +93,12 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
           nudglet::capabilities::ImplementationState::in_progress);
     CHECK(natural_rewrite->descriptor.metadata_complete);
     CHECK(natural_rewrite->descriptor.supports_preview);
+
+    const auto* terminology = nudglet::capabilities::find_capability("nudglet.capability.034");
+    REQUIRE(terminology != nullptr);
+    CHECK(terminology->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(terminology->descriptor.metadata_complete);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -449,6 +456,172 @@ TEST_CASE("Natural Rewrite caps returned findings for highly repetitive input") 
     CHECK(report.findings_truncated);
     CHECK(report.applied_suggestion_count == nudglet::diagnostics::kNaturalRewriteMaximumFindings);
     CHECK(report.output_bytes < report.input_bytes);
+}
+
+TEST_CASE("Terminology Auditor reports preferred terms, capitalization, and mixed terminology") {
+    using nudglet::diagnostics::TerminologyFindingKind;
+    nudglet::diagnostics::TerminologyGlossary glossary;
+    glossary.terms.push_back({"email", {"e-mail"}, true});
+
+    const auto result = nudglet::diagnostics::audit_terminology("We use email and e-mail.", glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TerminologyAuditReport>(result);
+    REQUIRE(report.findings.size() == 2);
+    CHECK(report.findings[0].kind == TerminologyFindingKind::conflicting_term);
+    CHECK(report.findings[0].found_text == "email");
+    CHECK(report.findings[0].preferred_term == "email");
+    CHECK(report.findings[1].kind == TerminologyFindingKind::conflicting_term);
+    CHECK(report.findings[1].found_text == "e-mail");
+
+    const auto capitalization =
+        nudglet::diagnostics::audit_terminology("EMAIL should be lowercase.", glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(capitalization));
+    const auto& capitalization_report =
+        std::get<nudglet::diagnostics::TerminologyAuditReport>(capitalization);
+    REQUIRE(capitalization_report.findings.size() == 1);
+    CHECK(capitalization_report.findings.front().kind == TerminologyFindingKind::capitalization);
+
+    const auto case_exempt = nudglet::diagnostics::audit_terminology(
+        "EMAIL is allowed.", {{{"email", {"e-mail"}, false}}, {}, {}});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(case_exempt));
+    CHECK(std::get<nudglet::diagnostics::TerminologyAuditReport>(case_exempt).findings.empty());
+}
+
+TEST_CASE("Terminology Auditor finds undefined abbreviations and accepts inline definitions") {
+    using nudglet::diagnostics::TerminologyFindingKind;
+    nudglet::diagnostics::TerminologyGlossary glossary;
+    glossary.known_abbreviations = {"JSON", "HTTP"};
+
+    const auto undefined =
+        nudglet::diagnostics::audit_terminology("The API returns API data and JSON.", glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(undefined));
+    const auto& undefined_report = std::get<nudglet::diagnostics::TerminologyAuditReport>(undefined);
+    REQUIRE(undefined_report.findings.size() == 1);
+    CHECK(undefined_report.findings.front().kind == TerminologyFindingKind::undefined_abbreviation);
+    CHECK(undefined_report.findings.front().found_text == "API");
+
+    const auto plural = nudglet::diagnostics::audit_terminology("The APIs handle more APIs.", {});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(plural));
+    const auto& plural_report = std::get<nudglet::diagnostics::TerminologyAuditReport>(plural);
+    REQUIRE(plural_report.findings.size() == 1);
+    CHECK(plural_report.findings.front().kind == TerminologyFindingKind::undefined_abbreviation);
+    CHECK(plural_report.findings.front().found_text == "API");
+    CHECK(plural_report.findings.front().byte_offset == 4);
+    CHECK(plural_report.findings.front().byte_length == 3);
+
+    auto glossary_defined = glossary;
+    glossary_defined.abbreviations.push_back({"API", "Application Programming Interface"});
+    const auto allowed =
+        nudglet::diagnostics::audit_terminology("The API is defined in the glossary.", glossary_defined);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(allowed));
+    CHECK(std::get<nudglet::diagnostics::TerminologyAuditReport>(allowed).findings.empty());
+
+    const auto defined = nudglet::diagnostics::audit_terminology(
+        "Application Programming Interface (API) is useful. API works.", {});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(defined));
+    const auto& defined_report = std::get<nudglet::diagnostics::TerminologyAuditReport>(defined);
+    CHECK(defined_report.findings.empty());
+
+    const auto expansion_after =
+        nudglet::diagnostics::audit_terminology("API (Application Programming Interface) is useful.", {});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(expansion_after));
+    CHECK(std::get<nudglet::diagnostics::TerminologyAuditReport>(expansion_after).findings.empty());
+
+    const auto used_before_definition = nudglet::diagnostics::audit_terminology(
+        "API is useful. Application Programming Interface (API) works.", {});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(used_before_definition));
+    const auto& before_report =
+        std::get<nudglet::diagnostics::TerminologyAuditReport>(used_before_definition);
+    REQUIRE(before_report.findings.size() == 1);
+    CHECK(before_report.findings.front().kind == TerminologyFindingKind::undefined_abbreviation);
+    CHECK(before_report.findings.front().explanation.find("before its definition") != std::string::npos);
+}
+
+TEST_CASE("Terminology Auditor preserves UTF-8 byte offsets and validates glossary inputs") {
+    nudglet::diagnostics::TerminologyGlossary glossary;
+    glossary.terms.push_back({"email", {"e-mail"}, true});
+    glossary.terms.push_back({"straße", {}, true});
+    const auto utf8 = nudglet::diagnostics::audit_terminology("東京 e-mail is here.", glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(utf8));
+    const auto& utf8_report = std::get<nudglet::diagnostics::TerminologyAuditReport>(utf8);
+    REQUIRE(utf8_report.findings.size() == 1);
+    CHECK(utf8_report.findings.front().byte_offset == 7);
+
+    const auto unicode_casefold = nudglet::diagnostics::audit_terminology("STRASSE", glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(unicode_casefold));
+    const auto& unicode_casefold_report =
+        std::get<nudglet::diagnostics::TerminologyAuditReport>(unicode_casefold);
+    REQUIRE(unicode_casefold_report.findings.size() == 1);
+    CHECK(unicode_casefold_report.findings.front().kind ==
+          nudglet::diagnostics::TerminologyFindingKind::inconsistent_term);
+
+    auto conflicting_glossary = glossary;
+    conflicting_glossary.terms.push_back({"electronic mail", {"e-mail"}, true});
+    const auto conflicting = nudglet::diagnostics::audit_terminology("e-mail", conflicting_glossary);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(conflicting));
+    CHECK(std::get<nudglet::OperationError>(conflicting).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string invalid_utf8{"bad\xff", 4};
+    const auto invalid = nudglet::diagnostics::audit_terminology(invalid_utf8, glossary);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid));
+    CHECK(std::get<nudglet::OperationError>(invalid).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string oversized(nudglet::diagnostics::kTerminologyMaximumInputBytes + 1U, 'x');
+    const auto too_large = nudglet::diagnostics::audit_terminology(oversized, {});
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_large));
+
+    nudglet::diagnostics::TerminologyGlossary too_many_terms;
+    for (std::size_t index = 0; index < nudglet::diagnostics::kTerminologyMaximumEntries + 1U; ++index) {
+        too_many_terms.terms.push_back({"term" + std::to_string(index), {}, true});
+    }
+    const auto too_many = nudglet::diagnostics::audit_terminology("text", too_many_terms);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_many));
+    CHECK(std::get<nudglet::OperationError>(too_many).code == nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Terminology Auditor bounds the returned findings") {
+    nudglet::diagnostics::TerminologyGlossary glossary;
+    glossary.terms.push_back({"email", {"e-mail"}, true});
+    std::string text;
+    for (std::size_t index = 0; index < nudglet::diagnostics::kTerminologyMaximumFindings + 1U; ++index) {
+        text.append("e-mail ");
+    }
+    const auto result = nudglet::diagnostics::audit_terminology(text, glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TerminologyAuditReport>(result);
+    CHECK(report.findings.size() == nudglet::diagnostics::kTerminologyMaximumFindings);
+    CHECK(report.findings_truncated);
+}
+
+TEST_CASE("Terminology Auditor handles many glossary terms and abbreviation candidates") {
+    nudglet::diagnostics::TerminologyGlossary glossary;
+    glossary.terms.push_back({"feature", {}, true});
+    std::string text;
+    constexpr std::size_t repetitions = 3000U;
+    for (std::size_t index = 0; index < repetitions; ++index) {
+        text.append("feature (AB) ");
+    }
+
+    const auto result = nudglet::diagnostics::audit_terminology(text, glossary);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TerminologyAuditReport>(result);
+    REQUIRE(report.findings.size() == 1);
+    CHECK(report.findings.front().kind ==
+          nudglet::diagnostics::TerminologyFindingKind::undefined_abbreviation);
+    CHECK(report.findings.front().byte_offset == 9);
+
+    std::string unmatched_parentheses;
+    constexpr std::size_t unmatched_repetitions = 50'000U;
+    for (std::size_t index = 0; index < unmatched_repetitions; ++index) {
+        unmatched_parentheses.append("AB (");
+    }
+    const auto unmatched = nudglet::diagnostics::audit_terminology(unmatched_parentheses, {});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TerminologyAuditReport>(unmatched));
+    const auto& unmatched_report = std::get<nudglet::diagnostics::TerminologyAuditReport>(unmatched);
+    REQUIRE(unmatched_report.findings.size() == 1);
+    CHECK(unmatched_report.findings.front().kind ==
+          nudglet::diagnostics::TerminologyFindingKind::undefined_abbreviation);
+    CHECK(unmatched_report.findings.front().byte_offset == 0);
 }
 
 } // namespace
