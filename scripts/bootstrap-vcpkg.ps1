@@ -11,7 +11,7 @@ if (-not (Test-Path (Join-Path $vcpkgRoot ".git"))) {
         throw "The local vcpkg path exists but is not a Git checkout: $vcpkgRoot"
     }
 
-    git clone --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git $vcpkgRoot
+    git clone --depth 1 --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git $vcpkgRoot
     if ($LASTEXITCODE -ne 0) {
         throw "Could not clone the vcpkg repository."
     }

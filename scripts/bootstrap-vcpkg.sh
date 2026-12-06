@@ -11,7 +11,7 @@ if [[ ! -d "$vcpkg_root/.git" ]]; then
         printf 'The local vcpkg path exists but is not a Git checkout: %s\n' "$vcpkg_root" >&2
         exit 1
     fi
-    git clone --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git "$vcpkg_root"
+    git clone --depth 1 --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git "$vcpkg_root"
 fi
 
 git -C "$vcpkg_root" fetch --depth 1 origin "$baseline"
