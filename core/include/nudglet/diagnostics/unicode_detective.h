@@ -2,11 +2,10 @@
 #pragma once
 
 #include "nudglet/operation/operation_result.h"
+#include "nudglet/utility/text_input.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <istream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,13 +13,8 @@
 
 namespace nudglet::diagnostics {
 
-inline constexpr std::size_t kUnicodeDetectiveMaximumInputBytes = 1U << 20U;
-
-struct UnicodeInputRequest {
-    std::optional<std::string> argument;
-    std::optional<std::filesystem::path> file;
-    bool read_stdin{};
-};
+inline constexpr std::size_t kUnicodeDetectiveMaximumInputBytes = utility::kMaximumTextInputBytes;
+using UnicodeInputRequest = utility::TextInputRequest;
 
 enum class UnicodeFindingKind {
     zero_width_character,

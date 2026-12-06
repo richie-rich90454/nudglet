@@ -2,6 +2,7 @@
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_model.h"
 #include "nudglet/operation/operation_result.h"
@@ -67,14 +68,20 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(unicode->descriptor.implementation_state ==
           nudglet::capabilities::ImplementationState::in_progress);
     CHECK(unicode->descriptor.metadata_complete);
-    for (const auto identifier :
-         {"nudglet.capability.031", "nudglet.capability.071", "nudglet.capability.075"}) {
+    for (const auto identifier : {"nudglet.capability.031", "nudglet.capability.032",
+                                  "nudglet.capability.071", "nudglet.capability.075"}) {
         const auto* capability = nudglet::capabilities::find_capability(identifier);
         REQUIRE(capability != nullptr);
         const auto& permissions = capability->descriptor.required_permissions;
         CHECK(std::find(permissions.begin(), permissions.end(),
                         nudglet::capabilities::PermissionRequirement::read_local_files) != permissions.end());
     }
+
+    const auto* text_cleanup = nudglet::capabilities::find_capability("nudglet.capability.032");
+    REQUIRE(text_cleanup != nullptr);
+    CHECK(text_cleanup->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(text_cleanup->descriptor.metadata_complete);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -116,6 +123,148 @@ TEST_CASE("Shared operation model carries request, planning, progress, and cance
     CHECK(request.options.at("input") == "stdin");
     CHECK(plan.reversibility == nudglet::capabilities::Reversibility::read_only);
     CHECK_FALSE(context.cancellation.stop_requested());
+}
+
+TEST_CASE("Text Cleanup normalizes Unicode spacing and line endings") {
+    const nudglet::diagnostics::TextCleanupOptions options{.join_wrapped_lines = false};
+    const auto result = nudglet::diagnostics::cleanup_text(
+        "alpha\xc2\xa0\xe2\x80\x89  beta\r\n\r\nnext\xe2\x80\xa8line\r", options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TextCleanupReport>(result);
+    CHECK(report.cleaned_text == "alpha beta\n\nnext\nline\n");
+}
+
+TEST_CASE("Text Cleanup removes copied formatting artifacts and normalizes quotes") {
+    const auto result = nudglet::diagnostics::cleanup_text("\xef\xbb\xbf"
+                                                           "A\xc2\xad"
+                                                           "B\xe2\x80\x8b"
+                                                           "\xe2\x81\xa0"
+                                                           " \xe2\x80\x9cquoted\xe2\x80\x9d");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TextCleanupReport>(result);
+    CHECK(report.cleaned_text == "AB \"quoted\"");
+}
+
+TEST_CASE("Text Cleanup joins wrapped prose and preserves list and code boundaries") {
+    const auto result = nudglet::diagnostics::cleanup_text(
+        "First line of a paragraph\r\ncontinuation here.\r\n\r\n- first item\r\n-  second item\r\n\r\n"
+        "```\r\nkeep   spacing\r\n```\r\n");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TextCleanupReport>(result);
+    CHECK(report.cleaned_text ==
+          "First line of a paragraph continuation here.\n\n- first item\n- second item\n\n"
+          "```\nkeep   spacing\n```\n");
+}
+
+TEST_CASE("Text Cleanup removes consecutive duplicate lines and collapses excessive blank lines") {
+    const auto result =
+        nudglet::diagnostics::cleanup_text("Title\r\nTitle\r\n\r\nLine one\r\nLine two\r\n\r\n\r\nEnd\r\n");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::TextCleanupReport>(result);
+    CHECK(report.cleaned_text == "Title\n\nLine one Line two\n\nEnd\n");
+}
+
+TEST_CASE("Text Cleanup can preserve quote style, copy artifacts, and repeated lines") {
+    const nudglet::diagnostics::TextCleanupOptions options{.quote_style =
+                                                               nudglet::diagnostics::QuoteStyle::preserve,
+                                                           .remove_copied_formatting_artifacts = false,
+                                                           .join_wrapped_lines = false,
+                                                           .remove_consecutive_duplicate_lines = false};
+    const std::string input = "\xe2\x80\x9cquoted\xe2\x80\x9d\nA\xe2\x80\x8b\nA\xe2\x80\x8b";
+    const auto result = nudglet::diagnostics::cleanup_text(input, options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(result).cleaned_text == input);
+}
+
+TEST_CASE("Text Cleanup normalizes list markers without joining adjacent items") {
+    const auto result = nudglet::diagnostics::cleanup_text("   \xe2\x80\xa2"
+                                                           "first\r\n  1.  second\r\n-  third\r\n");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(result).cleaned_text ==
+          "   - first\n  1. second\n- third\n");
+}
+
+TEST_CASE("Text Cleanup preserves Markdown emphasis that begins with an asterisk") {
+    const auto result = nudglet::diagnostics::cleanup_text("*emphasis*\n-  list item");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(result).cleaned_text ==
+          "*emphasis*\n- list item");
+}
+
+TEST_CASE("Text Cleanup preserves indented Markdown list continuations") {
+    const auto result =
+        nudglet::diagnostics::cleanup_text("- item\n  continuation\n  another continuation\n- next item");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(result));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(result).cleaned_text ==
+          "- item\n  continuation\n  another continuation\n- next item");
+
+    const auto multi_paragraph = nudglet::diagnostics::cleanup_text("- item\n\n  continuation paragraph");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(multi_paragraph));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(multi_paragraph).cleaned_text ==
+          "- item\n\n  continuation paragraph");
+
+    const auto after_code =
+        nudglet::diagnostics::cleanup_text("- item\n  ```\n  code block\n  ```\n  continuation");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(after_code));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(after_code).cleaned_text ==
+          "- item\n  ```\n  code block\n  ```\n  continuation");
+}
+
+TEST_CASE("Text Cleanup preserves Markdown tables and thematic breaks") {
+    const auto table =
+        nudglet::diagnostics::cleanup_text("| Name | Value |\n| --- | --- |\n| one | 1 |\n| two | 2 |");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(table));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(table).cleaned_text ==
+          "| Name | Value |\n| --- | --- |\n| one | 1 |\n| two | 2 |");
+
+    const auto one_column = nudglet::diagnostics::cleanup_text("| Name |\n| --- |\n| value |");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(one_column));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(one_column).cleaned_text ==
+          "| Name |\n| --- |\n| value |");
+
+    const auto rule = nudglet::diagnostics::cleanup_text("before\n---\nafter");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(rule));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(rule).cleaned_text == "before\n---\nafter");
+}
+
+TEST_CASE("Text Cleanup distinguishes line and paragraph separators and preserves tab-indented code") {
+    const auto separators = nudglet::diagnostics::cleanup_text("left\xe2\x80\xa8right\xe2\x80\xa9next");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(separators));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(separators).cleaned_text == "left right\n\nnext");
+
+    const auto code = nudglet::diagnostics::cleanup_text("\tconst  value = 1;\nnext line");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::TextCleanupReport>(code));
+    CHECK(std::get<nudglet::diagnostics::TextCleanupReport>(code).cleaned_text ==
+          "\tconst  value = 1;\nnext line");
+}
+
+TEST_CASE("Text Cleanup rejects invalid UTF-8 and input above its byte limit") {
+    const std::string invalid_utf8{"safe\xfftext", 9};
+    const auto invalid_result = nudglet::diagnostics::cleanup_text(invalid_utf8);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid_result));
+    CHECK(std::get<nudglet::OperationError>(invalid_result).code ==
+          nudglet::OperationErrorCode::invalid_input);
+    CHECK(std::get<nudglet::OperationError>(invalid_result).message.find("byte 4") != std::string::npos);
+
+    const std::string oversized((1U << 20U) + 1U, 'x');
+    const auto oversized_result = nudglet::diagnostics::cleanup_text(oversized);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized_result));
+    CHECK(std::get<nudglet::OperationError>(oversized_result).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    const std::string too_many_lines(nudglet::diagnostics::kTextCleanupMaximumLines + 1U, '\n');
+    const auto line_limited_result = nudglet::diagnostics::cleanup_text(too_many_lines);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(line_limited_result));
+    CHECK(std::get<nudglet::OperationError>(line_limited_result).code ==
+          nudglet::OperationErrorCode::invalid_input);
 }
 
 } // namespace

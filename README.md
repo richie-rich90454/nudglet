@@ -6,11 +6,12 @@ Nudglet is a local-first native desktop utility suite written in C++20. Its full
 
 ## Current development state
 
-The current build produces a command-line application and shared C++ core. Three diagnostics are available:
+The current build produces a command-line application and shared C++ core. Three diagnostics and one text cleanup operation are available:
 
 - `file identify` checks a file header against common format signatures and reports extension mismatches.
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
 - `text unicode-detect` reports invisible, unusual, nonbreaking, bidi-control, and confusable Unicode characters and checks NFC and NFKC normalization.
+- `text cleanup` normalizes whitespace and line endings, removes copied formatting artifacts and adjacent duplicate lines, fixes common Markdown list spacing, and joins wrapped prose.
 - `capabilities list` shows all 100 catalog entries with their current implementation states.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
@@ -48,6 +49,8 @@ nudglet files portability-check ./submission --target fat32 --max-file-size 4294
 nudglet text unicode-detect "pаypal" --json
 nudglet text unicode-detect --file ./notes.txt --json
 cat ./notes.txt | nudglet text unicode-detect --stdin --json
+nudglet text cleanup --file ./notes.txt --json
+cat ./notes.txt | nudglet text cleanup --stdin
 nudglet capabilities list --search unicode --json
 ```
 
@@ -55,11 +58,13 @@ nudglet capabilities list --search unicode --json
 
 `text unicode-detect` accepts a UTF-8 argument, `--file PATH`, or `--stdin`, and exits with status 1 when it finds suspicious characters or text that is not NFC or NFKC normalized. It rejects invalid UTF-8 and inputs over 1 MiB. Confusable findings are candidates for review, not claims of malicious intent.
 
+`text cleanup` accepts the same input sources, rejects invalid UTF-8, limits input to 1 MiB and 100,000 lines, and writes cleaned text to standard output without changing the source. Its JSON output includes the cleaned text and byte/change counts. By default it straightens typographic quotes, removes soft hyphens and zero-width copy artifacts, collapses repeated spaces and blank lines, removes adjacent duplicate lines, normalizes Markdown list spacing, and joins wrapped prose. Fenced and indented code lines are preserved. Use `--quotes preserve`, `--keep-copy-artifacts`, `--keep-duplicate-lines`, or `--no-join-wrapped-lines` to retain those parts of the input.
+
 `capabilities list` is a lightweight catalog; entries marked `not_started` describe planned capabilities and are not available for processing. Implementation state is separate from metadata completeness: empty formats or platform lists on entries with incomplete metadata mean those details have not yet been declared or verified.
 
 ## Privacy and file safety
 
-The current diagnostics run locally, do not upload content, and do not alter source files. Unicode Detective analyzes the supplied text in memory and does not echo the original text in its JSON report. Network-dependent and AI-assisted features are not available in the current build.
+The current operations run locally, do not upload content, and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup outputs the transformed text only when requested. Network-dependent and AI-assisted features are not available in the current build.
 
 ## License
 

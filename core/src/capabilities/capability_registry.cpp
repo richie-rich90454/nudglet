@@ -9,6 +9,7 @@ namespace nudglet::capabilities {
 namespace {
 
 constexpr std::array<std::string_view, 1> kTextInputs{"UTF-8 text, local text files, or stdin"};
+constexpr std::array<std::string_view, 1> kTextCleanupInputs{"UTF-8 text (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 22> kFileInputs{
     "PDF (.pdf)",
     "PNG (.png)",
@@ -34,6 +35,7 @@ constexpr std::array<std::string_view, 22> kFileInputs{
     "MP4-family media (.mp4, .m4v, .mov, .3gp, .3g2)"};
 constexpr std::array<std::string_view, 1> kDirectoryInputs{"Local directory tree"};
 constexpr std::array<std::string_view, 2> kDiagnosticOutputs{"Human-readable report", "JSON report"};
+constexpr std::array<std::string_view, 2> kTextCleanupOutputs{"Cleaned UTF-8 text", "JSON change summary"};
 constexpr std::array<PlatformSupport, 1> kWindowsPlatform{PlatformSupport::windows};
 constexpr std::array<PermissionRequirement, 1> kReadLocalFiles{PermissionRequirement::read_local_files};
 
@@ -168,8 +170,12 @@ constexpr std::array<Capability, 100> kCapabilities{{
                     ImplementationState::in_progress, kTextInputs, kDiagnosticOutputs, kWindowsPlatform,
                     kReadLocalFiles, {}, false, false, false, Reversibility::read_only, true),
     make_capability("nudglet.capability.032", "Text Cleanup", CapabilityCategory::text_and_writing,
-                    "Repair common spacing, line-break, quote, and formatting inconsistencies.",
-                    "text whitespace cleanup", "FULL_PLAN.md §32"),
+                    "Clean line breaks, repeated spaces, quote style, lists, copy artifacts, and adjacent "
+                    "duplicate lines.",
+                    "text whitespace cleanup paragraphs lists quotes duplicate lines", "FULL_PLAN.md §32",
+                    ImplementationState::in_progress, kTextCleanupInputs, kTextCleanupOutputs,
+                    kWindowsPlatform, kReadLocalFiles, {}, false, false, false, Reversibility::read_only,
+                    true),
     make_capability("nudglet.capability.033", "Natural Rewrite / AI Humanizer",
                     CapabilityCategory::text_and_writing,
                     "Improve awkward or repetitive prose with deterministic and optional AI tools.",

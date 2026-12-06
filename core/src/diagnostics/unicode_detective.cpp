@@ -183,24 +183,6 @@ struct NormalizationState {
     return code_point == 0x00A0 || code_point == 0x2007 || code_point == 0x202F;
 }
 
-[[nodiscard]] OperationResult<std::string> read_bounded_text(std::istream& input) {
-    std::string text;
-    std::array<char, 8192> buffer{};
-    while (input) {
-        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto count = static_cast<std::size_t>(input.gcount());
-        if (count > kUnicodeDetectiveMaximumInputBytes - text.size()) {
-            return OperationError{OperationErrorCode::invalid_input,
-                                  "Unicode Detective accepts up to 1 MiB of UTF-8 text per operation."};
-        }
-        text.append(buffer.data(), count);
-    }
-    if (input.bad()) {
-        return OperationError{OperationErrorCode::io_error, "Could not read the complete UTF-8 text input."};
-    }
-    return text;
-}
-
 void retain_finding(UnicodeReport& report, UnicodeFindingKind kind, std::size_t byte_offset,
                     std::size_t byte_length, std::size_t character_index, UChar32 code_point,
                     std::string_view explanation) {
@@ -219,45 +201,7 @@ void retain_finding(UnicodeReport& report, UnicodeFindingKind kind, std::size_t 
 
 OperationResult<std::string> read_unicode_input(const UnicodeInputRequest& request,
                                                 std::istream& standard_input) {
-    const auto source_count = static_cast<int>(request.argument.has_value()) +
-                              static_cast<int>(request.file.has_value()) +
-                              static_cast<int>(request.read_stdin);
-    if (source_count != 1) {
-        return OperationError{OperationErrorCode::invalid_input,
-                              "Provide exactly one input source: a text argument, --file, or --stdin."};
-    }
-    if (request.argument.has_value()) {
-        if (request.argument->size() > kUnicodeDetectiveMaximumInputBytes) {
-            return OperationError{OperationErrorCode::invalid_input,
-                                  "Unicode Detective accepts up to 1 MiB of UTF-8 text per operation."};
-        }
-        return *request.argument;
-    }
-    if (request.file.has_value()) {
-        std::error_code filesystem_error;
-        const auto file_status = std::filesystem::status(*request.file, filesystem_error);
-        if (filesystem_error) {
-            const auto code =
-                filesystem_error == std::errc::no_such_file_or_directory ? OperationErrorCode::not_found
-                : filesystem_error == std::errc::permission_denied ? OperationErrorCode::permission_denied
-                                                                   : OperationErrorCode::io_error;
-            return OperationError{code,
-                                  "Could not inspect the UTF-8 text file: " + filesystem_error.message()};
-        }
-        if (!std::filesystem::exists(file_status)) {
-            return OperationError{OperationErrorCode::not_found, "The UTF-8 text file does not exist."};
-        }
-        if (!std::filesystem::is_regular_file(file_status)) {
-            return OperationError{OperationErrorCode::invalid_input,
-                                  "The UTF-8 text input path is not a regular file."};
-        }
-        std::ifstream input(*request.file, std::ios::binary);
-        if (!input) {
-            return OperationError{OperationErrorCode::io_error, "Could not open the UTF-8 text file."};
-        }
-        return read_bounded_text(input);
-    }
-    return read_bounded_text(standard_input);
+    return utility::read_text_input(request, standard_input, "Unicode Detective");
 }
 
 OperationResult<UnicodeReport> inspect_unicode_text(std::string_view text) {

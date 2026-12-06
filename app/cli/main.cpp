@@ -2,9 +2,11 @@
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
 #include "nudglet/platform/command_line.h"
+#include "nudglet/utility/text_input.h"
 #include "nudglet/utility/utf8.h"
 
 #include <CLI/CLI.hpp>
@@ -370,6 +372,66 @@ int main(int argc, char** argv) {
         print_unicode_report(report, unicode_json);
         if (report.finding_count != 0 || !report.is_nfc_normalized || !report.is_nfkc_normalized) {
             operation_exit_code = 1;
+        }
+    });
+
+    auto* cleanup_command =
+        text_command->add_subcommand("cleanup", "Normalize spacing and copied text formatting.");
+    std::optional<std::string> cleanup_input;
+    std::optional<std::string> cleanup_file;
+    bool cleanup_stdin = false;
+    bool cleanup_json = false;
+    bool keep_copy_artifacts = false;
+    bool keep_duplicate_lines = false;
+    bool keep_wrapped_lines = false;
+    std::string cleanup_quotes = "straight";
+    cleanup_command->add_option("text", cleanup_input, "UTF-8 text to clean.");
+    cleanup_command->add_option("--file", cleanup_file, "Read UTF-8 text from a regular file.");
+    cleanup_command->add_flag("--stdin", cleanup_stdin, "Read UTF-8 text from standard input.");
+    cleanup_command->add_option("--quotes", cleanup_quotes, "Quote output style: straight or preserve.")
+        ->check(CLI::IsMember({"straight", "preserve"}));
+    cleanup_command->add_flag("--keep-copy-artifacts", keep_copy_artifacts,
+                              "Keep soft hyphens and zero-width copy artifacts.");
+    cleanup_command->add_flag("--keep-duplicate-lines", keep_duplicate_lines,
+                              "Keep adjacent duplicate non-empty lines.");
+    cleanup_command->add_flag("--no-join-wrapped-lines", keep_wrapped_lines,
+                              "Keep source line breaks between prose lines.");
+    cleanup_command->add_flag("--json", cleanup_json, "Write cleaned text and change counts as JSON.");
+    cleanup_command->callback([&]() {
+        const auto cleanup_file_path =
+            cleanup_file.has_value() ? std::optional<std::filesystem::path>(path_from_utf8(*cleanup_file))
+                                     : std::nullopt;
+        const nudglet::utility::TextInputRequest request{cleanup_input, cleanup_file_path, cleanup_stdin};
+        const auto text_result = nudglet::utility::read_text_input(request, std::cin, "Text Cleanup");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, cleanup_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const nudglet::diagnostics::TextCleanupOptions options{
+            .quote_style = cleanup_quotes == "preserve" ? nudglet::diagnostics::QuoteStyle::preserve
+                                                        : nudglet::diagnostics::QuoteStyle::straight,
+            .remove_copied_formatting_artifacts = !keep_copy_artifacts,
+            .join_wrapped_lines = !keep_wrapped_lines,
+            .remove_consecutive_duplicate_lines = !keep_duplicate_lines};
+        const auto result = nudglet::diagnostics::cleanup_text(std::get<std::string>(text_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, cleanup_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<nudglet::diagnostics::TextCleanupReport>(result);
+        if (cleanup_json) {
+            std::cout << json{{"cleaned_text", report.cleaned_text},
+                              {"input_bytes", report.input_bytes},
+                              {"output_bytes", report.output_bytes},
+                              {"changes", report.changes}}
+                             .dump(2)
+                      << '\n';
+        } else {
+            std::cout << report.cleaned_text;
         }
     });
 
