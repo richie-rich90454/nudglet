@@ -3,6 +3,7 @@
 #include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/markdown_asset_auditor.h"
 #include "nudglet/diagnostics/markdown_repair.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/terminology_auditor.h"
@@ -128,6 +129,14 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(markdown_repair->descriptor.metadata_complete);
     CHECK(markdown_repair->descriptor.supports_preview);
     CHECK(markdown_repair->descriptor.supports_cancellation);
+
+    const auto* markdown_asset_auditor = nudglet::capabilities::find_capability("nudglet.capability.038");
+    REQUIRE(markdown_asset_auditor != nullptr);
+    CHECK(markdown_asset_auditor->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(markdown_asset_auditor->descriptor.metadata_complete);
+    CHECK(markdown_asset_auditor->descriptor.supports_batch);
+    CHECK(markdown_asset_auditor->descriptor.supports_cancellation);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -1251,6 +1260,299 @@ TEST_CASE("Markdown Repair previews conservative heading and unmatched-fence fix
         return finding.kind == nudglet::diagnostics::MarkdownFindingKind::broken_code_fence &&
                finding.repaired;
     }));
+}
+
+TEST_CASE("Markdown Asset Auditor finds broken targets, missing anchors, duplicates, and unused images") {
+    TemporaryDirectory project;
+    std::filesystem::create_directories(project.path() / "images");
+    write_bytes(project.path() / "guide.md", "![missing](images/missing.png)\n"
+                                             "[broken](not-there.md)\n"
+                                             "[anchor](target.md#missing-heading)\n"
+                                             "[same](target.md#real-heading) [same](target.md#real-heading)\n"
+                                             "![used](images/used.svg)\n"
+                                             "[repeat]: target.md\n"
+                                             "[repeat]: other.md\n");
+    write_bytes(project.path() / "target.md", "# Real Heading\n");
+    write_bytes(project.path() / "images" / "used.svg", "<svg></svg>");
+    write_bytes(project.path() / "images" / "unused.png", "png");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.markdown_files_scanned == 2U);
+    CHECK(report.image_assets_scanned == 2U);
+    CHECK(report.references_scanned == 6U);
+    const auto has_finding = [&](nudglet::diagnostics::MarkdownAssetFindingKind kind,
+                                 std::string_view target_piece) {
+        return std::any_of(report.findings.begin(), report.findings.end(), [&](const auto& finding) {
+            return finding.kind == kind && finding.target.find(target_piece) != std::string::npos;
+        });
+    };
+    CHECK(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::missing_image, "missing.png"));
+    CHECK(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::broken_relative_link, "not-there.md"));
+    CHECK(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::missing_anchor, "missing-heading"));
+    CHECK(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::duplicate_reference, "target.md"));
+    CHECK(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::duplicate_reference, "repeat"));
+    CHECK(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::unused_asset, "unused.png"));
+    CHECK_FALSE(has_finding(nudglet::diagnostics::MarkdownAssetFindingKind::unused_asset, "used.svg"));
+}
+
+TEST_CASE("Markdown Asset Auditor resolves reference links and ignores code and comments") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "---\n[front matter](missing-front-matter.md)\n---\n"
+                                             "[chapter][destination]\n"
+                                             "[destination]: target.md#the-section\n"
+                                             "`[ignored](missing-inline.md)`\n"
+                                             "`inline code starts\n"
+                                             "[ignored](missing-multiline.md)\n"
+                                             "and ends here`\n"
+                                             "<!-- [also ignored](missing-comment.md) -->\n"
+                                             "```md\n[ignored](missing-fence.md)\n```\n"
+                                             "[title](target.md \"display (title)\")\n"
+                                             "<a href=\"target.md#html-id\">HTML link</a>\n");
+    write_bytes(project.path() / "target.md", "## The `Section`\n<a id='html-id'></a>\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 3U);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Asset Auditor parses multiline links, reference labels, and HTML tags") {
+    TemporaryDirectory project;
+    std::filesystem::create_directories(project.path() / "images");
+    write_bytes(project.path() / "index.md", "[wrapped\n"
+                                             "label](\n"
+                                             "target.md#chapter\n"
+                                             "\"display title\")\n"
+                                             "[Ä label][Ref]\n"
+                                             "[ref]: target.md#unicode\n"
+                                             "<a\n"
+                                             " href=\"target.md#html-id\"\n"
+                                             ">HTML link</a>\n"
+                                             "<img\n"
+                                             " src=\"images/logo.svg\"\n"
+                                             ">\n");
+    write_bytes(project.path() / "target.md", "# Chapter {#unicode}\n<a id=\"html-id\"></a>\n");
+    write_bytes(project.path() / "images" / "logo.svg", "<svg></svg>");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 4U);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Asset Auditor normalizes linked headings and continued reference definitions") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "[chapter](target.md#chapter)\n"
+                                             "[unicode](target.md#stra%C3%9Fe)\n"
+                                             "[continued][continued]\n"
+                                             "[continued]:\n"
+                                             "  target.md#continued\n"
+                                             "\\\\[escaped](target.md#escaped)\n");
+    write_bytes(project.path() / "target.md", "# [Chapter](chapter-page.md)\n"
+                                              "# Straße\n"
+                                              "# Continued\n"
+                                              "# Escaped\n");
+    write_bytes(project.path() / "chapter-page.md", "# Chapter page\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 5U);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Asset Auditor preserves autolinks and code in heading anchors") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "[autolink](target.md#httpsexamplecom)\n"
+                                             "[code](target.md#labelmissingmd)\n"
+                                             "[less than](target.md#count-5-intro)\n"
+                                             "[continued][continued]\n"
+                                             "[continued]:\n"
+                                             "  target.md#continued\n"
+                                             "[quiet]:\n"
+                                             "  [icon](orphan.png)\n"
+                                             "\\\\![asset](missing-image)\n"
+                                             "\\![link](missing-link)\n");
+    write_bytes(project.path() / "target.md", "# <https://example.com>\n"
+                                              "# `[label](missing.md)`\n"
+                                              "# Count < 5 <em>intro</em>\n"
+                                              "# Continued\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 6U);
+    REQUIRE(report.findings.size() == 2U);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownAssetFindingKind::missing_image &&
+               finding.target == "missing-image";
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownAssetFindingKind::broken_relative_link &&
+               finding.target == "missing-link";
+    }));
+}
+
+TEST_CASE("Markdown Asset Auditor respects mixed code span delimiters in headings") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "[code heading](target.md#outer-literal-linkmissingmd)\n");
+    write_bytes(project.path() / "target.md", "# `outer ``literal` ``[link](missing.md)``\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 1U);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Asset Auditor handles long runs of unmatched link delimiters linearly") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", std::string(60'000U, '['));
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 0U);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Asset Auditor does not let comment markers in code hide following links") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "```text\n"
+                                             "<!-- marker inside a code fence\n"
+                                             "```\n"
+                                             "[after fence](missing-after-fence.md)\n"
+                                             "`<!-- marker inside an inline code span -->` "
+                                             "[after inline](missing-after-inline.md)\n"
+                                             "<!-- an actual comment\n"
+                                             "[ignored](missing-comment.md)\n"
+                                             "-->\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.references_scanned == 2U);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownAssetFindingKind::broken_relative_link &&
+               finding.target == "missing-after-fence.md";
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownAssetFindingKind::broken_relative_link &&
+               finding.target == "missing-after-inline.md";
+    }));
+    CHECK_FALSE(std::any_of(report.findings.begin(), report.findings.end(),
+                            [](const auto& finding) { return finding.target == "missing-comment.md"; }));
+}
+
+TEST_CASE("Markdown Asset Auditor detects case mismatches and percent-encoded paths") {
+    TemporaryDirectory project;
+    std::filesystem::create_directories(project.path() / "Images");
+    write_bytes(project.path() / "index.md", "![logo](images/logo.png)\n"
+                                             "[page](Docs%20Page.md#chapter)\n");
+    write_bytes(project.path() / "Images" / "Logo.PNG", "image");
+    write_bytes(project.path() / "Docs Page.md", "# Chapter\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    REQUIRE(report.findings.size() == 1U);
+    CHECK(report.findings.front().kind == nudglet::diagnostics::MarkdownAssetFindingKind::path_case_mismatch);
+    CHECK(report.findings.front().target == "images/logo.png");
+}
+
+TEST_CASE("Markdown Asset Auditor enforces resource limits and cancellation") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "[first](a.md) [second](b.md)\n");
+    std::stop_source cancellation;
+    cancellation.request_stop();
+    const auto cancelled =
+        nudglet::diagnostics::audit_markdown_project(project.path(), {}, cancellation.get_token());
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(cancelled));
+    CHECK(std::get<nudglet::OperationError>(cancelled).code == nudglet::OperationErrorCode::cancelled);
+
+    const nudglet::diagnostics::MarkdownAssetAuditOptions invalid_limits{.maximum_findings = 0U};
+    const auto invalid = nudglet::diagnostics::audit_markdown_project(project.path(), invalid_limits);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid));
+    CHECK(std::get<nudglet::OperationError>(invalid).code == nudglet::OperationErrorCode::invalid_input);
+
+    const nudglet::diagnostics::MarkdownAssetAuditOptions reference_limit{.maximum_references = 1U};
+    const auto limited = nudglet::diagnostics::audit_markdown_project(project.path(), reference_limit);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(limited));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(limited);
+    CHECK(report.references_scanned == 1U);
+    CHECK(report.references_truncated);
+    CHECK_FALSE(report.limitations.empty());
+
+    write_bytes(project.path() / "index.md", "[first](a.md)\n[second](b.md)\n");
+    const nudglet::diagnostics::MarkdownAssetAuditOptions line_limit{.maximum_lines = 1U};
+    const auto limited_lines = nudglet::diagnostics::audit_markdown_project(project.path(), line_limit);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(limited_lines));
+    const auto& line_report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(limited_lines);
+    CHECK(line_report.references_scanned == 1U);
+    CHECK(std::any_of(
+        line_report.limitations.begin(), line_report.limitations.end(),
+        [](const auto& limitation) { return limitation.find("total line limit") != std::string::npos; }));
+}
+
+TEST_CASE("Markdown Asset Auditor avoids missing-anchor claims for truncated target files") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "a-link.md", "[later section](z-target.md#later-section)\n");
+    write_bytes(project.path() / "z-target.md", "# Visible section\n# Later section\n");
+    const nudglet::diagnostics::MarkdownAssetAuditOptions line_limit{.maximum_lines = 2U};
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path(), line_limit);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK_FALSE(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownAssetFindingKind::missing_anchor;
+    }));
+    CHECK(std::any_of(report.limitations.begin(), report.limitations.end(), [](const auto& limitation) {
+        return limitation.find("anchor could not be checked") != std::string::npos &&
+               limitation.find("z-target.md") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Markdown Asset Auditor reports invalid UTF-8 as an incomplete scan") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "valid.md", "# Valid\n");
+    const std::string invalid_utf8(1U, static_cast<char>(0xFF));
+    write_bytes(project.path() / "invalid.md", invalid_utf8);
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    CHECK(report.markdown_files_scanned == 1U);
+    CHECK(std::any_of(report.limitations.begin(), report.limitations.end(), [](const auto& limitation) {
+        return limitation.find("not valid UTF-8") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Markdown Asset Auditor does not treat an unclosed front matter marker as metadata") {
+    TemporaryDirectory project;
+    write_bytes(project.path() / "index.md", "---\n[broken](missing.md)\n");
+
+    const auto result = nudglet::diagnostics::audit_markdown_project(project.path());
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownAssetAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownAssetAuditReport>(result);
+    REQUIRE(report.findings.size() == 1U);
+    CHECK(report.findings.front().kind ==
+          nudglet::diagnostics::MarkdownAssetFindingKind::broken_relative_link);
 }
 
 TEST_CASE("Markdown Repair normalizes malformed table separators and pads short rows") {

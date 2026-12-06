@@ -3,6 +3,7 @@
 #include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/markdown_asset_auditor.h"
 #include "nudglet/diagnostics/markdown_repair.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/terminology_auditor.h"
@@ -44,6 +45,8 @@ using nudglet::diagnostics::DrivePreflightReport;
 using nudglet::diagnostics::DriveTarget;
 using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
+using nudglet::diagnostics::MarkdownAssetAuditReport;
+using nudglet::diagnostics::MarkdownAssetFinding;
 using nudglet::diagnostics::MarkdownFinding;
 using nudglet::diagnostics::MarkdownRepairReport;
 using nudglet::diagnostics::TerminologyAuditReport;
@@ -268,6 +271,28 @@ parse_text_compare_granularity(std::string_view value) {
             {"repair_count", report.repair_count},
             {"findings_truncated", report.findings_truncated},
             {"findings", std::move(findings)}};
+}
+
+[[nodiscard]] json to_json(const MarkdownAssetFinding& finding) {
+    return {{"kind", nudglet::diagnostics::to_string(finding.kind)},
+            {"source_path", finding.source_path},
+            {"target", finding.target},
+            {"line", finding.line},
+            {"explanation", finding.explanation}};
+}
+
+[[nodiscard]] json to_json(const MarkdownAssetAuditReport& report) {
+    json findings = json::array();
+    for (const auto& finding : report.findings) {
+        findings.push_back(to_json(finding));
+    }
+    return {{"markdown_files_scanned", report.markdown_files_scanned},
+            {"image_assets_scanned", report.image_assets_scanned},
+            {"references_scanned", report.references_scanned},
+            {"findings_truncated", report.findings_truncated},
+            {"references_truncated", report.references_truncated},
+            {"findings", std::move(findings)},
+            {"limitations", report.limitations}};
 }
 
 [[nodiscard]] json to_json(const CitationNetworkCheck& check) {
@@ -1429,6 +1454,51 @@ int main(int argc, char** argv) {
             }
         }
         if (!report.conflicts.empty()) {
+            operation_exit_code = 1;
+        }
+    });
+
+    auto* docs_command = app.add_subcommand("docs", "Audit documentation projects.");
+    docs_command->require_subcommand(1);
+    auto* audit_links_command =
+        docs_command->add_subcommand("audit-links", "Find broken local Markdown links and image references.");
+    std::string audit_root = ".";
+    bool audit_links_json = false;
+    audit_links_command->add_option("directory", audit_root, "Documentation project root.")->default_val(".");
+    audit_links_command->add_flag("--json", audit_links_json, "Write structured JSON output.");
+    audit_links_command->callback([&]() {
+        const auto result = nudglet::diagnostics::audit_markdown_project(path_from_utf8(audit_root));
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, audit_links_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto& report = std::get<MarkdownAssetAuditReport>(result);
+        if (audit_links_json) {
+            std::cout << to_json(report).dump(2) << '\n';
+        } else {
+            std::cout << "Scanned " << report.markdown_files_scanned << " Markdown file(s) and "
+                      << report.image_assets_scanned << " image asset(s); checked "
+                      << report.references_scanned << " reference(s).\n";
+            for (const auto& finding : report.findings) {
+                std::cout << '[' << nudglet::diagnostics::to_string(finding.kind) << "] "
+                          << finding.source_path;
+                if (finding.line != 0U) {
+                    std::cout << ':' << finding.line;
+                }
+                std::cout << " -> " << std::quoted(finding.target) << ": " << finding.explanation << '\n';
+            }
+            for (const auto& limitation : report.limitations) {
+                std::cout << "[limitation] " << limitation << '\n';
+            }
+            if (report.findings.empty() && report.limitations.empty()) {
+                std::cout << "No local Markdown asset or link issues were found.\n";
+            }
+            if (report.findings_truncated) {
+                std::cout << "Some findings were omitted because the report reached its safety limit.\n";
+            }
+        }
+        if (!report.findings.empty() || !report.limitations.empty() || report.findings_truncated) {
             operation_exit_code = 1;
         }
     });
