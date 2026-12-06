@@ -330,6 +330,61 @@ TEST_CASE("Natural Rewrite flags repeated sentences, long sentences, and variabl
         }));
 }
 
+TEST_CASE("Natural Rewrite counts lowercase sentence starts and avoids decimal and abbreviation splits") {
+    const auto lowercase = nudglet::diagnostics::analyze_natural_rewrite("alpha beta. gamma delta.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(lowercase));
+    const auto& lowercase_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(lowercase);
+    CHECK(lowercase_report.sentence_count == 2);
+    CHECK(lowercase_report.average_sentence_words == Catch::Approx(2.0));
+
+    const auto decimal =
+        nudglet::diagnostics::analyze_natural_rewrite("The value is 1.25. this works. e.g. another example.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(decimal));
+    CHECK(std::get<nudglet::diagnostics::NaturalRewriteReport>(decimal).sentence_count == 3);
+}
+
+TEST_CASE("Natural Rewrite only auto-removes unambiguous repeated articles") {
+    const auto grammatical =
+        nudglet::diagnostics::analyze_natural_rewrite("I had had enough. That that matters.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(grammatical));
+    const auto& grammatical_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(grammatical);
+    CHECK(grammatical_report.rewritten_text == "I had had enough. That that matters.");
+    CHECK(std::count_if(grammatical_report.findings.begin(), grammatical_report.findings.end(),
+                        [](const auto& finding) {
+                            return finding.kind ==
+                                       nudglet::diagnostics::NaturalRewriteFindingKind::repeated_word &&
+                                   !finding.safe_to_apply;
+                        }) == 2);
+
+    const auto article = nudglet::diagnostics::analyze_natural_rewrite("The the result is ready.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(article));
+    CHECK(std::get<nudglet::diagnostics::NaturalRewriteReport>(article).rewritten_text ==
+          "The result is ready.");
+}
+
+TEST_CASE("Natural Rewrite keeps grammar-sensitive phrases advisory and reports edit conflicts") {
+    const auto agreement =
+        nudglet::diagnostics::analyze_natural_rewrite("A large number of applicants is waiting.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(agreement));
+    const auto& agreement_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(agreement);
+    CHECK(agreement_report.rewritten_text == "A large number of applicants is waiting.");
+    CHECK(std::any_of(
+        agreement_report.findings.begin(), agreement_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::NaturalRewriteFindingKind::awkward_phrase &&
+                   finding.suggested_text == "Many" && !finding.safe_to_apply;
+        }));
+
+    const auto overlap = nudglet::diagnostics::analyze_natural_rewrite("in in order to proceed.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(overlap));
+    const auto& overlap_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(overlap);
+    CHECK(overlap_report.rewritten_text == "in in order to proceed.");
+    CHECK(
+        std::none_of(overlap_report.findings.begin(), overlap_report.findings.end(), [](const auto& finding) {
+            return finding.safe_to_apply &&
+                   finding.kind != nudglet::diagnostics::NaturalRewriteFindingKind::sentence_length_variation;
+        }));
+}
+
 TEST_CASE("Natural Rewrite handles UTF-8 offsets and rejects invalid or excessive input") {
     const auto multilingual = nudglet::diagnostics::analyze_natural_rewrite("你好。再见。");
     REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(multilingual));
@@ -358,6 +413,11 @@ TEST_CASE("Natural Rewrite respects phrase boundaries and handles empty or punct
     REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(uppercase));
     CHECK(std::get<nudglet::diagnostics::NaturalRewriteReport>(uppercase).rewritten_text == "TO CONTINUE.");
 
+    const auto numeric = nudglet::diagnostics::analyze_natural_rewrite("123 456.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(numeric));
+    CHECK_FALSE(
+        std::get<nudglet::diagnostics::NaturalRewriteReport>(numeric).flesch_reading_ease.has_value());
+
     for (const auto input : {std::string_view{}, std::string_view{"...?!"}}) {
         const auto result = nudglet::diagnostics::analyze_natural_rewrite(input);
         REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(result));
@@ -379,8 +439,7 @@ TEST_CASE("Natural Rewrite caps returned findings for highly repetitive input") 
             suffix_value /= 26U;
         }
         word.front() = 'T';
-        input.append(word).push_back(' ');
-        input.append(word).append(". ");
+        input.append("In order to continue ").append(word).append(". ");
     }
 
     const auto result = nudglet::diagnostics::analyze_natural_rewrite(input);

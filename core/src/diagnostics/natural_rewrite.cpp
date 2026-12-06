@@ -40,6 +40,7 @@ struct PhraseRule {
     std::string_view original;
     std::string_view replacement;
     std::string_view explanation;
+    bool safe_to_apply{true};
 };
 
 struct UTextGuard {
@@ -57,7 +58,7 @@ constexpr std::array<PhraseRule, 9> kPhraseRules{{
     {"in the event that", "if", "Use the shorter conditional phrase."},
     {"in order to", "to", "Remove the unnecessary words before the infinitive."},
     {"for the purpose of", "for", "Use the shorter preposition when it keeps the same meaning."},
-    {"a large number of", "many", "Replace the wordy quantity phrase with a concise equivalent."},
+    {"a large number of", "many", "Replace the wordy quantity phrase with a concise equivalent.", false},
     {"has the ability to", "can", "Replace the wordy ability phrase with a direct verb."},
     {"make a decision", "decide", "Replace the nominal phrase with its direct verb."},
     {"in close proximity to", "near", "Replace the wordy location phrase with a direct preposition."},
@@ -122,6 +123,62 @@ constexpr std::array<PhraseRule, 9> kPhraseRules{{
     UChar32 code_point = 0;
     U8_NEXT(utf8, cursor, static_cast<int32_t>(byte_length), code_point);
     return code_point < 0 ? 0 : static_cast<char32_t>(code_point);
+}
+
+[[nodiscard]] bool is_ascii_space(char character) noexcept {
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' ||
+           character == '\f' || character == '\v';
+}
+
+[[nodiscard]] bool is_ascii_lower_letter(char character) noexcept {
+    return character >= 'a' && character <= 'z';
+}
+
+[[nodiscard]] bool is_common_abbreviation_before_period(std::string_view text, std::size_t period_offset) {
+    auto token_start = period_offset;
+    while (token_start > 0 && !is_ascii_space(text[token_start - 1U])) {
+        --token_start;
+    }
+    auto token = ascii_lower_copy(text.substr(token_start, period_offset - token_start));
+    static constexpr std::array<std::string_view, 18> abbreviations{
+        "e.g", "i.e", "mr",  "mrs", "ms", "dr",  "prof", "sr",   "jr",
+        "st",  "vs",  "etc", "fig", "no", "inc", "ltd",  "dept", "approx"};
+    if (token.size() == 1U && token[0] >= 'a' && token[0] <= 'z') {
+        return true;
+    }
+    return std::find(abbreviations.begin(), abbreviations.end(), token) != abbreviations.end();
+}
+
+[[nodiscard]] std::vector<std::size_t> supplemental_lowercase_sentence_starts(std::string_view text) {
+    std::vector<std::size_t> starts;
+    for (std::size_t offset = 0; offset < text.size(); ++offset) {
+        if (text[offset] != '.' && text[offset] != '?' && text[offset] != '!') {
+            continue;
+        }
+        if (text[offset] == '.' && is_common_abbreviation_before_period(text, offset)) {
+            continue;
+        }
+        if (text[offset] == '.' && offset > 0U && offset + 1U < text.size() && text[offset - 1U] >= '0' &&
+            text[offset - 1U] <= '9' && text[offset + 1U] >= '0' && text[offset + 1U] <= '9') {
+            continue;
+        }
+
+        auto next = offset + 1U;
+        while (next < text.size() && is_ascii_space(text[next])) {
+            ++next;
+        }
+        if (next == offset + 1U || next >= text.size()) {
+            continue;
+        }
+        while (next < text.size() &&
+               (text[next] == '\"' || text[next] == '\'' || text[next] == '(' || text[next] == '[')) {
+            ++next;
+        }
+        if (next < text.size() && is_ascii_lower_letter(text[next])) {
+            starts.push_back(next);
+        }
+    }
+    return starts;
 }
 
 [[nodiscard]] bool is_word_boundary_character(char32_t code_point) noexcept {
@@ -263,6 +320,7 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
     words.reserve(std::min<std::size_t>(text.size() / 4U + 1U, kNaturalRewriteMaximumWords));
     std::size_t syllable_count = 0;
     bool english_readability_supported = true;
+    bool has_ascii_letter = false;
     auto word_start = ubrk_first(word_iterator.get());
     for (auto word_end = ubrk_next(word_iterator.get()); word_end != UBRK_DONE;
          word_start = word_end, word_end = ubrk_next(word_iterator.get())) {
@@ -292,6 +350,7 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
                         character = static_cast<char>(character - 'A' + 'a');
                     }
                     ascii_letters.push_back(character);
+                    has_ascii_letter = true;
                 }
             } else if (code_point > 0x7F && u_getCombiningClass(code_point) != 0) {
                 english_readability_supported = false;
@@ -317,21 +376,35 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
                               "Could not read UTF-8 sentence boundaries."};
     }
 
+    std::vector<std::size_t> sentence_boundaries;
+    sentence_boundaries.push_back(static_cast<std::size_t>(ubrk_first(sentence_iterator.get())));
+    for (auto boundary = ubrk_next(sentence_iterator.get()); boundary != UBRK_DONE;
+         boundary = ubrk_next(sentence_iterator.get())) {
+        sentence_boundaries.push_back(static_cast<std::size_t>(boundary));
+    }
+    for (const auto boundary : supplemental_lowercase_sentence_starts(text)) {
+        if (std::find(sentence_boundaries.begin(), sentence_boundaries.end(), boundary) ==
+            sentence_boundaries.end()) {
+            sentence_boundaries.push_back(boundary);
+        }
+    }
+    std::sort(sentence_boundaries.begin(), sentence_boundaries.end());
+    sentence_boundaries.erase(std::unique(sentence_boundaries.begin(), sentence_boundaries.end()),
+                              sentence_boundaries.end());
+
     std::vector<SentenceSpan> sentences;
     std::vector<std::size_t> sentence_lengths;
     sentences.reserve(std::min<std::size_t>(words.size(), 4096U));
     sentence_lengths.reserve(std::min<std::size_t>(words.size(), 4096U));
     std::size_t word_cursor = 0;
-    auto sentence_start = ubrk_first(sentence_iterator.get());
-    for (auto sentence_end = ubrk_next(sentence_iterator.get()); sentence_end != UBRK_DONE;
-         sentence_start = sentence_end, sentence_end = ubrk_next(sentence_iterator.get())) {
-        while (word_cursor < words.size() &&
-               words[word_cursor].start < static_cast<std::size_t>(sentence_start)) {
+    for (std::size_t boundary_index = 1; boundary_index < sentence_boundaries.size(); ++boundary_index) {
+        const auto sentence_start = sentence_boundaries[boundary_index - 1U];
+        const auto sentence_end = sentence_boundaries[boundary_index];
+        while (word_cursor < words.size() && words[word_cursor].start < sentence_start) {
             ++word_cursor;
         }
         const auto first_word = word_cursor;
-        while (word_cursor < words.size() &&
-               words[word_cursor].start < static_cast<std::size_t>(sentence_end)) {
+        while (word_cursor < words.size() && words[word_cursor].start < sentence_end) {
             ++word_cursor;
         }
         if (first_word == word_cursor) {
@@ -364,7 +437,8 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
         report.sentence_length_standard_deviation =
             std::sqrt(squared_deviation_sum / static_cast<double>(sentence_lengths.size()));
     }
-    if (english_readability_supported && report.word_count > 0 && report.sentence_count > 0) {
+    if (english_readability_supported && has_ascii_letter && report.word_count > 0 &&
+        report.sentence_count > 0) {
         const auto words_per_sentence =
             static_cast<double>(report.word_count) / static_cast<double>(report.sentence_count);
         const auto syllables_per_word =
@@ -410,14 +484,19 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
             const auto& current = words[word_index];
             if (previous.folded == current.folded &&
                 only_unicode_whitespace(text, previous.end, current.start)) {
+                const bool safe_duplicate =
+                    current.folded == "a" || current.folded == "an" || current.folded == "the";
                 append_finding(report.findings, report.findings_truncated,
-                               NaturalRewriteFinding{NaturalRewriteFindingKind::repeated_word,
-                                                     previous.end,
-                                                     current.end - previous.end,
-                                                     finding_excerpt(text, previous.end, current.end),
-                                                     {},
-                                                     "Remove the adjacent repeated word.",
-                                                     true});
+                               NaturalRewriteFinding{
+                                   NaturalRewriteFindingKind::repeated_word,
+                                   previous.end,
+                                   current.end - previous.end,
+                                   finding_excerpt(text, previous.end, current.end),
+                                   {},
+                                   safe_duplicate ? "Remove the adjacent repeated article."
+                                                  : "Review this adjacent repetition; some repeated words "
+                                                    "are grammatically valid.",
+                                   safe_duplicate});
             }
         }
     }
@@ -440,7 +519,7 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
                            NaturalRewriteFinding{NaturalRewriteFindingKind::awkward_phrase, match_start,
                                                  rule.original.size(), std::string(original),
                                                  apply_phrase_case(original, rule.replacement),
-                                                 std::string(rule.explanation), true});
+                                                 std::string(rule.explanation), rule.safe_to_apply});
         }
     }
 
@@ -463,6 +542,33 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
         }
         return left.byte_length > right.byte_length;
     });
+    const auto is_edit_finding = [](NaturalRewriteFindingKind kind) {
+        return kind == NaturalRewriteFindingKind::repeated_word ||
+               kind == NaturalRewriteFindingKind::awkward_phrase;
+    };
+    for (std::size_t left_index = 0; left_index < report.findings.size(); ++left_index) {
+        auto& left = report.findings[left_index];
+        if (!is_edit_finding(left.kind)) {
+            continue;
+        }
+        const auto left_end = left.byte_offset + left.byte_length;
+        for (std::size_t right_index = left_index + 1U; right_index < report.findings.size(); ++right_index) {
+            auto& right = report.findings[right_index];
+            if (right.byte_offset >= left_end) {
+                break;
+            }
+            if (!is_edit_finding(right.kind) || right.byte_offset + right.byte_length <= left.byte_offset ||
+                (!left.safe_to_apply && !right.safe_to_apply)) {
+                continue;
+            }
+            left.safe_to_apply = false;
+            right.safe_to_apply = false;
+            left.explanation +=
+                " This suggestion overlaps another suggestion, so the preview leaves it for review.";
+            right.explanation +=
+                " This suggestion overlaps another suggestion, so the preview leaves it for review.";
+        }
+    }
     std::size_t source_cursor = 0;
     std::string rewritten;
     rewritten.reserve(text.size());
