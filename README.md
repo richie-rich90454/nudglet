@@ -12,6 +12,7 @@ The current build produces a command-line application and shared C++ core. File 
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
 - `text unicode-detect` reports invisible, unusual, nonbreaking, bidi-control, and confusable Unicode characters and checks NFC and NFKC normalization.
 - `text cleanup` normalizes whitespace and line endings, removes copied formatting artifacts and adjacent duplicate lines, fixes common Markdown list spacing, and joins wrapped prose.
+- `text email-clean` previews a cleaned copy of an email conversation, preserving the input file while removing recognized quoted history, signatures, forwarding headers, duplicate legal footers, and mailing-list boilerplate.
 - `text rewrite` analyzes sentence length, repeated wording, and English readability, then offers a deterministic rewrite preview for safe concision edits.
 - `text terminology-audit` checks a document against a user-defined glossary and finds terminology conflicts, capitalization differences, and undefined abbreviations.
 - `text compare`, `text merge-preview`, and `text merge-three-way` compare revisions at word, sentence, or paragraph granularity, preview selected changes, and report conflicting edits.
@@ -57,6 +58,7 @@ nudglet text unicode-detect --file ./notes.txt --json
 cat ./notes.txt | nudglet text unicode-detect --stdin --json
 nudglet text cleanup --file ./notes.txt --json
 cat ./notes.txt | nudglet text cleanup --stdin
+nudglet text email-clean --file ./copied-email.txt --json
 nudglet text rewrite --file ./draft.txt --json
 cat ./draft.txt | nudglet text rewrite --stdin --text-only
 nudglet text terminology-audit --file ./draft.txt --glossary ./terminology.json --json
@@ -78,6 +80,8 @@ nudglet capabilities list --search unicode --json
 `text unicode-detect` accepts a UTF-8 argument, `--file PATH`, or `--stdin`, and exits with status 1 when it finds suspicious characters or text that is not NFC or NFKC normalized. It rejects invalid UTF-8 and inputs over 1 MiB. Confusable findings are candidates for review, not claims of malicious intent.
 
 `text cleanup` accepts the same input sources, rejects invalid UTF-8, limits input to 1 MiB and 100,000 lines, and writes cleaned text to standard output without changing the source. Its JSON output includes the cleaned text and byte/change counts. By default it straightens typographic quotes, removes soft hyphens and zero-width copy artifacts, collapses repeated spaces and blank lines, removes adjacent duplicate lines, normalizes Markdown list spacing, and joins wrapped prose. Fenced and indented code lines are preserved. Use `--quotes preserve`, `--keep-copy-artifacts`, `--keep-duplicate-lines`, or `--no-join-wrapped-lines` to retain those parts of the input.
+
+`text email-clean` accepts copied UTF-8 email text as an argument, `--file`, or `--stdin`; it validates UTF-8 and is limited to 1 MiB and 100,000 lines. It previews the newest message with recognized quoted reply tails removed, strips standard forwarded-message header blocks while keeping the forwarded body, and trims RFC-style or common mobile signatures, mailing-list subscription footers, and repeated confidentiality/rights footer lines. The JSON report includes each removal category and its original one-based line range. Use the `--keep-quoted-history`, `--keep-signatures`, `--keep-forwarding-headers`, `--keep-duplicate-footers`, and `--keep-mailing-list-boilerplate` flags to preserve those categories. Recognition is deliberately heuristic: ambiguous text remains in the preview, and no input file is overwritten.
 
 `text rewrite` accepts the same input sources, rejects invalid UTF-8, and limits input to 1 MiB, 200,000 words, and 100,000 sentences. It reports repeated words and sentences, long sentences, sentence-length variation, and deterministic concision suggestions. The report returns at most 10,000 findings and marks the report when that limit is reached. The rewritten preview applies only unambiguous repeated-article removals and safe phrase substitutions; grammar-sensitive and overlapping suggestions remain available for review. It never changes the source. English Flesch scores use an approximate syllable heuristic and are computed only for text containing ASCII letters without non-ASCII letters, so they may be misleading for non-English writing. Use `--json` for structured output or `--text-only` for just the preview. This build performs local deterministic analysis and does not provide AI rewriting.
 
@@ -110,7 +114,7 @@ Example `terminology.json`:
 
 ## Privacy and file safety
 
-The default operations run locally and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup and Markdown Repair return transformed text only when requested; Markdown Repair never writes the source. Markdown Asset & Link Auditor reads local Markdown and directory entries only; it does not request network URLs or follow symbolic links. Citation DOI resolution and URL accessibility checks require explicit flags and confirmation; they never send the full document. Remote hosts may log the requested identifiers, URLs, and normal HTTP request metadata. Other network-dependent and AI-assisted features are not available in the current build.
+The default operations run locally and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup, Email Thread Cleaner, and Markdown Repair return transformed text only when requested; these commands never write the source. Markdown Asset & Link Auditor reads local Markdown and directory entries only; it does not request network URLs or follow symbolic links. Citation DOI resolution and URL accessibility checks require explicit flags and confirmation; they never send the full document. Remote hosts may log the requested identifiers, URLs, and normal HTTP request metadata. Other network-dependent and AI-assisted features are not available in the current build.
 
 ## License
 

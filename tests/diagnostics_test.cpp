@@ -2,6 +2,7 @@
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
+#include "nudglet/diagnostics/email_thread_cleaner.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/markdown_asset_auditor.h"
 #include "nudglet/diagnostics/markdown_repair.h"
@@ -18,12 +19,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -137,6 +140,15 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(markdown_asset_auditor->descriptor.metadata_complete);
     CHECK(markdown_asset_auditor->descriptor.supports_batch);
     CHECK(markdown_asset_auditor->descriptor.supports_cancellation);
+
+    const auto* email_thread_cleaner = nudglet::capabilities::find_capability("nudglet.capability.039");
+    REQUIRE(email_thread_cleaner != nullptr);
+    CHECK(email_thread_cleaner->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(email_thread_cleaner->descriptor.metadata_complete);
+    CHECK(email_thread_cleaner->descriptor.supports_preview);
+    CHECK(email_thread_cleaner->descriptor.supports_cancellation);
+    CHECK(email_thread_cleaner->descriptor.reversibility == nudglet::capabilities::Reversibility::read_only);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -320,6 +332,174 @@ TEST_CASE("Text Cleanup rejects invalid UTF-8 and input above its byte limit") {
     REQUIRE(std::holds_alternative<nudglet::OperationError>(line_limited_result));
     CHECK(std::get<nudglet::OperationError>(line_limited_result).code ==
           nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Email Thread Cleaner preserves the newest message and removes reply history") {
+    const std::string input = "Thanks for the update.\r\n\r\nOn Tue, 2 Dec 2026, Pat Example wrote:\r\n> "
+                              "Previous reply\r\n> Earlier detail\r\n";
+    const auto result = nudglet::diagnostics::clean_email_thread(input);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(result);
+    CHECK(report.cleaned_text == "Thanks for the update.\r\n\r\n");
+    CHECK(report.input_bytes == input.size());
+    CHECK(report.output_bytes == report.cleaned_text.size());
+    CHECK(report.removed_lines == 3U);
+    REQUIRE(report.removals.size() == 1U);
+    CHECK(report.removals.front().kind == nudglet::diagnostics::EmailThreadRemovalKind::quoted_history);
+    CHECK(report.removals.front().first_line == 3U);
+    CHECK(report.removals.front().last_line == 5U);
+    CHECK(input.find("Previous reply") != std::string::npos);
+}
+
+TEST_CASE("Email Thread Cleaner detects terminal quote blocks but preserves inline quotes") {
+    const auto tail_quote =
+        nudglet::diagnostics::clean_email_thread("Our answer.\n\n> older line\n> older detail\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(tail_quote));
+    CHECK(std::get<nudglet::diagnostics::EmailThreadCleanerReport>(tail_quote).cleaned_text ==
+          "Our answer.\n\n");
+
+    const std::string inline_reply =
+        "I disagree with this part:\n> this is important\nThen please revise it.";
+    const auto inline_result = nudglet::diagnostics::clean_email_thread(inline_reply);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(inline_result));
+    const auto& inline_report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(inline_result);
+    CHECK(inline_report.cleaned_text == inline_reply);
+    CHECK(inline_report.removals.empty());
+
+    const std::string no_separator = "Context follows:\n> quoted line one\n> quoted line two";
+    const auto no_separator_result = nudglet::diagnostics::clean_email_thread(no_separator);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(no_separator_result));
+    CHECK(std::get<nudglet::diagnostics::EmailThreadCleanerReport>(no_separator_result).cleaned_text ==
+          no_separator);
+}
+
+TEST_CASE("Email Thread Cleaner strips forwarded headers while retaining the forwarded body") {
+    const std::string input =
+        "FYI, please review.\n\nBegin forwarded message:\nFrom: Pat Example\nDate: Tue, 2 Dec 2026\n"
+        "Subject: Draft\n\nThe draft is attached.\n";
+    const auto result = nudglet::diagnostics::clean_email_thread(input);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(result);
+    CHECK(report.cleaned_text == "FYI, please review.\n\n\nThe draft is attached.\n");
+    REQUIRE(report.removals.size() == 1U);
+    CHECK(report.removals.front().kind == nudglet::diagnostics::EmailThreadRemovalKind::forwarding_headers);
+    CHECK(report.removals.front().first_line == 3U);
+    CHECK(report.removals.front().last_line == 6U);
+}
+
+TEST_CASE("Email Thread Cleaner removes signatures, mailing-list boilerplate, and duplicate footers") {
+    const auto signature = nudglet::diagnostics::clean_email_thread("Regards,\nAlex\n-- \nAlex Example\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(signature));
+    const auto& signature_report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(signature);
+    CHECK(signature_report.cleaned_text == "Regards,\nAlex\n");
+    REQUIRE(signature_report.removals.size() == 1U);
+    CHECK(signature_report.removals.front().kind == nudglet::diagnostics::EmailThreadRemovalKind::signature);
+
+    const auto mobile = nudglet::diagnostics::clean_email_thread("Sent from my iPhone\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(mobile));
+    CHECK(std::get<nudglet::diagnostics::EmailThreadCleanerReport>(mobile).cleaned_text.empty());
+
+    const auto list = nudglet::diagnostics::clean_email_thread(
+        "The meeting is at noon.\n\nTo unsubscribe from this mailing list, click here.\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(list));
+    const auto& list_report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(list);
+    CHECK(list_report.cleaned_text == "The meeting is at noon.\n\n");
+    REQUIRE(list_report.removals.size() == 1U);
+    CHECK(list_report.removals.front().kind ==
+          nudglet::diagnostics::EmailThreadRemovalKind::mailing_list_boilerplate);
+
+    const auto footer = nudglet::diagnostics::clean_email_thread(
+        "Notice\nThis email is confidential and intended only for the recipient.\n"
+        "This email is confidential and intended only for the recipient.\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(footer));
+    const auto& footer_report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(footer);
+    CHECK(footer_report.cleaned_text ==
+          "Notice\nThis email is confidential and intended only for the recipient.\n");
+    REQUIRE(footer_report.removals.size() == 1U);
+    CHECK(footer_report.removals.front().kind ==
+          nudglet::diagnostics::EmailThreadRemovalKind::duplicate_footer);
+
+    const auto repeated_footer = nudglet::diagnostics::clean_email_thread(
+        "Notice\nThis email is confidential and intended only for the recipient.\n"
+        "This email is confidential and intended only for the recipient.\n"
+        "This email is confidential and intended only for the recipient.\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(repeated_footer));
+    const auto& repeated_footer_report =
+        std::get<nudglet::diagnostics::EmailThreadCleanerReport>(repeated_footer);
+    CHECK(repeated_footer_report.cleaned_text ==
+          "Notice\nThis email is confidential and intended only for the recipient.\n");
+    REQUIRE(repeated_footer_report.removals.size() == 1U);
+    CHECK(repeated_footer_report.removals.front().removed_lines == 2U);
+}
+
+TEST_CASE("Email Thread Cleaner can preserve each category and keeps source newlines") {
+    const std::string input = "Hello.\r\n\r\n> quoted\r\n> history\r\n-- \r\nAlex\r\n";
+    const nudglet::diagnostics::EmailThreadCleanerOptions preserve_all{.remove_quoted_history = false,
+                                                                       .remove_signatures = false,
+                                                                       .remove_forwarding_headers = false,
+                                                                       .remove_duplicate_footers = false,
+                                                                       .remove_mailing_list_boilerplate =
+                                                                           false};
+    const auto result = nudglet::diagnostics::clean_email_thread(input, preserve_all);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::EmailThreadCleanerReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(result);
+    CHECK(report.cleaned_text == input);
+    CHECK(report.removed_lines == 0U);
+    CHECK(report.removals.empty());
+    CHECK(report.output_bytes == input.size());
+}
+
+TEST_CASE(
+    "Email Thread Cleaner rejects invalid, oversized, and excessive-line input and supports cancellation") {
+    const std::string invalid_utf8{"safe\xfftext", 9U};
+    const auto invalid = nudglet::diagnostics::clean_email_thread(invalid_utf8);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid));
+    CHECK(std::get<nudglet::OperationError>(invalid).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string oversized(nudglet::diagnostics::kEmailThreadCleanerMaximumInputBytes + 1U, 'x');
+    const auto too_large = nudglet::diagnostics::clean_email_thread(oversized);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_large));
+    CHECK(std::get<nudglet::OperationError>(too_large).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string too_many_lines(nudglet::diagnostics::kEmailThreadCleanerMaximumLines + 1U, '\n');
+    const auto too_many = nudglet::diagnostics::clean_email_thread(too_many_lines);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_many));
+    CHECK(std::get<nudglet::OperationError>(too_many).code == nudglet::OperationErrorCode::invalid_input);
+
+    std::stop_source stop_source;
+    stop_source.request_stop();
+    const auto cancelled = nudglet::diagnostics::clean_email_thread("Hello", {}, stop_source.get_token());
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(cancelled));
+    CHECK(std::get<nudglet::OperationError>(cancelled).code == nudglet::OperationErrorCode::cancelled);
+}
+
+TEST_CASE("Email Thread Cleaner observes cancellation during a bounded multi-line operation") {
+    std::string input;
+    input.reserve(nudglet::diagnostics::kEmailThreadCleanerMaximumInputBytes);
+    for (std::size_t line = 0; line < 99'000U; ++line) {
+        input.append("body text\n");
+    }
+    REQUIRE(input.size() <= nudglet::diagnostics::kEmailThreadCleanerMaximumInputBytes);
+
+    std::stop_source stop_source;
+    std::atomic<bool> entered{false};
+    nudglet::OperationResult<nudglet::diagnostics::EmailThreadCleanerReport> result;
+    std::thread worker([&]() {
+        entered.store(true, std::memory_order_release);
+        result = nudglet::diagnostics::clean_email_thread(input, {}, stop_source.get_token());
+    });
+    while (!entered.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    stop_source.request_stop();
+    worker.join();
+
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::cancelled);
 }
 
 TEST_CASE("Natural Rewrite reports writing metrics and deterministic safe suggestions") {

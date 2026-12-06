@@ -10,6 +10,8 @@ namespace {
 
 constexpr std::array<std::string_view, 1> kTextInputs{"UTF-8 text, local text files, or stdin"};
 constexpr std::array<std::string_view, 1> kTextCleanupInputs{"UTF-8 text (argument, regular file, or stdin)"};
+constexpr std::array<std::string_view, 1> kEmailThreadInputs{
+    "Copied UTF-8 email conversation (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 1> kNaturalRewriteInputs{
     "UTF-8 text (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 22> kFileInputs{
@@ -38,6 +40,8 @@ constexpr std::array<std::string_view, 22> kFileInputs{
 constexpr std::array<std::string_view, 1> kDirectoryInputs{"Local directory tree"};
 constexpr std::array<std::string_view, 2> kDiagnosticOutputs{"Human-readable report", "JSON report"};
 constexpr std::array<std::string_view, 2> kTextCleanupOutputs{"Cleaned UTF-8 text", "JSON change summary"};
+constexpr std::array<std::string_view, 2> kEmailThreadOutputs{
+    "Cleaned email preview", "JSON removal summary with original line ranges"};
 constexpr std::array<std::string_view, 3> kNaturalRewriteOutputs{
     "Deterministic rewritten preview", "Writing analysis and suggestions", "JSON report"};
 constexpr std::array<std::string_view, 2> kTerminologyInputs{"UTF-8 text (argument, regular file, or stdin)",
@@ -238,8 +242,13 @@ constexpr std::array<Capability, 100> kCapabilities{{
         ImplementationState::in_progress, kDirectoryInputs, kDiagnosticOutputs, kWindowsPlatform,
         kReadLocalFiles, {}, true, false, true, Reversibility::read_only, true),
     make_capability("nudglet.capability.039", "Email Thread Cleaner", CapabilityCategory::text_and_writing,
-                    "Clean quoted text and repeated formatting in email threads.", "email quote cleanup",
-                    "FULL_PLAN.md §39"),
+                    "Remove recognizable quoted history, signatures, forwarding headers, duplicate footers, "
+                    "and mailing-list "
+                    "boilerplate from copied email text while preserving the newest message as a preview.",
+                    "email thread quote signature forwarding header mailing list footer cleanup",
+                    "FULL_PLAN.md §39", ImplementationState::in_progress, kEmailThreadInputs,
+                    kEmailThreadOutputs, kWindowsPlatform, kReadLocalFiles, {}, false, true, true,
+                    Reversibility::read_only, true),
     make_capability("nudglet.capability.040", "Text & Document Secret Scrubber",
                     CapabilityCategory::text_and_writing,
                     "Find and remove selected secrets from text and document content.",

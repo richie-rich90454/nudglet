@@ -45,6 +45,7 @@ add_library(nudglet_core
     core/src/diagnostics/drive_preflight.cpp
     core/src/diagnostics/citation_auditor.cpp
     core/src/diagnostics/citation_network.cpp
+    core/src/diagnostics/email_thread_cleaner.cpp
     core/src/diagnostics/file_identity.cpp
     core/src/diagnostics/markdown_asset_auditor.cpp
     core/src/diagnostics/markdown_repair.cpp
@@ -100,6 +101,7 @@ target_link_libraries(nudglet
 
 if(NUDGLET_BUILD_TESTS)
     find_package(Catch2 3 CONFIG REQUIRED)
+    find_package(Threads REQUIRED)
 
     add_executable(nudglet_core_tests
         tests/diagnostics_test.cpp
@@ -110,6 +112,7 @@ if(NUDGLET_BUILD_TESTS)
         PRIVATE
             nudglet_core
             Catch2::Catch2WithMain
+            Threads::Threads
     )
 
     include(Catch)
@@ -148,6 +151,13 @@ if(NUDGLET_BUILD_TESTS)
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/markdown-asset-audit-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/markdown_asset_audit_cli_test.cmake"
+    )
+    add_test(
+        NAME email_thread_cleaner_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/email-thread-cleaner-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/email_thread_cleaner_cli_test.cmake"
     )
 endif()
 

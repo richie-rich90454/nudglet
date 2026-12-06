@@ -2,6 +2,7 @@
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
+#include "nudglet/diagnostics/email_thread_cleaner.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/markdown_asset_auditor.h"
 #include "nudglet/diagnostics/markdown_repair.h"
@@ -802,6 +803,83 @@ int main(int argc, char** argv) {
                               {"input_bytes", report.input_bytes},
                               {"output_bytes", report.output_bytes},
                               {"changes", report.changes}}
+                             .dump(2)
+                      << '\n';
+        } else {
+            std::cout << report.cleaned_text;
+        }
+    });
+
+    auto* email_clean_command = text_command->add_subcommand(
+        "email-clean", "Preview removal of quoted history and common email thread boilerplate.");
+    std::optional<std::string> email_clean_input;
+    std::optional<std::string> email_clean_file;
+    bool email_clean_stdin = false;
+    bool email_clean_json = false;
+    bool keep_email_quotes = false;
+    bool keep_email_signatures = false;
+    bool keep_email_forward_headers = false;
+    bool keep_email_duplicate_footers = false;
+    bool keep_email_list_footer = false;
+    email_clean_command->add_option("text", email_clean_input, "Copied UTF-8 email conversation to clean.");
+    email_clean_command->add_option("--file", email_clean_file,
+                                    "Read copied email text from a regular file.");
+    email_clean_command->add_flag("--stdin", email_clean_stdin,
+                                  "Read copied email text from standard input.");
+    email_clean_command->add_flag("--keep-quoted-history", keep_email_quotes,
+                                  "Keep recognized quoted replies and original-message blocks.");
+    email_clean_command->add_flag("--keep-signatures", keep_email_signatures,
+                                  "Keep signature delimiters and recognized mobile signatures.");
+    email_clean_command->add_flag("--keep-forwarding-headers", keep_email_forward_headers,
+                                  "Keep recognized forwarded-message headers.");
+    email_clean_command->add_flag("--keep-duplicate-footers", keep_email_duplicate_footers,
+                                  "Keep repeated confidentiality or rights footers.");
+    email_clean_command->add_flag("--keep-mailing-list-boilerplate", keep_email_list_footer,
+                                  "Keep recognized mailing-list subscription footers.");
+    email_clean_command->add_flag("--json", email_clean_json,
+                                  "Write cleaned preview and removal ranges as JSON.");
+    email_clean_command->callback([&]() {
+        const auto email_clean_file_path =
+            email_clean_file.has_value()
+                ? std::optional<std::filesystem::path>(path_from_utf8(*email_clean_file))
+                : std::nullopt;
+        const nudglet::utility::TextInputRequest request{email_clean_input, email_clean_file_path,
+                                                         email_clean_stdin};
+        const auto text_result = nudglet::utility::read_text_input(request, std::cin, "Email Thread Cleaner");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, email_clean_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const nudglet::diagnostics::EmailThreadCleanerOptions options{
+            .remove_quoted_history = !keep_email_quotes,
+            .remove_signatures = !keep_email_signatures,
+            .remove_forwarding_headers = !keep_email_forward_headers,
+            .remove_duplicate_footers = !keep_email_duplicate_footers,
+            .remove_mailing_list_boilerplate = !keep_email_list_footer};
+        const auto result =
+            nudglet::diagnostics::clean_email_thread(std::get<std::string>(text_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, email_clean_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<nudglet::diagnostics::EmailThreadCleanerReport>(result);
+        if (email_clean_json) {
+            json removals = json::array();
+            for (const auto& removal : report.removals) {
+                removals.push_back({{"kind", nudglet::diagnostics::to_string(removal.kind)},
+                                    {"first_line", removal.first_line},
+                                    {"last_line", removal.last_line},
+                                    {"removed_lines", removal.removed_lines}});
+            }
+            std::cout << json{{"cleaned_text", report.cleaned_text},
+                              {"input_bytes", report.input_bytes},
+                              {"output_bytes", report.output_bytes},
+                              {"removed_lines", report.removed_lines},
+                              {"removals", std::move(removals)}}
                              .dump(2)
                       << '\n';
         } else {
