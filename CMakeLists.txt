@@ -25,10 +25,12 @@ else()
 endif()
 
 find_package(spdlog CONFIG REQUIRED)
+find_package(ICU REQUIRED COMPONENTS uc i18n)
 
 add_library(nudglet_core
     core/src/diagnostics/drive_preflight.cpp
     core/src/diagnostics/file_identity.cpp
+    core/src/diagnostics/unicode_detective.cpp
 )
 
 target_include_directories(nudglet_core
@@ -38,7 +40,19 @@ target_include_directories(nudglet_core
 )
 
 target_compile_features(nudglet_core PUBLIC cxx_std_20)
+target_link_libraries(nudglet_core PRIVATE ICU::uc ICU::i18n)
 set_target_properties(nudglet_core PROPERTIES CXX_EXTENSIONS OFF)
+
+if(WIN32)
+    add_library(nudglet_platform platform/windows/command_line.cpp)
+    target_link_libraries(nudglet_platform PRIVATE Shell32)
+else()
+    add_library(nudglet_platform platform/posix/command_line.cpp)
+endif()
+target_include_directories(nudglet_platform PUBLIC platform/include)
+target_link_libraries(nudglet_platform PUBLIC nudglet_core)
+target_compile_features(nudglet_platform PUBLIC cxx_std_20)
+set_target_properties(nudglet_platform PROPERTIES CXX_EXTENSIONS OFF)
 
 if(MSVC)
     target_compile_options(nudglet_core PRIVATE /W4 /permissive- /EHsc)
@@ -55,6 +69,7 @@ target_link_libraries(nudglet
         ${NUDGLET_CLI11_TARGET}
         ${NUDGLET_JSON_TARGET}
         spdlog::spdlog
+        nudglet_platform
 )
 
 if(NUDGLET_BUILD_TESTS)

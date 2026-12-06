@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
+#include "nudglet/platform/command_line.h"
 #include "nudglet/utility/utf8.h"
 
 #include <CLI/CLI.hpp>
@@ -11,9 +13,15 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
+#include <optional>
+#include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace {
 
@@ -23,6 +31,8 @@ using nudglet::diagnostics::DrivePreflightReport;
 using nudglet::diagnostics::DriveTarget;
 using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
+using nudglet::diagnostics::UnicodeFinding;
+using nudglet::diagnostics::UnicodeReport;
 
 [[nodiscard]] json to_json(const FileIdentityReport& report) {
     return {{"path", nudglet::utility::to_utf8(report.path.generic_u8string())},
@@ -63,6 +73,47 @@ using nudglet::diagnostics::IssueSeverity;
             {"collision_checks_truncated", report.collision_checks_truncated},
             {"issues", std::move(issues)},
             {"limitations", report.limitations}};
+}
+
+[[nodiscard]] std::string code_point_text(std::uint32_t code_point) {
+    std::ostringstream output;
+    output << "U+" << std::uppercase << std::hex << std::setfill('0')
+           << std::setw(code_point <= 0xFFFFU ? 4 : 6) << code_point;
+    return output.str();
+}
+
+[[nodiscard]] std::filesystem::path path_from_utf8(std::string_view value) {
+    std::u8string encoded;
+    encoded.reserve(value.size());
+    for (const auto byte : value) {
+        encoded.push_back(static_cast<char8_t>(static_cast<unsigned char>(byte)));
+    }
+    return std::filesystem::path(std::move(encoded));
+}
+
+[[nodiscard]] json to_json(const UnicodeFinding& finding) {
+    return {{"kind", nudglet::diagnostics::to_string(finding.kind)},
+            {"byte_offset", finding.byte_offset},
+            {"byte_length", finding.byte_length},
+            {"character_index", finding.character_index},
+            {"code_point", code_point_text(finding.code_point)},
+            {"unicode_name", finding.unicode_name},
+            {"category", finding.category},
+            {"explanation", finding.explanation}};
+}
+
+[[nodiscard]] json to_json(const UnicodeReport& report) {
+    json findings = json::array();
+    for (const auto& finding : report.findings) {
+        findings.push_back(to_json(finding));
+    }
+    return {{"byte_count", report.byte_count},
+            {"character_count", report.character_count},
+            {"is_nfc_normalized", report.is_nfc_normalized},
+            {"is_nfkc_normalized", report.is_nfkc_normalized},
+            {"finding_count", report.finding_count},
+            {"findings_truncated", report.findings_truncated},
+            {"findings", std::move(findings)}};
 }
 
 void print_error(const nudglet::OperationError& error, bool as_json) {
@@ -118,6 +169,32 @@ void print_preflight(const DrivePreflightReport& report, bool as_json) {
     }
 }
 
+void print_unicode_report(const UnicodeReport& report, bool as_json) {
+    if (as_json) {
+        std::cout << to_json(report).dump(2) << '\n';
+        return;
+    }
+
+    std::cout << "Checked " << report.character_count << " Unicode characters (" << report.byte_count
+              << " UTF-8 bytes); NFC normalized: " << (report.is_nfc_normalized ? "yes" : "no")
+              << ", NFKC normalized: " << (report.is_nfkc_normalized ? "yes" : "no") << ".\n";
+    for (const auto& finding : report.findings) {
+        std::cout << '[' << nudglet::diagnostics::to_string(finding.kind) << "] "
+                  << code_point_text(finding.code_point) << ' ' << finding.unicode_name << " ("
+                  << finding.category << ") at byte " << finding.byte_offset << ": " << finding.explanation
+                  << '\n';
+    }
+    if (report.finding_count == 0 && report.is_nfc_normalized && report.is_nfkc_normalized) {
+        std::cout << "No suspicious Unicode characters or normalization differences were found.\n";
+    } else if (report.finding_count == 0) {
+        std::cout << "The text has a normalization difference.\n";
+    }
+    if (report.findings_truncated) {
+        std::cout << "Showing " << report.findings.size() << " of " << report.finding_count
+                  << " findings; the display limit was reached.\n";
+    }
+}
+
 [[nodiscard]] DriveTarget parse_target(const std::string& value) {
     if (value == "windows") {
         return DriveTarget::windows;
@@ -137,6 +214,20 @@ int main(int argc, char** argv) {
     spdlog::set_level(spdlog::level::warn);
     int operation_exit_code = 0;
 
+    auto arguments_result = nudglet::platform::utf8_command_line_arguments(argc, argv);
+    if (const auto* error = std::get_if<nudglet::OperationError>(&arguments_result)) {
+        std::cerr << error->message << '\n';
+        return 2;
+    }
+    auto argument_storage = std::get<std::vector<std::string>>(std::move(arguments_result));
+    std::vector<char*> argument_pointers;
+    argument_pointers.reserve(argument_storage.size());
+    for (auto& argument : argument_storage) {
+        argument_pointers.push_back(argument.data());
+    }
+    argc = static_cast<int>(argument_pointers.size());
+    argv = argument_pointers.data();
+
     CLI::App app{"Nudglet: small fixes, one shortcut away."};
     app.require_subcommand(1);
 
@@ -144,12 +235,12 @@ int main(int argc, char** argv) {
     file_command->require_subcommand(1);
     auto* identify_command =
         file_command->add_subcommand("identify", "Identify a file from its content signature.");
-    std::filesystem::path file_path;
+    std::string file_path_argument;
     bool identify_json = false;
-    identify_command->add_option("path", file_path, "File to inspect")->required();
+    identify_command->add_option("path", file_path_argument, "File to inspect")->required();
     identify_command->add_flag("--json", identify_json, "Write structured JSON output.");
     identify_command->callback([&]() {
-        const auto result = nudglet::diagnostics::inspect_file_identity(file_path);
+        const auto result = nudglet::diagnostics::inspect_file_identity(path_from_utf8(file_path_argument));
         if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
             print_error(*error, identify_json);
             operation_exit_code = 2;
@@ -169,12 +260,12 @@ int main(int argc, char** argv) {
     files_command->require_subcommand(1);
     auto* portability_command = files_command->add_subcommand(
         "portability-check", "Check a directory against a destination filesystem profile.");
-    std::filesystem::path directory_path;
+    std::string directory_path_argument;
     std::string target_name = "windows";
     std::size_t max_path_length = 0;
     std::uintmax_t max_file_size = 4'294'967'295ULL;
     bool preflight_json = false;
-    portability_command->add_option("path", directory_path, "Directory to inspect")->required();
+    portability_command->add_option("path", directory_path_argument, "Directory to inspect")->required();
     portability_command->add_option("--target", target_name, "windows, macos, linux, or fat32")
         ->check(CLI::IsMember({"windows", "macos", "linux", "fat32"}));
     portability_command->add_option("--max-path", max_path_length,
@@ -186,7 +277,8 @@ int main(int argc, char** argv) {
         options.target = parse_target(target_name);
         options.max_path_length = max_path_length;
         options.max_file_size = max_file_size;
-        const auto result = nudglet::diagnostics::preflight_directory(directory_path, options);
+        const auto result =
+            nudglet::diagnostics::preflight_directory(path_from_utf8(directory_path_argument), options);
         if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
             print_error(*error, preflight_json);
             operation_exit_code = 2;
@@ -197,6 +289,45 @@ int main(int argc, char** argv) {
         print_preflight(report, preflight_json);
         if (std::any_of(report.issues.begin(), report.issues.end(),
                         [](const auto& issue) { return issue.severity == IssueSeverity::error; })) {
+            operation_exit_code = 1;
+        }
+    });
+
+    auto* text_command = app.add_subcommand("text", "Inspect and diagnose text.");
+    text_command->require_subcommand(1);
+    auto* unicode_command =
+        text_command->add_subcommand("unicode-detect", "Find unusual, invisible, and confusable Unicode.");
+    std::optional<std::string> unicode_input;
+    std::optional<std::string> unicode_file;
+    bool unicode_stdin = false;
+    bool unicode_json = false;
+    unicode_command->add_option("text", unicode_input, "UTF-8 text to inspect.");
+    unicode_command->add_option("--file", unicode_file, "Read UTF-8 text from a file.");
+    unicode_command->add_flag("--stdin", unicode_stdin, "Read UTF-8 text from standard input.");
+    unicode_command->add_flag("--json", unicode_json, "Write structured JSON output.");
+    unicode_command->callback([&]() {
+        const auto unicode_file_path =
+            unicode_file.has_value() ? std::optional<std::filesystem::path>(path_from_utf8(*unicode_file))
+                                     : std::nullopt;
+        const nudglet::diagnostics::UnicodeInputRequest request{unicode_input, unicode_file_path,
+                                                                unicode_stdin};
+        const auto text_result = nudglet::diagnostics::read_unicode_input(request, std::cin);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, unicode_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto result = nudglet::diagnostics::inspect_unicode_text(std::get<std::string>(text_result));
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, unicode_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<UnicodeReport>(result);
+        print_unicode_report(report, unicode_json);
+        if (report.finding_count != 0 || !report.is_nfc_normalized || !report.is_nfkc_normalized) {
             operation_exit_code = 1;
         }
     });

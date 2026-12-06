@@ -6,10 +6,11 @@ Nudglet is a local-first native desktop utility suite written in C++20. Its full
 
 ## Current development state
 
-The current build produces a command-line application and shared C++ core. Two diagnostics are available:
+The current build produces a command-line application and shared C++ core. Three diagnostics are available:
 
 - `file identify` checks a file header against common format signatures and reports extension mismatches.
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
+- `text unicode-detect` reports invisible, unusual, nonbreaking, bidi-control, and confusable Unicode characters and checks NFC and NFKC normalization.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
 
@@ -43,13 +44,18 @@ Use the `release` preset for optimized builds. The manifest and registry baselin
 nudglet file identify ./submission.pdf --json
 nudglet files portability-check ./submission --target windows --json
 nudglet files portability-check ./submission --target fat32 --max-file-size 4294967295
+nudglet text unicode-detect "pаypal" --json
+nudglet text unicode-detect --file ./notes.txt --json
+cat ./notes.txt | nudglet text unicode-detect --stdin --json
 ```
 
 `file identify` exits with status 2 when the file is empty, unknown, truncated, or its extension conflicts with a recognized signature. `files portability-check` exits with status 1 when it finds an error-level incompatibility. Both commands preserve the input tree.
 
+`text unicode-detect` accepts a UTF-8 argument, `--file PATH`, or `--stdin`, and exits with status 1 when it finds suspicious characters or text that is not NFC or NFKC normalized. It rejects invalid UTF-8 and inputs over 1 MiB. Confusable findings are candidates for review, not claims of malicious intent.
+
 ## Privacy and file safety
 
-The current diagnostics run locally and read only the file header or directory metadata they need. They do not upload content, alter source files, or automatically open decoded destinations. Network-dependent and AI-assisted features are not available in the current build.
+The current diagnostics run locally, do not upload content, and do not alter source files. Unicode Detective analyzes the supplied text in memory and does not echo the original text in its JSON report. Network-dependent and AI-assisted features are not available in the current build.
 
 ## License
 

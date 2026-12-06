@@ -4,7 +4,7 @@ This tracker records verified implementation state against `FULL_PLAN.md`. A cap
 
 ## Current milestone
 
-**Phase 0 — Foundation and Phase 1 file diagnostics (in progress).** Initial inspection found only the product specification, GPL-3.0-only license, and `.gitignore`. A C++20 core and CLI now build locally; File Identity & Signature Doctor and Cross-Platform Drive Preflight are the first active capability implementations.
+**Phase 0 — Foundation and Phase 1 diagnostics (in progress).** Initial inspection found only the product specification, GPL-3.0-only license, and `.gitignore`. A C++20 core and CLI now build locally; File Identity & Signature Doctor, Cross-Platform Drive Preflight, and Unicode Detective have active core and CLI implementations.
 
 ## Environment and foundation
 
@@ -15,17 +15,17 @@ This tracker records verified implementation state against `FULL_PLAN.md`. A cap
 | CMake and Ninja | Tested | CMake 4.4.2 configured and built the project with Ninja 1.13.2. |
 | vcpkg manifest tooling | In progress | Added a pinned registry baseline and repository-local bootstrap scripts; vcpkg was not available locally, so the manifest build has not been run. |
 | FLTK 1.4.5 and FLUID | Not started | Neither FLTK nor FLUID was found through the current package lookup. |
-| Core library and capability registry | In progress | `nudglet_core` contains file-signature and directory-portability diagnostics; the 100-entry descriptor registry remains to be implemented. |
+| Core library and capability registry | In progress | `nudglet_core` contains file-signature, directory-portability, and Unicode diagnostics; the 100-entry descriptor registry remains to be implemented. |
 | Shared operation, validation, cancellation, and result model | In progress | Added typed operation errors and a stop-token cancellation seam used by the directory scan; planning, progress, artifacts, and output verification remain. |
-| CLI11 command-line application | In progress | Shared-core commands provide human-readable and JSON output for file identification and portability checks; batch input, stdin, shell completion, and the remaining operations are outstanding. |
+| CLI11 command-line application | In progress | Shared-core commands provide human-readable and JSON output for file identification, portability checks, and Unicode analysis; batch input and shell completion remain outstanding. |
 | FLTK desktop shell | Not started | Build after FLTK is available; keep processing logic in the shared core. |
 | Worker process and versioned IPC | Not started | Add worker lifecycle, bounded messages, cancellation, and cleanup. |
 | Temporary artifact handling | Not started | Use randomized application-specific paths and preserve originals. |
-| Automated tests and CTest | In progress | Eleven Catch2 behavior tests pass on Windows with MSYS2 GCC 16.2; one case-collision test is skipped because the local filesystem is case-insensitive. CLI JSON and exit codes were manually exercised. Cross-platform, integration, and broader capability coverage remain. |
+| Automated tests and CTest | In progress | Catch2 behavior tests cover the three current diagnostics; one case-collision test is skipped because the local filesystem is case-insensitive. CLI JSON and exit codes are manually exercised. Cross-platform, integration, and broader capability coverage remain. |
 | CI and packaging foundation | Not started | Add Windows, macOS, and Linux build paths after local build is established. |
 | Security, privacy, and license inventory | Not started | Maintain accurate records; make no unsupported compliance claims. |
 | Memory and performance measurements | Not started | Measure release builds; do not report estimates as measurements. |
-| Required repository documentation | In progress | Added README, CONTRIBUTING, SECURITY, and a preliminary dependency notice. Exact resolved dependency versions and release notices remain to be audited. |
+| Required repository documentation | In progress | Added README, CONTRIBUTING, SECURITY, and a preliminary dependency notice. ICU is recorded for Unicode analysis; exact resolved dependency versions and release notices remain to be audited. |
 
 ## Capability catalog
 
@@ -80,7 +80,7 @@ Statuses use the vocabulary from the implementation directive. Names and scope b
 
 | # | Capability | Status |
 |---:|---|---|
-| 31 | Unicode Detective | Not started |
+| 31 | Unicode Detective | In progress |
 | 32 | Text Cleanup | Not started |
 | 33 | Natural Rewrite / AI Humanizer | Not started |
 | 34 | Terminology Consistency Auditor | Not started |

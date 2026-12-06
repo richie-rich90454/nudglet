@@ -141,7 +141,21 @@ constexpr std::array<Signature, 29> kSignatures{{
         return false;
     }
     const auto comparable_size = std::min(bytes.size(), signature.bytes.size());
-    return signature.bytes.substr(0, comparable_size) == bytes.substr(0, comparable_size);
+    if (signature.bytes.substr(0, comparable_size) != bytes.substr(0, comparable_size)) {
+        return false;
+    }
+    if (signature.validation == HeaderValidation::pdf_version) {
+        if (bytes.size() >= 6 && (bytes[5] < '0' || bytes[5] > '9')) {
+            return false;
+        }
+        if (bytes.size() >= 7 && bytes[6] != '.') {
+            return false;
+        }
+        if (bytes.size() >= 8 && (bytes[7] < '0' || bytes[7] > '9')) {
+            return false;
+        }
+    }
+    return true;
 }
 
 [[nodiscard]] bool extension_is_expected(std::string_view actual, const std::vector<std::string>& expected) {

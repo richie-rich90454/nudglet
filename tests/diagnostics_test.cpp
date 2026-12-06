@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -9,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -78,26 +80,32 @@ TEST_CASE("File Identity Doctor distinguishes truncated, empty, and unknown file
     TemporaryDirectory temporary_directory;
     const auto truncated_path = temporary_directory.path() / "partial.pdf";
     const auto incomplete_header_path = temporary_directory.path() / "incomplete-header.pdf";
+    const auto invalid_version_path = temporary_directory.path() / "invalid-version.pdf";
     const auto empty_path = temporary_directory.path() / "empty.bin";
     const auto unknown_path = temporary_directory.path() / "data.bin";
     write_bytes(truncated_path, "%PDF");
     write_bytes(incomplete_header_path, "%PDF-");
+    write_bytes(invalid_version_path, "%PDF-x");
     write_bytes(empty_path, "");
     write_bytes(unknown_path, "not a recognized signature");
 
     const auto truncated = nudglet::diagnostics::inspect_file_identity(truncated_path);
     const auto incomplete_header = nudglet::diagnostics::inspect_file_identity(incomplete_header_path);
+    const auto invalid_version = nudglet::diagnostics::inspect_file_identity(invalid_version_path);
     const auto empty = nudglet::diagnostics::inspect_file_identity(empty_path);
     const auto unknown = nudglet::diagnostics::inspect_file_identity(unknown_path);
 
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(truncated));
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(incomplete_header));
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(invalid_version));
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(empty));
     REQUIRE(std::holds_alternative<nudglet::diagnostics::FileIdentityReport>(unknown));
     CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(truncated).state ==
           nudglet::diagnostics::FileIdentityState::probable_truncated_signature);
     CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(incomplete_header).state ==
           nudglet::diagnostics::FileIdentityState::probable_truncated_signature);
+    CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(invalid_version).state ==
+          nudglet::diagnostics::FileIdentityState::unknown);
     CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(empty).state ==
           nudglet::diagnostics::FileIdentityState::empty);
     CHECK(std::get<nudglet::diagnostics::FileIdentityReport>(unknown).state ==
@@ -141,6 +149,150 @@ TEST_CASE("Drive Preflight detects Windows-invalid names and reserved devices") 
                       [](const auto& issue) { return issue.code == "invalid_windows_character"; }));
     CHECK(std::any_of(trailing.begin(), trailing.end(),
                       [](const auto& issue) { return issue.code == "trailing_dot_or_space"; }));
+}
+
+TEST_CASE("Unicode Detective finds invisible, bidi, nonbreaking, and confusable characters") {
+    const std::string text = "pay"
+                             "\xD0\xB0"
+                             "\xE2\x80\x8B"
+                             "\xC2\xA0"
+                             "\xE2\x80\xAE"
+                             "e\xCC\x81";
+
+    const auto result = nudglet::diagnostics::inspect_unicode_text(text);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::UnicodeReport>(result);
+    CHECK(report.character_count == 9);
+    CHECK_FALSE(report.is_nfc_normalized);
+    CHECK_FALSE(report.findings_truncated);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::UnicodeFindingKind::zero_width_character &&
+               finding.code_point == 0x200B && finding.byte_offset == 5;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::UnicodeFindingKind::nonbreaking_space &&
+               finding.code_point == 0x00A0;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::UnicodeFindingKind::bidirectional_control &&
+               finding.code_point == 0x202E;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::UnicodeFindingKind::confusable_candidate &&
+               finding.code_point == 0x0430;
+    }));
+}
+
+TEST_CASE("Unicode Detective accepts ordinary normalized text") {
+    const auto result = nudglet::diagnostics::inspect_unicode_text("Hello, world!\n");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::UnicodeReport>(result);
+    CHECK(report.is_nfc_normalized);
+    CHECK(report.is_nfkc_normalized);
+    CHECK(report.finding_count == 0);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Unicode Detective does not flag canonical decomposition as a confusable") {
+    const auto result = nudglet::diagnostics::inspect_unicode_text("\xC3\xA9");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::UnicodeReport>(result);
+    CHECK(std::none_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::UnicodeFindingKind::confusable_candidate;
+    }));
+}
+
+TEST_CASE("Unicode Detective distinguishes canonical and compatibility normalization") {
+    const auto result = nudglet::diagnostics::inspect_unicode_text("\xEF\xBC\xA1");
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::UnicodeReport>(result);
+    CHECK(report.is_nfc_normalized);
+    CHECK_FALSE(report.is_nfkc_normalized);
+}
+
+TEST_CASE("Unicode Detective rejects invalid UTF-8 and input over its size limit") {
+    const auto invalid_utf8 = nudglet::diagnostics::inspect_unicode_text("\xC3\x28");
+    const auto oversized = nudglet::diagnostics::inspect_unicode_text(std::string((1U << 20U) + 1U, 'x'));
+
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid_utf8));
+    CHECK(std::get<nudglet::OperationError>(invalid_utf8).code == nudglet::OperationErrorCode::invalid_input);
+    CHECK(std::get<nudglet::OperationError>(invalid_utf8).message.find("byte offset 0") != std::string::npos);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized));
+    CHECK(std::get<nudglet::OperationError>(oversized).code == nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Unicode Detective reads exactly one bounded input source") {
+    using nudglet::diagnostics::read_unicode_input;
+    using nudglet::diagnostics::UnicodeInputRequest;
+
+    std::istringstream unused_stdin;
+    const auto argument =
+        read_unicode_input(UnicodeInputRequest{std::string("argument"), std::nullopt, false}, unused_stdin);
+    REQUIRE(std::holds_alternative<std::string>(argument));
+    CHECK(std::get<std::string>(argument) == "argument");
+
+    std::istringstream stdin_text("stdin text");
+    const auto standard_input =
+        read_unicode_input(UnicodeInputRequest{std::nullopt, std::nullopt, true}, stdin_text);
+    REQUIRE(std::holds_alternative<std::string>(standard_input));
+    CHECK(std::get<std::string>(standard_input) == "stdin text");
+
+    TemporaryDirectory temporary_directory;
+    const auto file_path = temporary_directory.path() / "text.txt";
+    write_bytes(file_path, "file text");
+    const auto file = read_unicode_input(UnicodeInputRequest{std::nullopt, file_path, false}, unused_stdin);
+    REQUIRE(std::holds_alternative<std::string>(file));
+    CHECK(std::get<std::string>(file) == "file text");
+
+    const auto no_source = read_unicode_input(UnicodeInputRequest{}, unused_stdin);
+    const auto multiple_sources =
+        read_unicode_input(UnicodeInputRequest{std::string("argument"), file_path, true}, unused_stdin);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(no_source));
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(multiple_sources));
+    CHECK(std::get<nudglet::OperationError>(no_source).code == nudglet::OperationErrorCode::invalid_input);
+    CHECK(std::get<nudglet::OperationError>(multiple_sources).code ==
+          nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Unicode Detective reports input source failures and enforces its byte limit") {
+    using nudglet::diagnostics::kUnicodeDetectiveMaximumInputBytes;
+    using nudglet::diagnostics::read_unicode_input;
+    using nudglet::diagnostics::UnicodeInputRequest;
+
+    std::istringstream unused_stdin;
+    TemporaryDirectory temporary_directory;
+    const auto missing_file = read_unicode_input(
+        UnicodeInputRequest{std::nullopt, temporary_directory.path() / "missing.txt", false}, unused_stdin);
+    const auto directory = read_unicode_input(
+        UnicodeInputRequest{std::nullopt, temporary_directory.path(), false}, unused_stdin);
+    const auto oversized_argument = read_unicode_input(
+        UnicodeInputRequest{std::string(kUnicodeDetectiveMaximumInputBytes + 1U, 'x'), std::nullopt, false},
+        unused_stdin);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(missing_file));
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(directory));
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized_argument));
+    CHECK(std::get<nudglet::OperationError>(missing_file).code == nudglet::OperationErrorCode::not_found);
+    CHECK(std::get<nudglet::OperationError>(directory).code == nudglet::OperationErrorCode::invalid_input);
+    CHECK(std::get<nudglet::OperationError>(oversized_argument).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    std::istringstream oversized_stdin(std::string(kUnicodeDetectiveMaximumInputBytes + 1U, 'x'));
+    const auto oversized_stream =
+        read_unicode_input(UnicodeInputRequest{std::nullopt, std::nullopt, true}, oversized_stdin);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized_stream));
+    CHECK(std::get<nudglet::OperationError>(oversized_stream).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    std::istringstream failed_stdin("text");
+    failed_stdin.setstate(std::ios::badbit);
+    const auto failed_stream =
+        read_unicode_input(UnicodeInputRequest{std::nullopt, std::nullopt, true}, failed_stdin);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(failed_stream));
+    CHECK(std::get<nudglet::OperationError>(failed_stream).code == nudglet::OperationErrorCode::io_error);
 }
 
 TEST_CASE("Drive Preflight scans a directory and applies configured FAT32 size limits") {

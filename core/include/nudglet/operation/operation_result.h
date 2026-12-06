@@ -12,7 +12,8 @@ enum class OperationErrorCode {
     permission_denied,
     io_error,
     cancelled,
-    unsupported
+    unsupported,
+    internal_error
 };
 
 struct OperationError {
@@ -36,6 +37,8 @@ template <typename T> using OperationResult = std::variant<T, OperationError>;
         return "cancelled";
     case OperationErrorCode::unsupported:
         return "unsupported";
+    case OperationErrorCode::internal_error:
+        return "internal_error";
     }
     return "unknown";
 }
