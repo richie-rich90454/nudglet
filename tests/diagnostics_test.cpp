@@ -5,6 +5,7 @@
 #include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
+#include "nudglet/diagnostics/text_compare.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_model.h"
 #include "nudglet/operation/operation_result.h"
@@ -13,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -20,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -73,7 +76,8 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(unicode->descriptor.metadata_complete);
     for (const auto identifier :
          {"nudglet.capability.031", "nudglet.capability.032", "nudglet.capability.033",
-          "nudglet.capability.034", "nudglet.capability.071", "nudglet.capability.075"}) {
+          "nudglet.capability.034", "nudglet.capability.035", "nudglet.capability.071",
+          "nudglet.capability.075"}) {
         const auto* capability = nudglet::capabilities::find_capability(identifier);
         REQUIRE(capability != nullptr);
         const auto& permissions = capability->descriptor.required_permissions;
@@ -99,6 +103,14 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(terminology->descriptor.implementation_state ==
           nudglet::capabilities::ImplementationState::in_progress);
     CHECK(terminology->descriptor.metadata_complete);
+
+    const auto* text_compare = nudglet::capabilities::find_capability("nudglet.capability.035");
+    REQUIRE(text_compare != nullptr);
+    CHECK(text_compare->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(text_compare->descriptor.metadata_complete);
+    CHECK(text_compare->descriptor.supports_preview);
+    CHECK(text_compare->descriptor.supports_cancellation);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -622,6 +634,245 @@ TEST_CASE("Terminology Auditor handles many glossary terms and abbreviation cand
     CHECK(unmatched_report.findings.front().kind ==
           nudglet::diagnostics::TerminologyFindingKind::undefined_abbreviation);
     CHECK(unmatched_report.findings.front().byte_offset == 0);
+}
+
+TEST_CASE("Text Compare reports word changes and applies selected changes to a preview") {
+    using namespace nudglet::diagnostics;
+    constexpr std::string_view original = "I like cats.";
+    constexpr std::string_view revision = "I like dogs.";
+    const auto compared = compare_text_revisions(original, revision);
+    REQUIRE(std::holds_alternative<TextCompareReport>(compared));
+    const auto& report = std::get<TextCompareReport>(compared);
+    REQUIRE(report.changes.size() == 1);
+    CHECK(report.changes.front().kind == TextChangeKind::replacement);
+    CHECK(report.changes.front().original_offset == 7);
+    CHECK(report.changes.front().original_text == "cats");
+    CHECK(report.changes.front().revision_text == "dogs");
+
+    const auto rejected = preview_text_merge(original, revision, report, {});
+    REQUIRE(std::holds_alternative<TextMergePreview>(rejected));
+    CHECK(std::get<TextMergePreview>(rejected).merged_text == original);
+    CHECK(std::get<TextMergePreview>(rejected).rejected_change_count == 1);
+
+    const std::array<std::size_t, 1> accepted_ids{report.changes.front().id};
+    const auto accepted = preview_text_merge(original, revision, report, accepted_ids);
+    REQUIRE(std::holds_alternative<TextMergePreview>(accepted));
+    CHECK(std::get<TextMergePreview>(accepted).merged_text == revision);
+    CHECK(std::get<TextMergePreview>(accepted).accepted_change_count == 1);
+}
+
+TEST_CASE("Text Compare supports sentence and paragraph granularity and groups nearby changes") {
+    using namespace nudglet::diagnostics;
+    const auto sentence =
+        compare_text_revisions("First sentence. Second sentence.", "First sentence! Second sentence.",
+                               {TextCompareGranularity::sentence, 0});
+    REQUIRE(std::holds_alternative<TextCompareReport>(sentence));
+    CHECK(std::get<TextCompareReport>(sentence).changes.size() == 1);
+    CHECK(std::get<TextCompareReport>(sentence).changes.front().original_text == "First sentence. ");
+
+    const auto punctuation_run =
+        compare_text_revisions("Really?! Next.", "Really?! Later.", {TextCompareGranularity::sentence, 0});
+    REQUIRE(std::holds_alternative<TextCompareReport>(punctuation_run));
+    REQUIRE(std::get<TextCompareReport>(punctuation_run).changes.size() == 1);
+    CHECK(std::get<TextCompareReport>(punctuation_run).changes.front().original_text == "Next.");
+
+    const auto cjk_sentence = compare_text_revisions("你好？！ 下一句。", "你好？！ 另一句。",
+                                                     {TextCompareGranularity::sentence, 0});
+    REQUIRE(std::holds_alternative<TextCompareReport>(cjk_sentence));
+    REQUIRE(std::get<TextCompareReport>(cjk_sentence).changes.size() == 1);
+    CHECK(std::get<TextCompareReport>(cjk_sentence).changes.front().original_text == "下一句。");
+
+    const auto abbreviation = compare_text_revisions("Dr. Smith left. Next.", "Dr. Smith stayed. Next.",
+                                                     {TextCompareGranularity::sentence, 0});
+    REQUIRE(std::holds_alternative<TextCompareReport>(abbreviation));
+    REQUIRE(std::get<TextCompareReport>(abbreviation).changes.size() == 1);
+    CHECK(std::get<TextCompareReport>(abbreviation).changes.front().original_text == "Dr. Smith left. ");
+
+    const auto empty_sentence = compare_text_revisions("", "Hello.", {TextCompareGranularity::sentence, 0});
+    REQUIRE(std::holds_alternative<TextCompareReport>(empty_sentence));
+    REQUIRE(std::get<TextCompareReport>(empty_sentence).changes.size() == 1);
+    CHECK(std::get<TextCompareReport>(empty_sentence).changes.front().revision_text == "Hello.");
+
+    const auto paragraph = compare_text_revisions("First paragraph.\n\nSecond paragraph.",
+                                                  "First paragraph!\n\nSecond paragraph.",
+                                                  {TextCompareGranularity::paragraph, 0});
+    REQUIRE(std::holds_alternative<TextCompareReport>(paragraph));
+    CHECK(std::get<TextCompareReport>(paragraph).changes.size() == 1);
+    CHECK(std::get<TextCompareReport>(paragraph).changes.front().original_text == "First paragraph.\n\n");
+
+    const auto nearby =
+        compare_text_revisions("a b c d e f g", "A b c d e f G", {TextCompareGranularity::word, 11});
+    REQUIRE(std::holds_alternative<TextCompareReport>(nearby));
+    const auto& nearby_report = std::get<TextCompareReport>(nearby);
+    REQUIRE(nearby_report.changes.size() == 2);
+    CHECK(nearby_report.group_count == 1);
+    CHECK(nearby_report.changes[0].group_id == nearby_report.changes[1].group_id);
+
+    const std::array<std::size_t, 1> accepted_groups{nearby_report.changes.front().group_id};
+    const auto grouped_preview =
+        preview_text_merge("a b c d e f g", "A b c d e f G", nearby_report, {}, accepted_groups);
+    REQUIRE(std::holds_alternative<TextMergePreview>(grouped_preview));
+    CHECK(std::get<TextMergePreview>(grouped_preview).merged_text == "A b c d e f G");
+}
+
+TEST_CASE("Text Compare performs three-way merges and reports overlapping edits") {
+    using namespace nudglet::diagnostics;
+    const auto disjoint = merge_text_revisions("red blue green", "red amber green", "red blue teal");
+    REQUIRE(std::holds_alternative<TextThreeWayMergeReport>(disjoint));
+    const auto& disjoint_report = std::get<TextThreeWayMergeReport>(disjoint);
+    CHECK(disjoint_report.conflicts.empty());
+    CHECK(disjoint_report.merged_preview == "red amber teal");
+    CHECK(disjoint_report.applied_local_change_count == 1);
+    CHECK(disjoint_report.applied_incoming_change_count == 1);
+
+    const auto conflict = merge_text_revisions("red blue green", "red amber green", "red azure green");
+    REQUIRE(std::holds_alternative<TextThreeWayMergeReport>(conflict));
+    const auto& conflict_report = std::get<TextThreeWayMergeReport>(conflict);
+    REQUIRE(conflict_report.conflicts.size() == 1);
+    CHECK(conflict_report.conflicts.front().original_text == "blue");
+    CHECK(conflict_report.conflicts.front().local_text == "amber");
+    CHECK(conflict_report.conflicts.front().incoming_text == "azure");
+    CHECK(conflict_report.merged_preview == "red blue green");
+
+    const auto contextual_conflict =
+        merge_text_revisions("a b c", "x", "a z c", {TextCompareGranularity::word, 0});
+    REQUIRE(std::holds_alternative<TextThreeWayMergeReport>(contextual_conflict));
+    REQUIRE(std::get<TextThreeWayMergeReport>(contextual_conflict).conflicts.size() == 1);
+    const auto& contextual = std::get<TextThreeWayMergeReport>(contextual_conflict).conflicts.front();
+    CHECK(contextual.original_text == "a b c");
+    CHECK(contextual.local_text == "x");
+    CHECK(contextual.incoming_text == "a z c");
+
+    std::string large_base;
+    std::string large_incoming;
+    constexpr std::array<std::size_t, 5> changed_word_indices{20, 100, 180, 260, 340};
+    const std::string large_word(2'400, 'a');
+    const std::string changed_word(2'400, 'b');
+    for (std::size_t word_index = 0; word_index < 400U; ++word_index) {
+        large_base.append(large_word);
+        large_incoming.append(std::find(changed_word_indices.begin(), changed_word_indices.end(),
+                                        word_index) != changed_word_indices.end()
+                                  ? changed_word
+                                  : large_word);
+        large_base.push_back(' ');
+        large_incoming.push_back(' ');
+    }
+    const auto oversized_conflict_report =
+        merge_text_revisions(large_base, "", large_incoming, {TextCompareGranularity::word, 0});
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized_conflict_report));
+    CHECK(std::get<nudglet::OperationError>(oversized_conflict_report).message.find("8 MiB") !=
+          std::string::npos);
+
+    const auto insertion_conflict = merge_text_revisions("red blue", "red new blue", "red fresh blue");
+    REQUIRE(std::holds_alternative<TextThreeWayMergeReport>(insertion_conflict));
+    const auto& insertion_report = std::get<TextThreeWayMergeReport>(insertion_conflict);
+    REQUIRE(insertion_report.conflicts.size() == 1);
+    CHECK(insertion_report.conflicts.front().original_length == 0);
+    CHECK(insertion_report.merged_preview == "red blue");
+
+    const auto identical = merge_text_revisions("red blue", "red amber", "red amber");
+    REQUIRE(std::holds_alternative<TextThreeWayMergeReport>(identical));
+    CHECK(std::get<TextThreeWayMergeReport>(identical).conflicts.empty());
+    CHECK(std::get<TextThreeWayMergeReport>(identical).merged_preview == "red amber");
+}
+
+TEST_CASE("Text Compare validates UTF-8, resource limits, and stale previews") {
+    using namespace nudglet::diagnostics;
+    std::stop_source cancelled_source;
+    cancelled_source.request_stop();
+    TextCompareOptions cancelled_options;
+    cancelled_options.cancellation = cancelled_source.get_token();
+    const auto cancelled = compare_text_revisions("one two", "one three", cancelled_options);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(cancelled));
+    CHECK(std::get<nudglet::OperationError>(cancelled).code == nudglet::OperationErrorCode::cancelled);
+
+    const std::string invalid_utf8{"bad\xff", 4};
+    const auto invalid = compare_text_revisions(invalid_utf8, "bad");
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid));
+    CHECK(std::get<nudglet::OperationError>(invalid).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string oversized(kTextCompareMaximumInputBytes + 1U, 'x');
+    const auto too_large = compare_text_revisions(oversized, "x");
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_large));
+
+    TextCompareReport empty_report;
+    empty_report.original_bytes = oversized.size();
+    empty_report.revision_bytes = oversized.size();
+    const auto oversized_preview = preview_text_merge(oversized, oversized, empty_report, {});
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized_preview));
+    CHECK(std::get<nudglet::OperationError>(oversized_preview).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    empty_report.original_bytes = invalid_utf8.size();
+    empty_report.revision_bytes = invalid_utf8.size();
+    const auto invalid_utf8_preview = preview_text_merge(invalid_utf8, invalid_utf8, empty_report, {});
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid_utf8_preview));
+    CHECK(std::get<nudglet::OperationError>(invalid_utf8_preview).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    const auto unicode = compare_text_revisions("你好, café.", "你好, cafe.");
+    REQUIRE(std::holds_alternative<TextCompareReport>(unicode));
+    const auto& unicode_report = std::get<TextCompareReport>(unicode);
+    REQUIRE(unicode_report.changes.size() == 1);
+    CHECK(unicode_report.changes.front().original_offset == 8);
+    CHECK(unicode_report.changes.front().original_length == 5);
+    CHECK(unicode_report.changes.front().revision_length == 4);
+
+    const auto compared = compare_text_revisions("one two", "one three");
+    REQUIRE(std::holds_alternative<TextCompareReport>(compared));
+    const auto stale =
+        preview_text_merge("other text", "one three", std::get<TextCompareReport>(compared), {});
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(stale));
+
+    std::string too_many_tokens;
+    for (std::size_t index = 0; index < kTextCompareMaximumTokens / 2U + 1U; ++index) {
+        too_many_tokens.append("a ");
+    }
+    const auto token_limit = compare_text_revisions(too_many_tokens, too_many_tokens);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(token_limit));
+
+    std::string distant_original;
+    std::string distant_revision;
+    for (std::size_t index = 0; index < 1025U; ++index) {
+        distant_original.append("a ");
+        distant_revision.append("b ");
+    }
+    const auto distance_limit = compare_text_revisions(distant_original, distant_revision);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(distance_limit));
+}
+
+TEST_CASE("Text Compare reconstructs every pair of short token sequences") {
+    using namespace nudglet::diagnostics;
+    std::vector<std::string> samples;
+    for (std::size_t length = 0; length <= 5U; ++length) {
+        const auto variants = std::size_t{1} << length;
+        for (std::size_t mask = 0; mask < variants; ++mask) {
+            std::string sample;
+            for (std::size_t index = 0; index < length; ++index) {
+                sample.push_back((mask & (std::size_t{1} << index)) == 0U ? 'a' : 'b');
+                sample.push_back(' ');
+            }
+            samples.push_back(std::move(sample));
+        }
+    }
+
+    for (const auto& original : samples) {
+        for (const auto& revision : samples) {
+            const auto compared = compare_text_revisions(original, revision);
+            REQUIRE(std::holds_alternative<TextCompareReport>(compared));
+            const auto& report = std::get<TextCompareReport>(compared);
+            const auto rejected = preview_text_merge(original, revision, report, {});
+            REQUIRE(std::holds_alternative<TextMergePreview>(rejected));
+            CHECK(std::get<TextMergePreview>(rejected).merged_text == original);
+            std::vector<std::size_t> accepted_ids;
+            for (const auto& change : report.changes) {
+                accepted_ids.push_back(change.id);
+            }
+            const auto accepted = preview_text_merge(original, revision, report, accepted_ids);
+            REQUIRE(std::holds_alternative<TextMergePreview>(accepted));
+            CHECK(std::get<TextMergePreview>(accepted).merged_text == revision);
+        }
+    }
 }
 
 } // namespace

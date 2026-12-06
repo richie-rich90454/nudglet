@@ -44,6 +44,11 @@ constexpr std::array<std::string_view, 2> kTerminologyInputs{"UTF-8 text (argume
                                                              "User-defined JSON terminology glossary"};
 constexpr std::array<std::string_view, 2> kTerminologyOutputs{"Reviewable terminology findings",
                                                               "JSON audit report"};
+constexpr std::array<std::string_view, 2> kTextCompareInputs{
+    "Original and revised UTF-8 text or regular files",
+    "Optional common base plus local and incoming revisions"};
+constexpr std::array<std::string_view, 3> kTextCompareOutputs{
+    "Word, sentence, or paragraph change report", "Selective merge preview", "Three-way conflict report"};
 constexpr std::array<PlatformSupport, 1> kWindowsPlatform{PlatformSupport::windows};
 constexpr std::array<PermissionRequirement, 1> kReadLocalFiles{PermissionRequirement::read_local_files};
 
@@ -198,8 +203,11 @@ constexpr std::array<Capability, 100> kCapabilities{{
         ImplementationState::in_progress, kTerminologyInputs, kTerminologyOutputs, kWindowsPlatform,
         kReadLocalFiles, {}, false, false, false, Reversibility::read_only, true),
     make_capability("nudglet.capability.035", "Text Compare & Merge", CapabilityCategory::text_and_writing,
-                    "Compare text versions and merge selected changes.", "text diff merge",
-                    "FULL_PLAN.md §35"),
+                    "Compare text at word, sentence, or paragraph granularity; group changes, preview "
+                    "selected acceptance, and report three-way conflicts.",
+                    "text diff compare merge patch conflict versions", "FULL_PLAN.md §35",
+                    ImplementationState::in_progress, kTextCompareInputs, kTextCompareOutputs,
+                    kWindowsPlatform, kReadLocalFiles, {}, false, true, true, Reversibility::read_only, true),
     make_capability("nudglet.capability.036", "Citation & DOI Auditor", CapabilityCategory::text_and_writing,
                     "Check citations and DOI references for consistency and validity.",
                     "citation DOI reference", "FULL_PLAN.md §36"),

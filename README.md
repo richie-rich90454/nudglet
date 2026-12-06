@@ -6,7 +6,7 @@ Nudglet is a local-first native desktop utility suite written in C++20. Its full
 
 ## Current development state
 
-The current build produces a command-line application and shared C++ core. Three diagnostics and three text operations are available:
+The current build produces a command-line application and shared C++ core. Three diagnostics and four text operations are available:
 
 - `file identify` checks a file header against common format signatures and reports extension mismatches.
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
@@ -14,6 +14,7 @@ The current build produces a command-line application and shared C++ core. Three
 - `text cleanup` normalizes whitespace and line endings, removes copied formatting artifacts and adjacent duplicate lines, fixes common Markdown list spacing, and joins wrapped prose.
 - `text rewrite` analyzes sentence length, repeated wording, and English readability, then offers a deterministic rewrite preview for safe concision edits.
 - `text terminology-audit` checks a document against a user-defined glossary and finds terminology conflicts, capitalization differences, and undefined abbreviations.
+- `text compare`, `text merge-preview`, and `text merge-three-way` compare revisions at word, sentence, or paragraph granularity, preview selected changes, and report conflicting edits.
 - `capabilities list` shows all 100 catalog entries with their current implementation states.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
@@ -56,6 +57,9 @@ cat ./notes.txt | nudglet text cleanup --stdin
 nudglet text rewrite --file ./draft.txt --json
 cat ./draft.txt | nudglet text rewrite --stdin --text-only
 nudglet text terminology-audit --file ./draft.txt --glossary ./terminology.json --json
+nudglet text compare --base-file ./before.txt --revision-file ./after.txt --granularity sentence --json
+nudglet text merge-preview --base-file ./before.txt --revision-file ./after.txt --accept-change 2 --json
+nudglet text merge-three-way --base-file ./base.txt --local-file ./local.txt --incoming-file ./incoming.txt --json
 nudglet capabilities list --search unicode --json
 ```
 
@@ -85,6 +89,8 @@ Example `terminology.json`:
 ```
 
 `capabilities list` is a lightweight catalog; entries marked `not_started` describe planned capabilities and are not available for processing. Implementation state is separate from metadata completeness: empty formats or platform lists on entries with incomplete metadata mean those details have not yet been declared or verified.
+
+`text compare` reports changes at word, sentence, or paragraph granularity and groups nearby edits. Sentence boundaries use ICU's Unicode sentence rules with common English title abbreviations and initials. `text merge-preview` accepts selected change IDs and/or group IDs and leaves unselected text as it was in the original revision. `text merge-three-way` combines non-overlapping edits from local and incoming revisions; overlapping edits report each side's full text over the conflict span and remain unchanged in the preview for manual resolution. Core comparisons accept a cancellation token. Each revision is limited to 1 MiB and 100,000 tokens. To keep work bounded, comparisons are limited to a 2,048-edit distance and 20 million diff steps. Merge conflict checks are limited to 20 million pairs, 10,000 conflicts, and 8 MiB of aggregate conflict text. The compare command exits with status 1 when revisions differ, the three-way merge exits with status 1 when conflicts remain, and invalid or excessive inputs use status 2.
 
 ## Privacy and file safety
 

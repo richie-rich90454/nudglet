@@ -5,6 +5,7 @@
 #include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
+#include "nudglet/diagnostics/text_compare.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
 #include "nudglet/platform/command_line.h"
@@ -40,6 +41,11 @@ using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
 using nudglet::diagnostics::TerminologyAuditReport;
 using nudglet::diagnostics::TerminologyFinding;
+using nudglet::diagnostics::TextChange;
+using nudglet::diagnostics::TextCompareGranularity;
+using nudglet::diagnostics::TextCompareReport;
+using nudglet::diagnostics::TextMergePreview;
+using nudglet::diagnostics::TextThreeWayMergeReport;
 using nudglet::diagnostics::UnicodeFinding;
 using nudglet::diagnostics::UnicodeReport;
 
@@ -138,6 +144,94 @@ using nudglet::diagnostics::UnicodeReport;
         encoded.push_back(static_cast<char8_t>(static_cast<unsigned char>(byte)));
     }
     return std::filesystem::path(std::move(encoded));
+}
+
+[[nodiscard]] nudglet::OperationResult<std::string>
+read_named_text_source(const std::optional<std::string>& argument, const std::optional<std::string>& file,
+                       std::string_view operation_name) {
+    const auto file_path =
+        file.has_value() ? std::optional<std::filesystem::path>(path_from_utf8(*file)) : std::nullopt;
+    const nudglet::utility::TextInputRequest request{argument, file_path, false};
+    return nudglet::utility::read_text_input(request, std::cin, operation_name);
+}
+
+[[nodiscard]] nudglet::OperationResult<TextCompareGranularity>
+parse_text_compare_granularity(std::string_view value) {
+    if (value == "word") {
+        return TextCompareGranularity::word;
+    }
+    if (value == "sentence") {
+        return TextCompareGranularity::sentence;
+    }
+    if (value == "paragraph") {
+        return TextCompareGranularity::paragraph;
+    }
+    return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                   "Choose word, sentence, or paragraph comparison granularity."};
+}
+
+[[nodiscard]] json to_json(const TextChange& change) {
+    return {{"id", change.id},
+            {"group_id", change.group_id},
+            {"kind", nudglet::diagnostics::to_string(change.kind)},
+            {"original_offset", change.original_offset},
+            {"original_length", change.original_length},
+            {"revision_offset", change.revision_offset},
+            {"revision_length", change.revision_length},
+            {"original_text", change.original_text},
+            {"revision_text", change.revision_text}};
+}
+
+[[nodiscard]] json to_json(const TextCompareReport& report) {
+    json changes = json::array();
+    for (const auto& change : report.changes) {
+        changes.push_back(to_json(change));
+    }
+    return {{"original_bytes", report.original_bytes},
+            {"revision_bytes", report.revision_bytes},
+            {"granularity", nudglet::diagnostics::to_string(report.granularity)},
+            {"change_count", report.changes.size()},
+            {"group_count", report.group_count},
+            {"changes", std::move(changes)}};
+}
+
+[[nodiscard]] json to_json(const TextMergePreview& preview) {
+    return {{"merged_preview", preview.merged_text},
+            {"accepted_change_count", preview.accepted_change_count},
+            {"rejected_change_count", preview.rejected_change_count}};
+}
+
+[[nodiscard]] json to_json(const TextThreeWayMergeReport& report) {
+    json conflicts = json::array();
+    for (const auto& conflict : report.conflicts) {
+        conflicts.push_back({{"original_offset", conflict.original_offset},
+                             {"original_length", conflict.original_length},
+                             {"local_change_id", conflict.local_change_id},
+                             {"incoming_change_id", conflict.incoming_change_id},
+                             {"original_text", conflict.original_text},
+                             {"local_text", conflict.local_text},
+                             {"incoming_text", conflict.incoming_text}});
+    }
+    return {{"merged_preview", report.merged_preview},
+            {"applied_local_change_count", report.applied_local_change_count},
+            {"applied_incoming_change_count", report.applied_incoming_change_count},
+            {"conflict_count", report.conflicts.size()},
+            {"conflicts", std::move(conflicts)}};
+}
+
+void print_text_compare_report(const TextCompareReport& report) {
+    std::cout << "Compared at " << nudglet::diagnostics::to_string(report.granularity)
+              << " granularity: " << report.changes.size() << " changes in " << report.group_count
+              << " groups.\n";
+    for (const auto& change : report.changes) {
+        std::cout << '[' << change.id << ", group " << change.group_id << "] "
+                  << nudglet::diagnostics::to_string(change.kind) << " at original byte "
+                  << change.original_offset << ": " << std::quoted(change.original_text) << " -> "
+                  << std::quoted(change.revision_text) << '\n';
+    }
+    if (report.changes.empty()) {
+        std::cout << "The revisions are identical.\n";
+    }
 }
 
 [[nodiscard]] json to_json(const UnicodeFinding& finding) {
@@ -868,6 +962,227 @@ int main(int argc, char** argv) {
             }
         }
         if (!report.findings.empty()) {
+            operation_exit_code = 1;
+        }
+    });
+
+    auto* text_compare_command = text_command->add_subcommand("compare", "Compare two text revisions.");
+    std::optional<std::string> compare_base;
+    std::optional<std::string> compare_base_file;
+    std::optional<std::string> compare_revision;
+    std::optional<std::string> compare_revision_file;
+    std::string compare_granularity = "word";
+    bool compare_json = false;
+    text_compare_command->add_option("base", compare_base, "Original UTF-8 text.");
+    text_compare_command->add_option("--base-file", compare_base_file,
+                                     "Read the original from a regular file.");
+    text_compare_command->add_option("revision", compare_revision, "Updated UTF-8 text.");
+    text_compare_command->add_option("--revision-file", compare_revision_file,
+                                     "Read the updated revision from a regular file.");
+    text_compare_command
+        ->add_option("--granularity", compare_granularity, "Change units: word, sentence, or paragraph.")
+        ->check(CLI::IsMember({"word", "sentence", "paragraph"}));
+    text_compare_command->add_flag("--json", compare_json, "Write a structured change report.");
+    text_compare_command->callback([&]() {
+        const auto granularity_result = parse_text_compare_granularity(compare_granularity);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&granularity_result)) {
+            print_error(*error, compare_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto base_result =
+            read_named_text_source(compare_base, compare_base_file, "Text Compare original");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&base_result)) {
+            print_error(*error, compare_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto revision_result =
+            read_named_text_source(compare_revision, compare_revision_file, "Text Compare revision");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&revision_result)) {
+            print_error(*error, compare_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const nudglet::diagnostics::TextCompareOptions options{
+            .granularity = std::get<TextCompareGranularity>(granularity_result)};
+        const auto result = nudglet::diagnostics::compare_text_revisions(
+            std::get<std::string>(base_result), std::get<std::string>(revision_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, compare_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto& report = std::get<TextCompareReport>(result);
+        if (compare_json) {
+            std::cout << to_json(report).dump(2) << '\n';
+        } else {
+            print_text_compare_report(report);
+        }
+        if (!report.changes.empty()) {
+            operation_exit_code = 1;
+        }
+    });
+
+    auto* merge_preview_command =
+        text_command->add_subcommand("merge-preview", "Preview selected changes from one text revision.");
+    std::optional<std::string> merge_base;
+    std::optional<std::string> merge_base_file;
+    std::optional<std::string> merge_revision;
+    std::optional<std::string> merge_revision_file;
+    std::string merge_granularity = "word";
+    std::vector<std::size_t> accepted_change_ids;
+    std::vector<std::size_t> accepted_group_ids;
+    bool merge_preview_json = false;
+    merge_preview_command->add_option("base", merge_base, "Original UTF-8 text.");
+    merge_preview_command->add_option("--base-file", merge_base_file,
+                                      "Read the original from a regular file.");
+    merge_preview_command->add_option("revision", merge_revision, "Updated UTF-8 text.");
+    merge_preview_command->add_option("--revision-file", merge_revision_file,
+                                      "Read the updated revision from a regular file.");
+    merge_preview_command
+        ->add_option("--granularity", merge_granularity, "Change units: word, sentence, or paragraph.")
+        ->check(CLI::IsMember({"word", "sentence", "paragraph"}));
+    merge_preview_command
+        ->add_option("--accept-change", accepted_change_ids,
+                     "Change ID to accept; repeat or provide multiple IDs.")
+        ->expected(1, -1);
+    merge_preview_command
+        ->add_option("--accept-group", accepted_group_ids,
+                     "Group ID to accept; repeat or provide multiple IDs.")
+        ->expected(1, -1);
+    merge_preview_command->add_flag("--json", merge_preview_json, "Write comparison and preview as JSON.");
+    merge_preview_command->callback([&]() {
+        const auto granularity_result = parse_text_compare_granularity(merge_granularity);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&granularity_result)) {
+            print_error(*error, merge_preview_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto base_result = read_named_text_source(merge_base, merge_base_file, "Text Merge original");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&base_result)) {
+            print_error(*error, merge_preview_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto revision_result =
+            read_named_text_source(merge_revision, merge_revision_file, "Text Merge revision");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&revision_result)) {
+            print_error(*error, merge_preview_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const nudglet::diagnostics::TextCompareOptions options{
+            .granularity = std::get<TextCompareGranularity>(granularity_result)};
+        const auto original_text = std::get<std::string>(base_result);
+        const auto revision_text = std::get<std::string>(revision_result);
+        const auto compared =
+            nudglet::diagnostics::compare_text_revisions(original_text, revision_text, options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&compared)) {
+            print_error(*error, merge_preview_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto& comparison_report = std::get<TextCompareReport>(compared);
+        const auto preview = nudglet::diagnostics::preview_text_merge(
+            original_text, revision_text, comparison_report, accepted_change_ids, accepted_group_ids);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&preview)) {
+            print_error(*error, merge_preview_json);
+            operation_exit_code = 2;
+            return;
+        }
+        if (merge_preview_json) {
+            std::cout << json{{"comparison", to_json(comparison_report)},
+                              {"merge_preview", to_json(std::get<TextMergePreview>(preview))}}
+                             .dump(2)
+                      << '\n';
+        } else {
+            print_text_compare_report(comparison_report);
+            std::cout << "\nSelected merge preview:\n" << std::get<TextMergePreview>(preview).merged_text;
+            if (std::get<TextMergePreview>(preview).merged_text.empty() ||
+                std::get<TextMergePreview>(preview).merged_text.back() != '\n') {
+                std::cout << '\n';
+            }
+        }
+    });
+
+    auto* three_way_merge_command =
+        text_command->add_subcommand("merge-three-way", "Merge two text revisions against a common base.");
+    std::optional<std::string> merge3_base;
+    std::optional<std::string> merge3_base_file;
+    std::optional<std::string> merge3_local;
+    std::optional<std::string> merge3_local_file;
+    std::optional<std::string> merge3_incoming;
+    std::optional<std::string> merge3_incoming_file;
+    std::string merge3_granularity = "word";
+    bool merge3_json = false;
+    three_way_merge_command->add_option("base", merge3_base, "Common UTF-8 ancestor revision.");
+    three_way_merge_command->add_option("--base-file", merge3_base_file, "Read the common base from a file.");
+    three_way_merge_command->add_option("local", merge3_local, "Local UTF-8 revision.");
+    three_way_merge_command->add_option("--local-file", merge3_local_file,
+                                        "Read the local revision from a file.");
+    three_way_merge_command->add_option("incoming", merge3_incoming, "Incoming UTF-8 revision.");
+    three_way_merge_command->add_option("--incoming-file", merge3_incoming_file,
+                                        "Read the incoming revision from a file.");
+    three_way_merge_command
+        ->add_option("--granularity", merge3_granularity, "Change units: word, sentence, or paragraph.")
+        ->check(CLI::IsMember({"word", "sentence", "paragraph"}));
+    three_way_merge_command->add_flag("--json", merge3_json, "Write merge preview and conflicts as JSON.");
+    three_way_merge_command->callback([&]() {
+        const auto granularity_result = parse_text_compare_granularity(merge3_granularity);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&granularity_result)) {
+            print_error(*error, merge3_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto base_result = read_named_text_source(merge3_base, merge3_base_file, "Text Merge base");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&base_result)) {
+            print_error(*error, merge3_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto local_result = read_named_text_source(merge3_local, merge3_local_file, "Text Merge local");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&local_result)) {
+            print_error(*error, merge3_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto incoming_result =
+            read_named_text_source(merge3_incoming, merge3_incoming_file, "Text Merge incoming");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&incoming_result)) {
+            print_error(*error, merge3_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const nudglet::diagnostics::TextCompareOptions options{
+            .granularity = std::get<TextCompareGranularity>(granularity_result)};
+        const auto result = nudglet::diagnostics::merge_text_revisions(
+            std::get<std::string>(base_result), std::get<std::string>(local_result),
+            std::get<std::string>(incoming_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, merge3_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto& report = std::get<TextThreeWayMergeReport>(result);
+        if (merge3_json) {
+            std::cout << to_json(report).dump(2) << '\n';
+        } else {
+            std::cout << "Three-way merge preview:\n" << report.merged_preview;
+            if (report.merged_preview.empty() || report.merged_preview.back() != '\n') {
+                std::cout << '\n';
+            }
+            for (const auto& conflict : report.conflicts) {
+                std::cout << "Conflict at base byte " << conflict.original_offset << ": "
+                          << std::quoted(conflict.original_text) << " -> local "
+                          << std::quoted(conflict.local_text) << ", incoming "
+                          << std::quoted(conflict.incoming_text) << '\n';
+            }
+            if (report.conflicts.empty()) {
+                std::cout << "No overlapping changes were found.\n";
+            }
+        }
+        if (!report.conflicts.empty()) {
             operation_exit_code = 1;
         }
     });

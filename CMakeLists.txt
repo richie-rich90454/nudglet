@@ -33,6 +33,7 @@ add_library(nudglet_core
     core/src/diagnostics/file_identity.cpp
     core/src/diagnostics/natural_rewrite.cpp
     core/src/diagnostics/terminology_auditor.cpp
+    core/src/diagnostics/text_compare.cpp
     core/src/diagnostics/text_cleanup.cpp
     core/src/diagnostics/unicode_detective.cpp
     core/src/utility/text_input.cpp
@@ -99,6 +100,13 @@ if(NUDGLET_BUILD_TESTS)
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/terminology-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminology_cli_test.cmake"
+    )
+    add_test(
+        NAME text_compare_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/text-compare-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/text_compare_cli_test.cmake"
     )
 endif()
 

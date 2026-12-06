@@ -4,7 +4,7 @@ This tracker records verified implementation state against `FULL_PLAN.md`. A cap
 
 ## Current milestone
 
-**Initial capability implementations (in progress).** The C++20 core and CLI build locally; the lightweight 100-entry capability registry and shared operation model are in place, alongside active core and CLI implementations for File Identity & Signature Doctor, Cross-Platform Drive Preflight, Unicode Detective, Text Cleanup, deterministic Natural Rewrite analysis, and Terminology Consistency Auditor. All remain in progress until their desktop UI and remaining specification requirements are complete.
+**Initial capability implementations (in progress).** The C++20 core and CLI build locally; the lightweight 100-entry capability registry and shared operation model are in place, alongside active core and CLI implementations for File Identity & Signature Doctor, Cross-Platform Drive Preflight, Unicode Detective, Text Cleanup, deterministic Natural Rewrite analysis, Terminology Consistency Auditor, and Text Compare & Merge. All remain in progress until their desktop UI and remaining specification requirements are complete.
 
 ## Environment and foundation
 
@@ -15,13 +15,13 @@ This tracker records verified implementation state against `FULL_PLAN.md`. A cap
 | CMake and Ninja | Tested | CMake 4.4.2 configured and built the project with Ninja 1.13.2. |
 | vcpkg manifest tooling | In progress | Added a pinned registry baseline and repository-local bootstrap scripts; vcpkg was not available locally, so the manifest build has not been run. |
 | FLTK 1.4.5 and FLUID | Not started | Neither FLTK nor FLUID was found through the current package lookup. |
-| Core library and capability registry | In progress | `nudglet_core` contains 100 lightweight capability descriptors and a shared request, planning, artifact, progress, cancellation, and preview model. Three file diagnostics plus Text Cleanup, deterministic Natural Rewrite analysis, and Terminology Consistency Auditor have active partial implementations; the remaining processing behavior is not implemented. |
-| Shared operation, validation, cancellation, and result model | In progress | Added typed operation errors and a stop-token cancellation seam used by the directory scan; planning, progress, artifacts, and output verification remain. |
-| CLI11 command-line application | In progress | Shared-core commands provide human-readable and JSON output for file identification, portability checks, Unicode analysis, text cleanup, Natural Rewrite analysis, and terminology audits. Glossary schemas reject unsupported and duplicate fields; batch input and shell completion remain outstanding. |
+| Core library and capability registry | In progress | `nudglet_core` contains 100 lightweight capability descriptors and a shared request, planning, artifact, progress, cancellation, and preview model. Three file diagnostics plus Text Cleanup, deterministic Natural Rewrite analysis, Terminology Consistency Auditor, and Text Compare & Merge have active partial implementations; the remaining processing behavior is not implemented. |
+| Shared operation, validation, cancellation, and result model | In progress | Added typed operation errors and a stop-token cancellation seam used by directory preflight and text comparison; planning, progress, artifacts, and output verification remain. |
+| CLI11 command-line application | In progress | Shared-core commands provide human-readable and JSON output for file identification, portability checks, Unicode analysis, text cleanup, Natural Rewrite analysis, terminology audits, and word/sentence/paragraph comparison and merge previews. Glossary schemas reject unsupported and duplicate fields; batch input and shell completion remain outstanding. |
 | FLTK desktop shell | Not started | Build after FLTK is available; keep processing logic in the shared core. |
 | Worker process and versioned IPC | Not started | Add worker lifecycle, bounded messages, cancellation, and cleanup. |
 | Temporary artifact handling | Not started | Use randomized application-specific paths and preserve originals. |
-| Automated tests and CTest | In progress | Catch2 tests cover the three file diagnostics, Text Cleanup, deterministic Natural Rewrite analysis, Terminology Consistency Auditor, registry uniqueness/search, and shared operation metadata; one case-collision test is skipped because the local filesystem is case-insensitive. A CLI integration test covers glossary schema errors and duplicate JSON keys. Cross-platform and broader capability coverage remain. |
+| Automated tests and CTest | In progress | Catch2 tests cover the three file diagnostics, Text Cleanup, deterministic Natural Rewrite analysis, Terminology Consistency Auditor, Text Compare & Merge, registry uniqueness/search, and shared operation metadata; one case-collision test is skipped because the local filesystem is case-insensitive. CLI integration tests cover glossary schema validation and compare, selected-preview, and conflict workflows. Cross-platform and broader capability coverage remain. |
 | CI and packaging foundation | Not started | Add Windows, macOS, and Linux build paths after local build is established. |
 | Security, privacy, and license inventory | Not started | Maintain accurate records; make no unsupported compliance claims. |
 | Memory and performance measurements | Not started | Measure release builds; do not report estimates as measurements. |
@@ -84,7 +84,7 @@ Statuses use the vocabulary from the implementation directive. Names and scope b
 | 32 | Text Cleanup | In progress |
 | 33 | Natural Rewrite / AI Humanizer | In progress |
 | 34 | Terminology Consistency Auditor | In progress |
-| 35 | Text Compare & Merge | Not started |
+| 35 | Text Compare & Merge | In progress |
 | 36 | Citation & DOI Auditor | Not started |
 | 37 | Markdown Repair & Linter | Not started |
 | 38 | Markdown Asset & Link Auditor | Not started |
