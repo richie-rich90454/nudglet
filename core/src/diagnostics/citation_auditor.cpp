@@ -956,27 +956,44 @@ OperationResult<CitationAuditReport> audit_citations(std::string_view text, std:
         report.citation_style = CitationStyle::author_year;
     }
 
-    std::unordered_set<std::size_t> reported_uncited_references;
-    for (const auto& [number, index] : numbered_references) {
-        if (cited_numbers.find(number) == cited_numbers.end()) {
-            const auto& reference = references[index];
-            if (reported_uncited_references.insert(index).second) {
-                append_finding(report, CitationFindingKind::uncited_reference, reference.start,
-                               reference.length, reference.text,
-                               "This numbered bibliography entry is not cited in the document body.");
-            }
-        }
+    if (report.citation_style == CitationStyle::numeric && numbered_entry_count == 0U &&
+        unnumbered_entry_count != 0U) {
+        append_finding(report, CitationFindingKind::inconsistent_formatting, reference_begin, 0U, {},
+                       "Numeric in-text citations are paired with an unnumbered author-year bibliography.");
+    } else if (report.citation_style == CitationStyle::author_year && numbered_entry_count != 0U &&
+               unnumbered_entry_count == 0U) {
+        append_finding(report, CitationFindingKind::inconsistent_formatting, reference_begin, 0U, {},
+                       "Author-year in-text citations are paired with a numbered bibliography.");
     }
-    for (const auto& [key, indexes] : author_year_references) {
-        if (cited_author_year.find(key) == cited_author_year.end()) {
-            for (const auto index : indexes) {
-                const auto& reference = references[index];
-                if (reported_uncited_references.insert(index).second) {
-                    append_finding(report, CitationFindingKind::uncited_reference, reference.start,
-                                   reference.length, reference.text,
-                                   "This author-year bibliography entry is not cited in the document body.");
-                }
-            }
+
+    for (const auto& reference : references) {
+        bool uncited = false;
+        switch (report.citation_style) {
+        case CitationStyle::unknown:
+            uncited = true;
+            break;
+        case CitationStyle::numeric:
+            uncited =
+                reference.number.has_value() && cited_numbers.find(*reference.number) == cited_numbers.end();
+            break;
+        case CitationStyle::author_year:
+            uncited = reference.author_year.has_value() &&
+                      cited_author_year.find(*reference.author_year) == cited_author_year.end();
+            break;
+        case CitationStyle::mixed:
+            uncited = (reference.number.has_value() || reference.author_year.has_value()) &&
+                      (!reference.number.has_value() ||
+                       cited_numbers.find(*reference.number) == cited_numbers.end()) &&
+                      (!reference.author_year.has_value() ||
+                       cited_author_year.find(*reference.author_year) == cited_author_year.end());
+            break;
+        }
+        if (uncited) {
+            append_finding(report, CitationFindingKind::uncited_reference, reference.start, reference.length,
+                           reference.text,
+                           reference.number.has_value()
+                               ? "This numbered bibliography entry is not cited in the document body."
+                               : "This author-year bibliography entry is not cited in the document body.");
         }
     }
 

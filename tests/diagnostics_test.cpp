@@ -1288,7 +1288,8 @@ TEST_CASE("Citation Auditor matches every author-year item in grouped citations"
 TEST_CASE("Citation Auditor reports bibliography entries as uncited when the body has no citations") {
     const std::string document = "A statement without any citation marker.\n\nReferences\n"
                                  "[1] Smith, J. (2020). A useful title. Journal of Tests.\n"
-                                 "[2] Jones, A. (2021). Another useful title. Test Review.\n";
+                                 "[2] Jones, A. (2021). Another useful title. Test Review.\n"
+                                 "\nAn unstructured source with no recognizable author or year.\n";
 
     const auto result = nudglet::diagnostics::audit_citations(document);
 
@@ -1297,7 +1298,41 @@ TEST_CASE("Citation Auditor reports bibliography entries as uncited when the bod
     CHECK(report.citation_count == 0U);
     CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
               return finding.kind == nudglet::diagnostics::CitationFindingKind::uncited_reference;
-          }) == 2);
+          }) == 3);
+}
+
+TEST_CASE("Citation Auditor respects the detected style when checking uncited entries") {
+    const std::string author_year_document = "This was reported earlier (Smith, 2020).\n\nReferences\n"
+                                             "[1] Smith, J. (2020). A useful title. Journal of Tests.\n";
+    const auto author_year_result = nudglet::diagnostics::audit_citations(author_year_document);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(author_year_result));
+    const auto& author_year_report = std::get<nudglet::diagnostics::CitationAuditReport>(author_year_result);
+    CHECK(std::none_of(
+        author_year_report.findings.begin(), author_year_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::CitationFindingKind::uncited_reference;
+        }));
+    CHECK(std::any_of(
+        author_year_report.findings.begin(), author_year_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::CitationFindingKind::inconsistent_formatting;
+        }));
+
+    const std::string numeric_document = "This was reported earlier [1].\n\nReferences\n"
+                                         "Smith, J. (2020). A useful title. Journal of Tests.\n";
+    const auto numeric_result = nudglet::diagnostics::audit_citations(numeric_document);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(numeric_result));
+    const auto& numeric_report = std::get<nudglet::diagnostics::CitationAuditReport>(numeric_result);
+    CHECK(
+        std::none_of(numeric_report.findings.begin(), numeric_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::CitationFindingKind::uncited_reference;
+        }));
+    CHECK(
+        std::any_of(numeric_report.findings.begin(), numeric_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::CitationFindingKind::missing_reference;
+        }));
+    CHECK(
+        std::any_of(numeric_report.findings.begin(), numeric_report.findings.end(), [](const auto& finding) {
+            return finding.kind == nudglet::diagnostics::CitationFindingKind::inconsistent_formatting;
+        }));
 }
 
 TEST_CASE("Citation Auditor reports missing, uncited, duplicate, malformed, and mixed-style items") {
