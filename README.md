@@ -11,6 +11,7 @@ The current build produces a command-line application and shared C++ core. Three
 - `file identify` checks a file header against common format signatures and reports extension mismatches.
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
 - `text unicode-detect` reports invisible, unusual, nonbreaking, bidi-control, and confusable Unicode characters and checks NFC and NFKC normalization.
+- `capabilities list` shows all 100 catalog entries with their current implementation states.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
 
@@ -47,11 +48,14 @@ nudglet files portability-check ./submission --target fat32 --max-file-size 4294
 nudglet text unicode-detect "pаypal" --json
 nudglet text unicode-detect --file ./notes.txt --json
 cat ./notes.txt | nudglet text unicode-detect --stdin --json
+nudglet capabilities list --search unicode --json
 ```
 
 `file identify` exits with status 2 when the file is empty, unknown, truncated, or its extension conflicts with a recognized signature. `files portability-check` exits with status 1 when it finds an error-level incompatibility. Both commands preserve the input tree.
 
 `text unicode-detect` accepts a UTF-8 argument, `--file PATH`, or `--stdin`, and exits with status 1 when it finds suspicious characters or text that is not NFC or NFKC normalized. It rejects invalid UTF-8 and inputs over 1 MiB. Confusable findings are candidates for review, not claims of malicious intent.
+
+`capabilities list` is a lightweight catalog; entries marked `not_started` describe planned capabilities and are not available for processing. Implementation state is separate from metadata completeness: empty formats or platform lists on entries with incomplete metadata mean those details have not yet been declared or verified.
 
 ## Privacy and file safety
 

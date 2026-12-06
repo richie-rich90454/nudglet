@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/unicode_detective.h"
@@ -33,6 +34,46 @@ using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
 using nudglet::diagnostics::UnicodeFinding;
 using nudglet::diagnostics::UnicodeReport;
+
+[[nodiscard]] json to_json(const nudglet::capabilities::CapabilityDescriptor& descriptor) {
+    json input_formats = json::array();
+    for (const auto format : descriptor.supported_input_formats) {
+        input_formats.push_back(format);
+    }
+    json output_formats = json::array();
+    for (const auto format : descriptor.supported_output_formats) {
+        output_formats.push_back(format);
+    }
+    json platforms = json::array();
+    for (const auto platform : descriptor.supported_platforms) {
+        platforms.push_back(nudglet::capabilities::to_string(platform));
+    }
+    json permissions = json::array();
+    for (const auto permission : descriptor.required_permissions) {
+        permissions.push_back(nudglet::capabilities::to_string(permission));
+    }
+    json dependencies = json::array();
+    for (const auto& dependency : descriptor.optional_dependencies) {
+        dependencies.push_back({{"identifier", dependency.identifier}, {"optional", dependency.optional}});
+    }
+    return {{"id", descriptor.identifier},
+            {"name", descriptor.name},
+            {"category", nudglet::capabilities::to_string(descriptor.category)},
+            {"description", descriptor.description},
+            {"search_keywords", descriptor.search_keywords},
+            {"supported_input_formats", std::move(input_formats)},
+            {"supported_output_formats", std::move(output_formats)},
+            {"supported_platforms", std::move(platforms)},
+            {"required_permissions", std::move(permissions)},
+            {"optional_dependencies", std::move(dependencies)},
+            {"supports_batch", descriptor.supports_batch},
+            {"supports_preview", descriptor.supports_preview},
+            {"supports_cancellation", descriptor.supports_cancellation},
+            {"reversibility", nudglet::capabilities::to_string(descriptor.reversibility)},
+            {"documentation_reference", descriptor.documentation_reference},
+            {"implementation_state", nudglet::capabilities::to_string(descriptor.implementation_state)},
+            {"metadata_complete", descriptor.metadata_complete}};
+}
 
 [[nodiscard]] json to_json(const FileIdentityReport& report) {
     return {{"path", nudglet::utility::to_utf8(report.path.generic_u8string())},
@@ -329,6 +370,42 @@ int main(int argc, char** argv) {
         print_unicode_report(report, unicode_json);
         if (report.finding_count != 0 || !report.is_nfc_normalized || !report.is_nfkc_normalized) {
             operation_exit_code = 1;
+        }
+    });
+
+    auto* capabilities_command = app.add_subcommand("capabilities", "Browse the capability catalog.");
+    capabilities_command->require_subcommand(1);
+    auto* capabilities_list = capabilities_command->add_subcommand("list", "List registered capabilities.");
+    std::string capability_search;
+    bool capabilities_json = false;
+    capabilities_list->add_option("--search", capability_search, "Filter by name, description, or keyword.");
+    capabilities_list->add_flag("--json", capabilities_json, "Write structured JSON output.");
+    capabilities_list->callback([&]() {
+        std::vector<const nudglet::capabilities::Capability*> matches;
+        if (capability_search.empty()) {
+            for (const auto& capability : nudglet::capabilities::all_capabilities()) {
+                matches.push_back(&capability);
+            }
+        } else {
+            matches = nudglet::capabilities::search_capabilities(capability_search);
+        }
+
+        if (capabilities_json) {
+            json output = json::array();
+            for (const auto* capability : matches) {
+                output.push_back(to_json(capability->descriptor));
+            }
+            std::cout << output.dump(2) << '\n';
+            return;
+        }
+
+        std::cout << "Found " << matches.size() << " of " << nudglet::capabilities::all_capabilities().size()
+                  << " registered capabilities. Implementation states are shown per entry.\n";
+        for (const auto* capability : matches) {
+            const auto& descriptor = capability->descriptor;
+            std::cout << descriptor.identifier << " | " << descriptor.name << " | "
+                      << nudglet::capabilities::to_string(descriptor.implementation_state) << "\n  "
+                      << descriptor.description << '\n';
         }
     });
 

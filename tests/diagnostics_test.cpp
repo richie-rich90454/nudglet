@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/unicode_detective.h"
+#include "nudglet/operation/operation_model.h"
 #include "nudglet/operation/operation_result.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -42,6 +45,77 @@ void write_bytes(const std::filesystem::path& path, std::string_view bytes) {
     REQUIRE(output);
     output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     REQUIRE(output.good());
+}
+
+TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
+    const auto capabilities = nudglet::capabilities::all_capabilities();
+
+    REQUIRE(capabilities.size() == 100);
+    std::unordered_set<std::string_view> identifiers;
+    for (const auto& capability : capabilities) {
+        const auto& descriptor = capability.descriptor;
+        CHECK_FALSE(descriptor.identifier.empty());
+        CHECK_FALSE(descriptor.name.empty());
+        CHECK_FALSE(descriptor.description.empty());
+        CHECK_FALSE(descriptor.documentation_reference.empty());
+        CHECK(identifiers.insert(descriptor.identifier).second);
+    }
+
+    const auto* unicode = nudglet::capabilities::find_capability("nudglet.capability.031");
+    REQUIRE(unicode != nullptr);
+    CHECK(unicode->descriptor.name == "Unicode Detective");
+    CHECK(unicode->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(unicode->descriptor.metadata_complete);
+    for (const auto identifier :
+         {"nudglet.capability.031", "nudglet.capability.071", "nudglet.capability.075"}) {
+        const auto* capability = nudglet::capabilities::find_capability(identifier);
+        REQUIRE(capability != nullptr);
+        const auto& permissions = capability->descriptor.required_permissions;
+        CHECK(std::find(permissions.begin(), permissions.end(),
+                        nudglet::capabilities::PermissionRequirement::read_local_files) != permissions.end());
+    }
+
+    const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
+    REQUIRE(file_identity != nullptr);
+    CHECK(std::find(file_identity->descriptor.supported_input_formats.begin(),
+                    file_identity->descriptor.supported_input_formats.end(),
+                    "PDF (.pdf)") != file_identity->descriptor.supported_input_formats.end());
+    CHECK(std::find(file_identity->descriptor.supported_input_formats.begin(),
+                    file_identity->descriptor.supported_input_formats.end(),
+                    "MP4-family media (.mp4, .m4v, .mov, .3gp, .3g2)") !=
+          file_identity->descriptor.supported_input_formats.end());
+
+    const auto unimplemented = nudglet::capabilities::find_capability("nudglet.capability.100");
+    REQUIRE(unimplemented != nullptr);
+    CHECK(unimplemented->descriptor.name == "Batch Action Queue");
+    CHECK(unimplemented->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::not_started);
+    CHECK_FALSE(unimplemented->descriptor.metadata_complete);
+}
+
+TEST_CASE("Capability registry searches names, keywords, and categories") {
+    const auto unicode_matches = nudglet::capabilities::search_capabilities("confusable");
+    const auto category_matches = nudglet::capabilities::search_capabilities("PDF and document diagnostics");
+    const auto empty_matches = nudglet::capabilities::search_capabilities("");
+
+    REQUIRE(unicode_matches.size() == 1);
+    CHECK(unicode_matches.front()->descriptor.identifier == "nudglet.capability.031");
+    CHECK(category_matches.size() == 10);
+    CHECK(empty_matches.empty());
+}
+
+TEST_CASE("Shared operation model carries request, planning, progress, and cancellation data") {
+    nudglet::OperationRequest request{"nudglet.capability.031", {}, {{"input", "stdin"}}};
+    nudglet::OperationPlan plan{
+        "Inspect UTF-8 text", {}, {}, {}, false, nudglet::capabilities::Reversibility::read_only};
+    std::stop_source stop_source;
+    nudglet::OperationContext context{stop_source.get_token(), nullptr};
+
+    CHECK(request.capability_id == "nudglet.capability.031");
+    CHECK(request.options.at("input") == "stdin");
+    CHECK(plan.reversibility == nudglet::capabilities::Reversibility::read_only);
+    CHECK_FALSE(context.cancellation.stop_requested());
 }
 
 } // namespace
