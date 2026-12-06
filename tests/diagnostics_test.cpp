@@ -3,6 +3,7 @@
 #include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/markdown_repair.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
@@ -119,6 +120,14 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
           nudglet::capabilities::ImplementationState::in_progress);
     CHECK(citation_auditor->descriptor.metadata_complete);
     CHECK(citation_auditor->descriptor.supports_cancellation);
+
+    const auto* markdown_repair = nudglet::capabilities::find_capability("nudglet.capability.037");
+    REQUIRE(markdown_repair != nullptr);
+    CHECK(markdown_repair->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(markdown_repair->descriptor.metadata_complete);
+    CHECK(markdown_repair->descriptor.supports_preview);
+    CHECK(markdown_repair->descriptor.supports_cancellation);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -1224,6 +1233,144 @@ TEST_CASE("Drive Preflight honors cancellation before enumerating the directory"
 
     REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
     CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::cancelled);
+}
+
+TEST_CASE("Markdown Repair previews conservative heading and unmatched-fence fixes") {
+    const std::string markdown = "#Title\n\n```cpp\n# left untouched in code\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == "# Title\n\n```cpp\n# left untouched in code\n```\n");
+    CHECK(report.repair_count == 2U);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::heading_inconsistency &&
+               finding.repaired;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::broken_code_fence &&
+               finding.repaired;
+    }));
+}
+
+TEST_CASE("Markdown Repair normalizes malformed table separators and pads short rows") {
+    const std::string markdown = "| Name | Age |\n| :-- | --- |\n| Ada |\n| Grace | 40 | extra |\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == "| Name | Age |\n| :--- | --- |\n| Ada |  |\n| Grace | 40 | extra |\n");
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::MarkdownFindingKind::malformed_table;
+          }) == 3);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::malformed_table &&
+               !finding.repaired && finding.explanation.find("extra content") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Markdown Repair validates front matter without discarding fields") {
+    const std::string markdown = "---\ntitle: First\ntitle: Second\nbroken field\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == markdown + "---\n");
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::MarkdownFindingKind::invalid_front_matter;
+          }) >= 3);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::invalid_front_matter &&
+               !finding.repaired && finding.explanation.find("duplicated") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Markdown Repair expands list tabs and preserves Markdown hard breaks") {
+    const std::string markdown = "\t- item   \ntext  \n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == "    - item  \ntext  \n");
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::list_indentation &&
+               finding.repaired;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::formatting_artifact &&
+               finding.repaired;
+    }));
+}
+
+TEST_CASE("Markdown Repair reports skipped headings and suspicious escapes outside code") {
+    const std::string markdown = "# First\n### Third\nA \\q escape.\n`A \\q literal`\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == markdown);
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::MarkdownFindingKind::heading_inconsistency;
+          }) == 1);
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::MarkdownFindingKind::escaping;
+          }) == 1);
+}
+
+TEST_CASE("Markdown Repair collapses redundant blank lines and bounds finding storage") {
+    const auto blank_result = nudglet::diagnostics::repair_markdown("first\n\n\n\nsecond\n");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(blank_result));
+    const auto& blank_report = std::get<nudglet::diagnostics::MarkdownRepairReport>(blank_result);
+    CHECK(blank_report.repaired_text == "first\n\n\nsecond\n");
+    CHECK(blank_report.repair_count == 1U);
+
+    std::string many_escapes;
+    many_escapes.reserve(40'000U);
+    for (std::size_t index = 0; index < nudglet::diagnostics::kMarkdownRepairMaximumFindings + 1U; ++index) {
+        many_escapes += "\\q ";
+    }
+    const auto bounded_result = nudglet::diagnostics::repair_markdown(many_escapes);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(bounded_result));
+    const auto& bounded_report = std::get<nudglet::diagnostics::MarkdownRepairReport>(bounded_result);
+    CHECK(bounded_report.findings.size() == nudglet::diagnostics::kMarkdownRepairMaximumFindings);
+    CHECK(bounded_report.findings_truncated);
+}
+
+TEST_CASE("Markdown Repair leaves multiline inline code spans intact") {
+    const std::string markdown = "`open\\q\n\nliteral  \nclose`  \n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == markdown);
+    CHECK(std::none_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::escaping ||
+               finding.kind == nudglet::diagnostics::MarkdownFindingKind::formatting_artifact;
+    }));
+}
+
+TEST_CASE("Markdown Repair lint-only mode is non-mutating and input limits are enforced") {
+    const std::string markdown = "###Title\n";
+    const auto lint_result = nudglet::diagnostics::repair_markdown(
+        markdown, nudglet::diagnostics::MarkdownRepairOptions{.apply_repairs = false});
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(lint_result));
+    const auto& lint_report = std::get<nudglet::diagnostics::MarkdownRepairReport>(lint_result);
+    CHECK(lint_report.repaired_text == markdown);
+    CHECK(lint_report.repair_count == 0U);
+    CHECK_FALSE(lint_report.findings.front().repaired);
+
+    const std::string invalid_utf8{"\xF0\x28\x8C\x28", 4U};
+    CHECK(
+        std::holds_alternative<nudglet::OperationError>(nudglet::diagnostics::repair_markdown(invalid_utf8)));
+    const std::string oversized(nudglet::diagnostics::kMarkdownRepairMaximumInputBytes + 1U, 'x');
+    CHECK(std::holds_alternative<nudglet::OperationError>(nudglet::diagnostics::repair_markdown(oversized)));
+    const std::string too_many_lines(nudglet::diagnostics::kMarkdownRepairMaximumLines + 1U, '\n');
+    CHECK(std::holds_alternative<nudglet::OperationError>(
+        nudglet::diagnostics::repair_markdown(too_many_lines)));
+    std::stop_source cancellation;
+    cancellation.request_stop();
+    const auto cancelled = nudglet::diagnostics::repair_markdown(markdown, {}, cancellation.get_token());
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(cancelled));
+    CHECK(std::get<nudglet::OperationError>(cancelled).code == nudglet::OperationErrorCode::cancelled);
 }
 
 TEST_CASE("Citation Auditor validates DOI names using prefix and suffix structure") {

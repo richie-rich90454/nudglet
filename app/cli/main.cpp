@@ -3,6 +3,7 @@
 #include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
+#include "nudglet/diagnostics/markdown_repair.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
 #include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
@@ -43,6 +44,8 @@ using nudglet::diagnostics::DrivePreflightReport;
 using nudglet::diagnostics::DriveTarget;
 using nudglet::diagnostics::FileIdentityReport;
 using nudglet::diagnostics::IssueSeverity;
+using nudglet::diagnostics::MarkdownFinding;
+using nudglet::diagnostics::MarkdownRepairReport;
 using nudglet::diagnostics::TerminologyAuditReport;
 using nudglet::diagnostics::TerminologyFinding;
 using nudglet::diagnostics::TextChange;
@@ -241,6 +244,28 @@ parse_text_compare_granularity(std::string_view value) {
             {"reference_count", report.reference_count},
             {"doi_count", report.doi_count},
             {"citation_style", nudglet::diagnostics::to_string(report.citation_style)},
+            {"findings_truncated", report.findings_truncated},
+            {"findings", std::move(findings)}};
+}
+
+[[nodiscard]] json to_json(const MarkdownFinding& finding) {
+    return {{"kind", nudglet::diagnostics::to_string(finding.kind)},
+            {"byte_offset", finding.byte_offset},
+            {"byte_length", finding.byte_length},
+            {"line", finding.line},
+            {"repaired", finding.repaired},
+            {"explanation", finding.explanation}};
+}
+
+[[nodiscard]] json to_json(const MarkdownRepairReport& report) {
+    json findings = json::array();
+    for (const auto& finding : report.findings) {
+        findings.push_back(to_json(finding));
+    }
+    return {{"repaired_text", report.repaired_text},
+            {"input_bytes", report.input_bytes},
+            {"output_bytes", report.output_bytes},
+            {"repair_count", report.repair_count},
             {"findings_truncated", report.findings_truncated},
             {"findings", std::move(findings)}};
 }
@@ -995,6 +1020,69 @@ int main(int argc, char** argv) {
             }
             if (report.findings_truncated) {
                 std::cout << "Some findings were omitted because the report reached its safety limit.\n";
+            }
+        }
+        if (!report.findings.empty()) {
+            operation_exit_code = 1;
+        }
+    });
+
+    auto* markdown_command = text_command->add_subcommand(
+        "markdown-repair", "Lint Markdown and produce a conservative repaired preview.");
+    std::optional<std::string> markdown_input;
+    std::optional<std::string> markdown_file;
+    bool markdown_stdin = false;
+    bool markdown_json = false;
+    bool markdown_text_only = false;
+    bool markdown_lint_only = false;
+    markdown_command->add_option("text", markdown_input, "UTF-8 Markdown text to inspect.");
+    markdown_command->add_option("--file", markdown_file, "Read Markdown from a regular file.");
+    markdown_command->add_flag("--stdin", markdown_stdin, "Read Markdown from standard input.");
+    markdown_command->add_flag("--json", markdown_json, "Write a structured report and repaired preview.");
+    markdown_command->add_flag("--text-only", markdown_text_only, "Write only the repaired preview.");
+    markdown_command->add_flag("--lint-only", markdown_lint_only,
+                               "Report findings without applying safe repairs to the preview.");
+    markdown_command->callback([&]() {
+        if (markdown_json && markdown_text_only) {
+            print_error(nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
+                                                "Choose either --json or --text-only, not both."},
+                        markdown_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto markdown_file_path =
+            markdown_file.has_value() ? std::optional<std::filesystem::path>(path_from_utf8(*markdown_file))
+                                      : std::nullopt;
+        const nudglet::utility::TextInputRequest request{markdown_input, markdown_file_path, markdown_stdin};
+        const auto text_result = nudglet::utility::read_text_input(request, std::cin, "Markdown Repair");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, markdown_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const nudglet::diagnostics::MarkdownRepairOptions options{.apply_repairs = !markdown_lint_only};
+        const auto result =
+            nudglet::diagnostics::repair_markdown(std::get<std::string>(text_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, markdown_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto& report = std::get<MarkdownRepairReport>(result);
+        if (markdown_text_only) {
+            std::cout << report.repaired_text;
+        } else if (markdown_json) {
+            std::cout << to_json(report).dump(2) << '\n';
+        } else {
+            std::cout << "Markdown inspection found " << report.findings.size() << " issue(s); "
+                      << report.repair_count << " safe preview repair(s) applied.\n";
+            for (const auto& finding : report.findings) {
+                std::cout << '[' << nudglet::diagnostics::to_string(finding.kind) << "] line " << finding.line
+                          << ": " << finding.explanation << '\n';
+            }
+            std::cout << "\nRepaired preview (source file unchanged):\n" << report.repaired_text;
+            if (report.repaired_text.empty() || report.repaired_text.back() != '\n') {
+                std::cout << '\n';
             }
         }
         if (!report.findings.empty()) {

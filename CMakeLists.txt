@@ -46,6 +46,7 @@ add_library(nudglet_core
     core/src/diagnostics/citation_auditor.cpp
     core/src/diagnostics/citation_network.cpp
     core/src/diagnostics/file_identity.cpp
+    core/src/diagnostics/markdown_repair.cpp
     core/src/diagnostics/natural_rewrite.cpp
     core/src/diagnostics/terminology_auditor.cpp
     core/src/diagnostics/text_compare.cpp
@@ -132,6 +133,13 @@ if(NUDGLET_BUILD_TESTS)
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/citation-audit-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/citation_audit_cli_test.cmake"
+    )
+    add_test(
+        NAME markdown_repair_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/markdown-repair-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/markdown_repair_cli_test.cmake"
     )
 endif()
 

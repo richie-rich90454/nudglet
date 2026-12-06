@@ -6,7 +6,7 @@ Nudglet is a local-first native desktop utility suite written in C++20. Its full
 
 ## Current development state
 
-The current build produces a command-line application and shared C++ core. Three diagnostics and four text operations are available:
+The current build produces a command-line application and shared C++ core. File diagnostics and local text tools are available:
 
 - `file identify` checks a file header against common format signatures and reports extension mismatches.
 - `files portability-check` scans a directory against Windows, macOS, Linux, or FAT32 filename and size rules.
@@ -16,6 +16,7 @@ The current build produces a command-line application and shared C++ core. Three
 - `text terminology-audit` checks a document against a user-defined glossary and finds terminology conflicts, capitalization differences, and undefined abbreviations.
 - `text compare`, `text merge-preview`, and `text merge-three-way` compare revisions at word, sentence, or paragraph granularity, preview selected changes, and report conflicting edits.
 - `text citation-audit` checks numeric and author-year citation correspondence, reference duplicates and fields, and DOI structure offline; explicit flags enable optional DOI resolution and URL accessibility checks.
+- `text markdown-repair` lints Markdown and returns a conservative repaired preview for common fence, table, front-matter, heading, list-indentation, escaping, and whitespace issues.
 - `capabilities list` shows all 100 catalog entries with their current implementation states.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
@@ -64,6 +65,9 @@ nudglet text merge-three-way --base-file ./base.txt --local-file ./local.txt --i
 nudglet text citation-audit --file ./paper.txt --json
 nudglet text citation-audit --file ./paper.txt --resolve-dois --confirm-network --json
 nudglet text citation-audit --file ./paper.txt --check-urls --confirm-network --json
+nudglet text markdown-repair --file ./README.md --json
+cat ./README.md | nudglet text markdown-repair --stdin --text-only
+nudglet text markdown-repair --file ./README.md --lint-only --json
 nudglet capabilities list --search unicode --json
 ```
 
@@ -98,9 +102,11 @@ Example `terminology.json`:
 
 `text citation-audit` accepts UTF-8 text as an argument, `--file`, or `--stdin`; it recognizes common References, Bibliography, and Works Cited headings, numbered bracket citations, parenthetical author-year citations, numbered reference entries, DOI identifiers, and common DOI resolver URLs. It reports unmatched citations, uncited entries, exact duplicate entries or repeated numbered references, malformed DOI identifiers, likely missing author/year/title details, and mixed citation styles. The analysis is heuristic and reports byte offsets for review; it does not rewrite or invent references. Inputs are limited to 1 MiB, 100,000 lines, and 20,000 detected reference entries, and reports contain at most 10,000 findings. The command stays offline unless `--resolve-dois` or `--check-urls` is used with `--confirm-network`. DOI resolution contacts `doi.org` and may follow a checked redirect to a publisher. URL checks request the extracted HTTP(S) URLs directly. Before sending requests, the CLI prints what will be sent and to whom. It does not send the full document text; remote hosts may log the selected identifiers, URLs, and normal HTTP request metadata. Only standard HTTP/HTTPS ports are accepted; credential-bearing URLs, local host names, and nonpublic IP destinations are blocked. Redirects are checked individually, limited to five, and each target has a 15-second timeout plus response header and body limits. At most 20 targets are checked per operation, with each target limited to 8 KiB and all target strings together limited to 64 KiB. Remote checks exit with status 1 for unsuccessful, blocked, or invalid targets; local audit findings also use status 1 and invalid or excessive inputs use status 2. For DOI syntax, see the [DOI Handbook](https://www.doi.org/doi-handbook/html/) and [libcurl security guidance](https://curl.se/libcurl/security.html).
 
+`text markdown-repair` reads UTF-8 Markdown from an argument, `--file`, or `--stdin`; it rejects invalid UTF-8 and inputs over 1 MiB or 100,000 lines. It previews missing closing fences and front-matter delimiters, missing ATX heading spaces, malformed table separators and short rows, tabs before list markers, trailing whitespace, and runs of more than two blank lines. It also reports skipped heading levels, duplicate or malformed top-level front-matter lines, rows with excess table cells, and suspicious backslash escapes. Repairs preserve source line endings and table content; ambiguous heading hierarchy, duplicate metadata values, excess cells, and escapes are reported without guessing. Markdown parsing is intentionally conservative and front-matter validation is a heuristic, not a full YAML parse. Findings are limited to 10,000. Use `--lint-only` to suppress preview edits, `--text-only` to print only the preview, or `--json` for the preview and line-based findings. The command exits with status 1 when findings are present and status 2 for invalid or excessive input. The source file is never overwritten.
+
 ## Privacy and file safety
 
-The default operations run locally and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup outputs the transformed text only when requested. Citation DOI resolution and URL accessibility checks require explicit flags and confirmation; they never send the full document. Remote hosts may log the requested identifiers, URLs, and normal HTTP request metadata. Other network-dependent and AI-assisted features are not available in the current build.
+The default operations run locally and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup and Markdown Repair return transformed text only when requested; Markdown Repair never writes the source. Citation DOI resolution and URL accessibility checks require explicit flags and confirmation; they never send the full document. Remote hosts may log the requested identifiers, URLs, and normal HTTP request metadata. Other network-dependent and AI-assisted features are not available in the current build.
 
 ## License
 

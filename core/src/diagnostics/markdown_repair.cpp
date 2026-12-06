@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "nudglet/diagnostics/markdown_repair.h"
+
+#include <unicode/utf8.h>
+
+#include <algorithm>
+#include <cctype>
+#include <climits>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace nudglet::diagnostics {
+namespace {
+
+struct Line {
+    std::string text;
+    std::string ending;
+    std::size_t offset{};
+};
+
+struct Fence {
+    char marker{};
+    std::size_t length{};
+};
+
+[[nodiscard]] bool ascii_space(char value) noexcept { return value == ' ' || value == '\t'; }
+
+[[nodiscard]] std::string_view trim(std::string_view value) noexcept {
+    while (!value.empty() && ascii_space(value.front())) {
+        value.remove_prefix(1);
+    }
+    while (!value.empty() && ascii_space(value.back())) {
+        value.remove_suffix(1);
+    }
+    return value;
+}
+
+[[nodiscard]] bool starts_with(std::string_view value, std::string_view prefix) noexcept {
+    return value.size() >= prefix.size() && value.substr(0, prefix.size()) == prefix;
+}
+
+[[nodiscard]] std::optional<Fence> fence_marker(std::string_view line) noexcept {
+    std::size_t index = 0;
+    while (index < line.size() && line[index] == ' ' && index < 4U) {
+        ++index;
+    }
+    if (index > 3U || index == line.size() || (line[index] != '`' && line[index] != '~')) {
+        return std::nullopt;
+    }
+    const auto marker = line[index];
+    const auto begin = index;
+    while (index < line.size() && line[index] == marker) {
+        ++index;
+    }
+    if (index - begin < 3U) {
+        return std::nullopt;
+    }
+    return Fence{marker, index - begin};
+}
+
+[[nodiscard]] bool closes_fence(std::string_view line, Fence fence) noexcept {
+    const auto marker = fence_marker(line);
+    if (!marker.has_value() || marker->marker != fence.marker || marker->length < fence.length) {
+        return false;
+    }
+    auto index = std::size_t{};
+    while (index < line.size() && line[index] == ' ') {
+        ++index;
+    }
+    index += marker->length;
+    return trim(line.substr(index)).empty();
+}
+
+[[nodiscard]] bool is_list_marker(std::string_view line, std::size_t start) noexcept {
+    if (start >= line.size()) {
+        return false;
+    }
+    const auto first = line[start];
+    if ((first == '-' || first == '+' || first == '*') && start + 1U < line.size() &&
+        ascii_space(line[start + 1U])) {
+        return true;
+    }
+    auto index = start;
+    while (index < line.size() && std::isdigit(static_cast<unsigned char>(line[index])) != 0) {
+        ++index;
+    }
+    return index > start && index + 1U < line.size() && (line[index] == '.' || line[index] == ')') &&
+           ascii_space(line[index + 1U]);
+}
+
+struct Cells {
+    std::string indent;
+    bool outer_left{};
+    bool outer_right{};
+    std::vector<std::string> values;
+};
+
+[[nodiscard]] Cells split_table_cells(std::string_view line) {
+    Cells result;
+    std::size_t start = 0;
+    while (start < line.size() && line[start] == ' ') {
+        result.indent.push_back(line[start++]);
+    }
+    auto body = line.substr(start);
+    if (!body.empty() && body.front() == '|') {
+        result.outer_left = true;
+        body.remove_prefix(1);
+    }
+    if (!body.empty() && trim(body).ends_with('|')) {
+        const auto last = body.find_last_not_of(" \t");
+        if (last != std::string_view::npos) {
+            body = body.substr(0, last);
+            result.outer_right = true;
+        }
+    }
+
+    std::size_t cell_start = 0;
+    bool escaped = false;
+    std::size_t code_ticks = 0;
+    for (std::size_t index = 0; index <= body.size(); ++index) {
+        if (index == body.size() || (body[index] == '|' && !escaped && code_ticks == 0U)) {
+            result.values.emplace_back(trim(body.substr(cell_start, index - cell_start)));
+            cell_start = index + 1U;
+            escaped = false;
+            continue;
+        }
+        const auto character = body[index];
+        if (character == '`' && !escaped) {
+            std::size_t run = 1;
+            while (index + run < body.size() && body[index + run] == '`') {
+                ++run;
+            }
+            if (code_ticks == 0U) {
+                code_ticks = run;
+            } else if (code_ticks == run) {
+                code_ticks = 0U;
+            }
+            index += run - 1U;
+            escaped = false;
+        } else if (character == '\\' && !escaped) {
+            escaped = true;
+        } else {
+            escaped = false;
+        }
+    }
+    if (result.values.size() > 1U && result.values.back().empty() && result.outer_right) {
+        result.values.pop_back();
+    }
+    return result;
+}
+
+[[nodiscard]] bool separator_candidate(std::string_view line) noexcept {
+    bool has_dash = false;
+    for (const auto character : line) {
+        if (character == '-') {
+            has_dash = true;
+        } else if (character != '|' && character != ':' && !ascii_space(character)) {
+            return false;
+        }
+    }
+    return has_dash;
+}
+
+[[nodiscard]] bool valid_separator_cell(std::string_view cell) noexcept {
+    std::size_t dashes = 0;
+    for (const auto character : cell) {
+        if (character == '-') {
+            ++dashes;
+        } else if (character != ':') {
+            return false;
+        }
+    }
+    return dashes >= 3U;
+}
+
+[[nodiscard]] std::string compose_cells(const Cells& cells, const std::vector<std::string>& values) {
+    std::string output = cells.indent;
+    if (cells.outer_left) {
+        output += "| ";
+    }
+    for (std::size_t index = 0; index < values.size(); ++index) {
+        if (index != 0U) {
+            output += " | ";
+        }
+        output += values[index];
+    }
+    if (cells.outer_right) {
+        output += " |";
+    }
+    return output;
+}
+
+[[nodiscard]] bool ascii_punctuation(char value) noexcept {
+    const auto byte = static_cast<unsigned char>(value);
+    return (byte >= 0x21U && byte <= 0x2FU) || (byte >= 0x3AU && byte <= 0x40U) ||
+           (byte >= 0x5BU && byte <= 0x60U) || (byte >= 0x7BU && byte <= 0x7EU);
+}
+
+[[nodiscard]] std::string preferred_ending(const std::vector<Line>& lines) {
+    for (const auto& line : lines) {
+        if (!line.ending.empty()) {
+            return line.ending;
+        }
+    }
+    return "\n";
+}
+
+} // namespace
+
+OperationResult<MarkdownRepairReport>
+repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std::stop_token cancellation) {
+    if (text.size() > kMarkdownRepairMaximumInputBytes) {
+        return OperationError{OperationErrorCode::invalid_input,
+                              "Markdown Repair accepts up to 1 MiB of UTF-8 text per operation."};
+    }
+    if (text.size() > static_cast<std::size_t>(INT32_MAX)) {
+        return OperationError{OperationErrorCode::invalid_input,
+                              "The Markdown text is too large to inspect."};
+    }
+    const auto* utf8 = reinterpret_cast<const std::uint8_t*>(text.data());
+    for (int32_t index = 0; index < static_cast<int32_t>(text.size());) {
+        UChar32 code_point = 0;
+        U8_NEXT(utf8, index, static_cast<int32_t>(text.size()), code_point);
+        if (code_point < 0) {
+            return OperationError{OperationErrorCode::invalid_input,
+                                  "Markdown Repair requires valid UTF-8 input."};
+        }
+    }
+    if (cancellation.stop_requested()) {
+        return OperationError{OperationErrorCode::cancelled, "The Markdown repair preview was cancelled."};
+    }
+
+    std::vector<Line> lines;
+    lines.reserve(std::min(text.size() / 24U + 1U, kMarkdownRepairMaximumLines));
+    std::size_t offset = 0;
+    while (offset < text.size()) {
+        const auto begin = offset;
+        while (offset < text.size() && text[offset] != '\r' && text[offset] != '\n') {
+            ++offset;
+        }
+        std::string ending;
+        if (offset < text.size()) {
+            const auto first = text[offset++];
+            ending.push_back(first);
+            if (first == '\r' && offset < text.size() && text[offset] == '\n') {
+                ending.push_back(text[offset++]);
+            }
+        }
+        lines.push_back(Line{std::string(text.substr(begin, (offset - begin) - ending.size())),
+                             std::move(ending), begin});
+        if (lines.size() > kMarkdownRepairMaximumLines) {
+            return OperationError{OperationErrorCode::invalid_input,
+                                  "Markdown Repair accepts at most 100,000 lines per operation."};
+        }
+        if ((lines.size() & 0x3FFU) == 0U && cancellation.stop_requested()) {
+            return OperationError{OperationErrorCode::cancelled,
+                                  "The Markdown repair preview was cancelled."};
+        }
+    }
+    if (text.empty()) {
+        lines.push_back(Line{});
+    }
+
+    MarkdownRepairReport report;
+    report.input_bytes = text.size();
+    const auto add_finding = [&](MarkdownFindingKind kind, std::size_t line_index, std::size_t byte_length,
+                                 bool repaired, std::string explanation) {
+        if (report.findings.size() >= kMarkdownRepairMaximumFindings) {
+            report.findings_truncated = true;
+            if (repaired) {
+                ++report.repair_count;
+            }
+            return;
+        }
+        const auto line_number = line_index + 1U;
+        const auto byte_offset = line_index < lines.size() ? lines[line_index].offset : text.size();
+        report.findings.push_back(
+            MarkdownFinding{kind, byte_offset, byte_length, line_number, repaired, std::move(explanation)});
+        if (repaired) {
+            ++report.repair_count;
+        }
+    };
+
+    std::vector<bool> protected_line(lines.size(), false);
+    std::size_t front_matter_end = 0;
+    if (!lines.empty()) {
+        auto first = std::string_view(lines.front().text);
+        if (starts_with(first, "\xEF\xBB\xBF")) {
+            first.remove_prefix(3);
+        }
+        if (trim(first) == "---") {
+            std::size_t closing = lines.size();
+            for (std::size_t index = 1; index < lines.size(); ++index) {
+                if (trim(lines[index].text) == "---" || trim(lines[index].text) == "...") {
+                    closing = index;
+                    break;
+                }
+            }
+            const auto end = closing == lines.size() ? lines.size() : closing + 1U;
+            std::vector<std::string> keys;
+            for (std::size_t index = 1; index < closing; ++index) {
+                const auto content = trim(lines[index].text);
+                if (content.empty() || content.front() == '#') {
+                    continue;
+                }
+                if (content.front() == '-' || content.front() == '{' || content.front() == '[') {
+                    continue;
+                }
+                const auto colon = content.find(':');
+                if (colon == std::string_view::npos || colon == 0U ||
+                    (colon + 1U < content.size() && content[colon + 1U] != ' ' &&
+                     content[colon + 1U] != '\t')) {
+                    add_finding(
+                        MarkdownFindingKind::invalid_front_matter, index, lines[index].text.size(), false,
+                        "This front-matter line does not look like a valid top-level YAML key/value pair; "
+                        "review it with a YAML parser.");
+                    continue;
+                }
+                std::string key(trim(content.substr(0, colon)));
+                if (std::find(keys.begin(), keys.end(), key) != keys.end()) {
+                    add_finding(MarkdownFindingKind::invalid_front_matter, index, key.size(), false,
+                                "This top-level front-matter key is duplicated; choose which value to keep.");
+                } else {
+                    keys.push_back(std::move(key));
+                }
+            }
+            for (std::size_t index = 0; index < end; ++index) {
+                protected_line[index] = true;
+            }
+            if (closing == lines.size()) {
+                const bool repaired = options.apply_repairs;
+                add_finding(MarkdownFindingKind::invalid_front_matter, 0U, lines.front().text.size(),
+                            repaired,
+                            "The opening front-matter delimiter has no closing delimiter; a closing --- was "
+                            "added to the preview.");
+                if (repaired) {
+                    if (!lines.empty() && !lines.back().ending.empty()) {
+                        lines.push_back(Line{"---", preferred_ending(lines), text.size()});
+                    } else {
+                        if (!lines.empty()) {
+                            lines.back().ending = preferred_ending(lines);
+                        }
+                        lines.push_back(Line{"---", "", text.size()});
+                    }
+                    protected_line.push_back(true);
+                }
+                front_matter_end = lines.size();
+            } else {
+                front_matter_end = end;
+            }
+        }
+    }
+
+    // Mark fenced blocks before any Markdown-aware cleanup so examples remain byte-for-byte untouched.
+    std::optional<std::pair<Fence, std::size_t>> open_fence;
+    for (std::size_t index = front_matter_end; index < lines.size(); ++index) {
+        if (cancellation.stop_requested()) {
+            return OperationError{OperationErrorCode::cancelled,
+                                  "The Markdown repair preview was cancelled."};
+        }
+        const auto marker = fence_marker(lines[index].text);
+        if (!open_fence.has_value()) {
+            if (marker.has_value()) {
+                open_fence = std::pair{*marker, index};
+                protected_line[index] = true;
+            }
+        } else {
+            protected_line[index] = true;
+            if (closes_fence(lines[index].text, open_fence->first)) {
+                open_fence.reset();
+            }
+        }
+    }
+    if (open_fence.has_value()) {
+        const auto [fence, opener] = *open_fence;
+        const bool repaired = options.apply_repairs;
+        add_finding(MarkdownFindingKind::broken_code_fence, opener, fence.length, repaired,
+                    "This code fence has no matching closer; a matching fence was added to the preview.");
+        if (repaired) {
+            const auto ending = preferred_ending(lines);
+            const auto last_line_had_ending = lines.empty() || !lines.back().ending.empty();
+            if (!lines.empty() && !last_line_had_ending) {
+                lines.back().ending = ending;
+            }
+            lines.push_back(Line{std::string(fence.length, fence.marker), last_line_had_ending ? ending : "",
+                                 text.size()});
+            protected_line.push_back(true);
+        }
+    }
+    protected_line.resize(lines.size(), false);
+
+    // Heading repairs and conservative structure checks.
+    std::size_t previous_heading = 0;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if (protected_line[index]) {
+            continue;
+        }
+        auto& line = lines[index];
+        std::size_t start = 0;
+        while (start < line.text.size() && line.text[start] == ' ' && start < 4U) {
+            ++start;
+        }
+        std::size_t hashes = 0;
+        while (start + hashes < line.text.size() && line.text[start + hashes] == '#') {
+            ++hashes;
+        }
+        if (hashes > 0U && hashes <= 6U) {
+            const auto after = start + hashes;
+            if (after < line.text.size() && line.text[after] != ' ' && line.text[after] != '\t' &&
+                line.text[after] != '#') {
+                const bool repaired = options.apply_repairs;
+                add_finding(
+                    MarkdownFindingKind::heading_inconsistency, index, hashes, repaired,
+                    "An ATX heading marker needs a space before its title; a space was inserted in the "
+                    "preview.");
+                if (repaired) {
+                    line.text.insert(after, 1U, ' ');
+                }
+            }
+            if (previous_heading != 0U && hashes > previous_heading + 1U) {
+                add_finding(
+                    MarkdownFindingKind::heading_inconsistency, index, hashes, false,
+                    "This heading skips one or more levels. The hierarchy was not changed automatically.");
+            }
+            previous_heading = hashes;
+        }
+    }
+
+    // Tables are repaired only when a separator-like row makes the table boundary unambiguous.
+    for (std::size_t index = 0; index + 1U < lines.size(); ++index) {
+        if (protected_line[index] || protected_line[index + 1U] ||
+            lines[index].text.find('|') == std::string::npos ||
+            !separator_candidate(lines[index + 1U].text)) {
+            continue;
+        }
+        auto header = split_table_cells(lines[index].text);
+        auto separator = split_table_cells(lines[index + 1U].text);
+        if (header.values.empty() || header.values.size() > 256U) {
+            continue;
+        }
+        bool malformed = separator.values.size() != header.values.size();
+        std::vector<std::string> repaired_separator;
+        repaired_separator.reserve(header.values.size());
+        for (std::size_t cell = 0; cell < header.values.size(); ++cell) {
+            std::string_view old =
+                cell < separator.values.size() ? separator.values[cell] : std::string_view{};
+            const bool valid = valid_separator_cell(old);
+            malformed = malformed || !valid;
+            std::string replacement = valid ? std::string(old) : "---";
+            if (valid && old.find(':') != std::string_view::npos) {
+                replacement = "---";
+                if (old.front() == ':') {
+                    replacement.insert(replacement.begin(), ':');
+                }
+                if (old.back() == ':') {
+                    replacement.push_back(':');
+                }
+            } else if (!valid) {
+                if (!old.empty() && old.front() == ':') {
+                    replacement.insert(replacement.begin(), ':');
+                }
+                if (!old.empty() && old.back() == ':') {
+                    replacement.push_back(':');
+                }
+            }
+            repaired_separator.push_back(std::move(replacement));
+        }
+        if (malformed) {
+            const bool repaired = options.apply_repairs;
+            add_finding(MarkdownFindingKind::malformed_table, index + 1U, lines[index + 1U].text.size(),
+                        repaired,
+                        "The table separator does not provide one valid alignment cell per header; it was "
+                        "normalized in the preview.");
+            if (repaired) {
+                lines[index + 1U].text = compose_cells(separator, repaired_separator);
+            }
+        }
+        for (std::size_t row = index + 2U; row < lines.size(); ++row) {
+            if (protected_line[row] || trim(lines[row].text).empty() ||
+                lines[row].text.find('|') == std::string::npos) {
+                break;
+            }
+            auto cells = split_table_cells(lines[row].text);
+            if (cells.values.size() < header.values.size()) {
+                const bool repaired = options.apply_repairs;
+                add_finding(
+                    MarkdownFindingKind::malformed_table, row, lines[row].text.size(), repaired,
+                    "This table row has fewer cells than its header; blank cells were appended to the "
+                    "preview.");
+                if (repaired) {
+                    cells.values.resize(header.values.size());
+                    lines[row].text = compose_cells(cells, cells.values);
+                }
+            } else if (cells.values.size() > header.values.size()) {
+                add_finding(
+                    MarkdownFindingKind::malformed_table, row, lines[row].text.size(), false,
+                    "This table row has more cells than its header; the extra content was preserved.");
+            }
+        }
+        index += 1U;
+    }
+
+    std::size_t blank_run = 0;
+    std::size_t inline_code_ticks = 0;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+            return OperationError{OperationErrorCode::cancelled,
+                                  "The Markdown repair preview was cancelled."};
+        }
+        if (protected_line[index]) {
+            blank_run = 0;
+            inline_code_ticks = 0;
+            continue;
+        }
+        auto& line = lines[index];
+        for (std::size_t character = 0; character < line.text.size(); ++character) {
+            if (line.text[character] == '`') {
+                std::size_t run = 1;
+                while (character + run < line.text.size() && line.text[character + run] == '`') {
+                    ++run;
+                }
+                if (inline_code_ticks == 0U) {
+                    inline_code_ticks = run;
+                } else if (inline_code_ticks == run) {
+                    inline_code_ticks = 0U;
+                }
+                character += run - 1U;
+            } else if (inline_code_ticks == 0U && line.text[character] == '\\' &&
+                       character + 1U < line.text.size() && !ascii_punctuation(line.text[character + 1U])) {
+                add_finding(
+                    MarkdownFindingKind::escaping, index, 2U, false,
+                    "This backslash escape is not followed by ASCII punctuation and may be accidental.");
+                ++character;
+            } else if (line.text[character] == '\\') {
+                ++character;
+            }
+        }
+        if (trim(line.text).empty()) {
+            if (inline_code_ticks != 0U) {
+                blank_run = 0;
+                continue;
+            }
+            ++blank_run;
+            if (blank_run > 2U && options.apply_repairs && !line.text.empty()) {
+                add_finding(
+                    MarkdownFindingKind::formatting_artifact, index, line.text.size(), true,
+                    "This blank line was redundant; the preview keeps at most two consecutive blank lines.");
+                line.text.clear();
+                line.ending.clear();
+            } else if (blank_run > 2U && options.apply_repairs) {
+                add_finding(
+                    MarkdownFindingKind::formatting_artifact, index, line.text.size(), true,
+                    "This blank line was redundant; the preview keeps at most two consecutive blank lines.");
+                line.ending.clear();
+            } else if (blank_run > 2U) {
+                add_finding(MarkdownFindingKind::formatting_artifact, index, line.text.size(), false,
+                            "This run contains more than two blank lines.");
+            }
+            continue;
+        }
+        blank_run = 0;
+
+        std::size_t indent = 0;
+        std::size_t expanded_columns = 0;
+        while (indent < line.text.size() && (line.text[indent] == ' ' || line.text[indent] == '\t')) {
+            expanded_columns =
+                line.text[indent] == '\t' ? ((expanded_columns / 4U) + 1U) * 4U : expanded_columns + 1U;
+            ++indent;
+        }
+        if (indent > 0U && line.text.substr(0, indent).find('\t') != std::string::npos &&
+            is_list_marker(line.text, indent)) {
+            const bool repaired = options.apply_repairs;
+            add_finding(
+                MarkdownFindingKind::list_indentation, index, indent, repaired,
+                "A tab appears in list indentation; it was expanded using four-column tab stops in the "
+                "preview.");
+            if (repaired) {
+                line.text.replace(0, indent, expanded_columns, ' ');
+            }
+        }
+
+        std::size_t trailing = line.text.size();
+        while (trailing > 0U && (line.text[trailing - 1U] == ' ' || line.text[trailing - 1U] == '\t')) {
+            --trailing;
+        }
+        const auto trailing_spaces = line.text.size() - trailing;
+        const auto trailing_text = std::string_view(line.text).substr(trailing);
+        const bool preserve_hard_break =
+            trailing_spaces >= 2U && trailing > 0U && trailing_text.ends_with("  ") &&
+            trailing_text.find('\t') == std::string_view::npos &&
+            std::string_view(line.text).substr(0, trailing).find_first_not_of(' ') != std::string_view::npos;
+        const auto wanted_trailing = preserve_hard_break ? 2U : 0U;
+        if (inline_code_ticks == 0U && trailing_spaces != wanted_trailing) {
+            const bool repaired = options.apply_repairs;
+            add_finding(MarkdownFindingKind::formatting_artifact, index, trailing_spaces, repaired,
+                        "Trailing whitespace was normalized while preserving Markdown's two-space hard break "
+                        "syntax.");
+            if (repaired) {
+                line.text.resize(trailing + wanted_trailing, ' ');
+            }
+        }
+    }
+
+    report.repaired_text.reserve(text.size() + 128U);
+    for (const auto& line : lines) {
+        report.repaired_text += line.text;
+        report.repaired_text += line.ending;
+    }
+    report.output_bytes = report.repaired_text.size();
+    return report;
+}
+
+std::string_view to_string(MarkdownFindingKind kind) noexcept {
+    switch (kind) {
+    case MarkdownFindingKind::broken_code_fence:
+        return "broken_code_fence";
+    case MarkdownFindingKind::malformed_table:
+        return "malformed_table";
+    case MarkdownFindingKind::invalid_front_matter:
+        return "invalid_front_matter";
+    case MarkdownFindingKind::heading_inconsistency:
+        return "heading_inconsistency";
+    case MarkdownFindingKind::list_indentation:
+        return "list_indentation";
+    case MarkdownFindingKind::escaping:
+        return "escaping";
+    case MarkdownFindingKind::formatting_artifact:
+        return "formatting_artifact";
+    }
+    return "unknown";
+}
+
+} // namespace nudglet::diagnostics

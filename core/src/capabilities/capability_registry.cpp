@@ -54,6 +54,10 @@ constexpr std::array<std::string_view, 2> kCitationInputs{"UTF-8 document text",
 constexpr std::array<std::string_view, 3> kCitationOutputs{
     "Citation and bibliography findings", "DOI structure and reference-field report",
     "Optional DOI-resolution and URL-accessibility results"};
+constexpr std::array<std::string_view, 1> kMarkdownInputs{
+    "UTF-8 Markdown text (argument, regular file, or stdin)"};
+constexpr std::array<std::string_view, 2> kMarkdownOutputs{"Repaired Markdown preview",
+                                                           "Line-based lint findings"};
 constexpr std::array<PlatformSupport, 1> kWindowsPlatform{PlatformSupport::windows};
 constexpr std::array<PermissionRequirement, 1> kReadLocalFiles{PermissionRequirement::read_local_files};
 constexpr std::array<PermissionRequirement, 2> kCitationPermissions{PermissionRequirement::read_local_files,
@@ -224,7 +228,9 @@ constexpr std::array<Capability, 100> kCapabilities{{
     make_capability("nudglet.capability.037", "Markdown Repair & Linter",
                     CapabilityCategory::text_and_writing,
                     "Repair common Markdown formatting issues and report lint findings.",
-                    "Markdown lint format", "FULL_PLAN.md §37"),
+                    "Markdown lint format tables headings fences front matter", "FULL_PLAN.md §37",
+                    ImplementationState::in_progress, kMarkdownInputs, kMarkdownOutputs, kWindowsPlatform,
+                    kReadLocalFiles, {}, false, true, true, Reversibility::read_only, true),
     make_capability("nudglet.capability.038", "Markdown Asset & Link Auditor",
                     CapabilityCategory::text_and_writing,
                     "Check Markdown documents for missing assets and broken links.", "Markdown images links",
