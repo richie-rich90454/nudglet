@@ -12,6 +12,8 @@ constexpr std::array<std::string_view, 1> kTextInputs{"UTF-8 text, local text fi
 constexpr std::array<std::string_view, 1> kTextCleanupInputs{"UTF-8 text (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 1> kEmailThreadInputs{
     "Copied UTF-8 email conversation (argument, regular file, or stdin)"};
+constexpr std::array<std::string_view, 1> kSecretScrubberInputs{
+    "UTF-8 text or local UTF-8 text file (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 1> kNaturalRewriteInputs{
     "UTF-8 text (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 22> kFileInputs{
@@ -42,6 +44,8 @@ constexpr std::array<std::string_view, 2> kDiagnosticOutputs{"Human-readable rep
 constexpr std::array<std::string_view, 2> kTextCleanupOutputs{"Cleaned UTF-8 text", "JSON change summary"};
 constexpr std::array<std::string_view, 2> kEmailThreadOutputs{
     "Cleaned email preview", "JSON removal summary with original line ranges"};
+constexpr std::array<std::string_view, 2> kSecretScrubberOutputs{
+    "Review-only redacted text preview", "JSON findings with byte ranges and categories"};
 constexpr std::array<std::string_view, 3> kNaturalRewriteOutputs{
     "Deterministic rewritten preview", "Writing analysis and suggestions", "JSON report"};
 constexpr std::array<std::string_view, 2> kTerminologyInputs{"UTF-8 text (argument, regular file, or stdin)",
@@ -249,10 +253,12 @@ constexpr std::array<Capability, 100> kCapabilities{{
                     "FULL_PLAN.md §39", ImplementationState::in_progress, kEmailThreadInputs,
                     kEmailThreadOutputs, kWindowsPlatform, kReadLocalFiles, {}, false, true, true,
                     Reversibility::read_only, true),
-    make_capability("nudglet.capability.040", "Text & Document Secret Scrubber",
-                    CapabilityCategory::text_and_writing,
-                    "Find and remove selected secrets from text and document content.",
-                    "text document redact credentials", "FULL_PLAN.md §40"),
+    make_capability(
+        "nudglet.capability.040", "Text & Document Secret Scrubber", CapabilityCategory::text_and_writing,
+        "Find likely secrets and personal identifiers in UTF-8 text and produce a redacted preview.",
+        "text document redact credentials API keys tokens passwords email telephone custom identifiers",
+        "FULL_PLAN.md §40", ImplementationState::in_progress, kSecretScrubberInputs, kSecretScrubberOutputs,
+        kWindowsPlatform, kReadLocalFiles, {}, false, true, true, Reversibility::read_only, true),
 
     make_capability(
         "nudglet.capability.041", "Structured Data Workbench", CapabilityCategory::structured_data,

@@ -51,6 +51,7 @@ add_library(nudglet_core
     core/src/diagnostics/markdown_repair.cpp
     core/src/diagnostics/natural_rewrite.cpp
     core/src/diagnostics/terminology_auditor.cpp
+    core/src/diagnostics/text_secret_scrubber.cpp
     core/src/diagnostics/text_compare.cpp
     core/src/diagnostics/text_cleanup.cpp
     core/src/diagnostics/unicode_detective.cpp
@@ -105,6 +106,7 @@ if(NUDGLET_BUILD_TESTS)
 
     add_executable(nudglet_core_tests
         tests/diagnostics_test.cpp
+        tests/text_secret_scrubber_test.cpp
     )
     target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_core_tests PROPERTIES CXX_EXTENSIONS OFF)
@@ -158,6 +160,13 @@ if(NUDGLET_BUILD_TESTS)
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/email-thread-cleaner-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/email_thread_cleaner_cli_test.cmake"
+    )
+    add_test(
+        NAME text_secret_scrubber_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/text-secret-scrubber-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/text_secret_scrubber_cli_test.cmake"
     )
 endif()
 

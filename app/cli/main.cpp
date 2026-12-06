@@ -10,6 +10,7 @@
 #include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/text_compare.h"
+#include "nudglet/diagnostics/text_secret_scrubber.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_result.h"
 #include "nudglet/platform/command_line.h"
@@ -884,6 +885,76 @@ int main(int argc, char** argv) {
                       << '\n';
         } else {
             std::cout << report.cleaned_text;
+        }
+    });
+
+    auto* scrub_secrets_command = text_command->add_subcommand(
+        "scrub-secrets", "Preview redaction of likely secrets and personal identifiers in UTF-8 text.");
+    std::optional<std::string> scrub_secrets_input;
+    std::optional<std::string> scrub_secrets_file;
+    std::vector<std::string> scrub_secrets_patterns;
+    bool scrub_secrets_stdin = false;
+    bool scrub_secrets_json = false;
+    scrub_secrets_command->add_option("text", scrub_secrets_input, "UTF-8 text to inspect.");
+    scrub_secrets_command->add_option("--file", scrub_secrets_file,
+                                      "Read UTF-8 text from a regular file; the file is never modified.");
+    scrub_secrets_command->add_flag("--stdin", scrub_secrets_stdin, "Read UTF-8 text from standard input.");
+    scrub_secrets_command
+        ->add_option("--pattern", scrub_secrets_patterns,
+                     "Add an exact UTF-8 identifier to redact; repeat for multiple identifiers.")
+        ->expected(1)
+        ->multi_option_policy(CLI::MultiOptionPolicy::TakeAll);
+    scrub_secrets_command->add_flag("--json", scrub_secrets_json,
+                                    "Write the redacted preview and findings as JSON without matched text.");
+    scrub_secrets_command->callback([&]() {
+        const auto scrub_secrets_file_path =
+            scrub_secrets_file.has_value()
+                ? std::optional<std::filesystem::path>(path_from_utf8(*scrub_secrets_file))
+                : std::nullopt;
+        const nudglet::utility::TextInputRequest request{scrub_secrets_input, scrub_secrets_file_path,
+                                                         scrub_secrets_stdin};
+        const auto text_result =
+            nudglet::utility::read_text_input(request, std::cin, "Text & Document Secret Scrubber");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, scrub_secrets_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        nudglet::diagnostics::TextSecretScrubberOptions options;
+        options.custom_patterns.reserve(scrub_secrets_patterns.size());
+        for (auto& pattern : scrub_secrets_patterns) {
+            options.custom_patterns.push_back({std::move(pattern)});
+        }
+        const auto result =
+            nudglet::diagnostics::scrub_text_secrets(std::get<std::string>(text_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, scrub_secrets_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<nudglet::diagnostics::TextSecretScrubberReport>(result);
+        if (scrub_secrets_json) {
+            json findings = json::array();
+            for (const auto& finding : report.findings) {
+                json kinds = json::array();
+                for (const auto kind : finding.kinds) {
+                    kinds.push_back(nudglet::diagnostics::to_string(kind));
+                }
+                findings.push_back({{"start_byte", finding.start_byte},
+                                    {"end_byte", finding.end_byte},
+                                    {"kinds", std::move(kinds)}});
+            }
+            std::cout << json{{"redacted_preview", report.redacted_preview},
+                              {"input_bytes", report.input_bytes},
+                              {"preview_bytes", report.preview_bytes},
+                              {"finding_count", report.findings.size()},
+                              {"findings", std::move(findings)}}
+                             .dump(2)
+                      << '\n';
+        } else {
+            std::cout << report.redacted_preview;
         }
     });
 

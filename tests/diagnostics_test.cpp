@@ -10,6 +10,7 @@
 #include "nudglet/diagnostics/terminology_auditor.h"
 #include "nudglet/diagnostics/text_cleanup.h"
 #include "nudglet/diagnostics/text_compare.h"
+#include "nudglet/diagnostics/text_secret_scrubber.h"
 #include "nudglet/diagnostics/unicode_detective.h"
 #include "nudglet/operation/operation_model.h"
 #include "nudglet/operation/operation_result.h"
@@ -149,6 +150,15 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(email_thread_cleaner->descriptor.supports_preview);
     CHECK(email_thread_cleaner->descriptor.supports_cancellation);
     CHECK(email_thread_cleaner->descriptor.reversibility == nudglet::capabilities::Reversibility::read_only);
+
+    const auto* secret_scrubber = nudglet::capabilities::find_capability("nudglet.capability.040");
+    REQUIRE(secret_scrubber != nullptr);
+    CHECK(secret_scrubber->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(secret_scrubber->descriptor.metadata_complete);
+    CHECK(secret_scrubber->descriptor.supports_preview);
+    CHECK(secret_scrubber->descriptor.supports_cancellation);
+    CHECK(secret_scrubber->descriptor.reversibility == nudglet::capabilities::Reversibility::read_only);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
