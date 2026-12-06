@@ -26,10 +26,25 @@ endif()
 
 find_package(spdlog CONFIG REQUIRED)
 find_package(ICU REQUIRED COMPONENTS uc i18n)
+find_package(CURL CONFIG QUIET)
+if(TARGET CURL::libcurl)
+    set(NUDGLET_CURL_TARGET CURL::libcurl)
+else()
+    find_package(CURL QUIET)
+    if(TARGET CURL::libcurl)
+        set(NUDGLET_CURL_TARGET CURL::libcurl)
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+        set(NUDGLET_CURL_TARGET PkgConfig::CURL)
+    endif()
+endif()
 
 add_library(nudglet_core
     core/src/capabilities/capability_registry.cpp
     core/src/diagnostics/drive_preflight.cpp
+    core/src/diagnostics/citation_auditor.cpp
+    core/src/diagnostics/citation_network.cpp
     core/src/diagnostics/file_identity.cpp
     core/src/diagnostics/natural_rewrite.cpp
     core/src/diagnostics/terminology_auditor.cpp
@@ -46,7 +61,10 @@ target_include_directories(nudglet_core
 )
 
 target_compile_features(nudglet_core PUBLIC cxx_std_20)
-target_link_libraries(nudglet_core PRIVATE ICU::uc ICU::i18n)
+target_link_libraries(nudglet_core PRIVATE ICU::uc ICU::i18n ${NUDGLET_CURL_TARGET})
+if(WIN32)
+    target_link_libraries(nudglet_core PRIVATE ws2_32)
+endif()
 set_target_properties(nudglet_core PROPERTIES CXX_EXTENSIONS OFF)
 
 if(WIN32)
@@ -107,6 +125,13 @@ if(NUDGLET_BUILD_TESTS)
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/text-compare-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/text_compare_cli_test.cmake"
+    )
+    add_test(
+        NAME citation_audit_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/citation-audit-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/citation_audit_cli_test.cmake"
     )
 endif()
 

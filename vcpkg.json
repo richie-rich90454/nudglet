@@ -4,6 +4,7 @@
   "dependencies": [
     "catch2",
     "cli11",
+    "curl",
     "icu",
     "nlohmann-json",
     "spdlog"

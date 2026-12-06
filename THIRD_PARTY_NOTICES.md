@@ -5,6 +5,7 @@ Nudglet does not currently vendor third-party source code, fonts, model weights,
 | Dependency | Purpose | License | Version record |
 |---|---|---|---|
 | CLI11 | CLI argument parsing | BSD-3-Clause | Resolved by the pinned vcpkg baseline; the local vcpkg build has not been run yet. |
+| libcurl | Explicit opt-in DOI resolution and URL accessibility checks | curl license (MIT-style) | Resolved by the pinned vcpkg baseline; the local manifest build has not been run yet. |
 | nlohmann/json | Structured CLI output | MIT | Resolved by the pinned vcpkg baseline; the local vcpkg build has not been run yet. |
 | spdlog | Diagnostic logging | MIT | Resolved by the pinned vcpkg baseline; the local vcpkg build has not been run yet. |
 | Catch2 | Automated tests | BSL-1.0 | Resolved by the pinned vcpkg baseline; the local vcpkg build has not been run yet. |

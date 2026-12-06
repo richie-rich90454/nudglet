@@ -49,8 +49,15 @@ constexpr std::array<std::string_view, 2> kTextCompareInputs{
     "Optional common base plus local and incoming revisions"};
 constexpr std::array<std::string_view, 3> kTextCompareOutputs{
     "Word, sentence, or paragraph change report", "Selective merge preview", "Three-way conflict report"};
+constexpr std::array<std::string_view, 2> kCitationInputs{"UTF-8 document text",
+                                                          "Bibliography or references section"};
+constexpr std::array<std::string_view, 3> kCitationOutputs{
+    "Citation and bibliography findings", "DOI structure and reference-field report",
+    "Optional DOI-resolution and URL-accessibility results"};
 constexpr std::array<PlatformSupport, 1> kWindowsPlatform{PlatformSupport::windows};
 constexpr std::array<PermissionRequirement, 1> kReadLocalFiles{PermissionRequirement::read_local_files};
+constexpr std::array<PermissionRequirement, 2> kCitationPermissions{PermissionRequirement::read_local_files,
+                                                                    PermissionRequirement::network_access};
 
 constexpr Capability make_capability(
     std::string_view identifier, std::string_view name, CapabilityCategory category,
@@ -208,9 +215,12 @@ constexpr std::array<Capability, 100> kCapabilities{{
                     "text diff compare merge patch conflict versions", "FULL_PLAN.md §35",
                     ImplementationState::in_progress, kTextCompareInputs, kTextCompareOutputs,
                     kWindowsPlatform, kReadLocalFiles, {}, false, true, true, Reversibility::read_only, true),
-    make_capability("nudglet.capability.036", "Citation & DOI Auditor", CapabilityCategory::text_and_writing,
-                    "Check citations and DOI references for consistency and validity.",
-                    "citation DOI reference", "FULL_PLAN.md §36"),
+    make_capability(
+        "nudglet.capability.036", "Citation & DOI Auditor", CapabilityCategory::text_and_writing,
+        "Check citation and bibliography correspondence, duplicates, DOI structure, and reference fields.",
+        "citation DOI reference bibliography APA numeric author year", "FULL_PLAN.md §36",
+        ImplementationState::in_progress, kCitationInputs, kCitationOutputs, kWindowsPlatform,
+        kCitationPermissions, {}, false, false, true, Reversibility::read_only, true),
     make_capability("nudglet.capability.037", "Markdown Repair & Linter",
                     CapabilityCategory::text_and_writing,
                     "Repair common Markdown formatting issues and report lint findings.",

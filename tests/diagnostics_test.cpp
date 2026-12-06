@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/capabilities/capability_registry.h"
+#include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
@@ -76,8 +77,8 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(unicode->descriptor.metadata_complete);
     for (const auto identifier :
          {"nudglet.capability.031", "nudglet.capability.032", "nudglet.capability.033",
-          "nudglet.capability.034", "nudglet.capability.035", "nudglet.capability.071",
-          "nudglet.capability.075"}) {
+          "nudglet.capability.034", "nudglet.capability.035", "nudglet.capability.036",
+          "nudglet.capability.071", "nudglet.capability.075"}) {
         const auto* capability = nudglet::capabilities::find_capability(identifier);
         REQUIRE(capability != nullptr);
         const auto& permissions = capability->descriptor.required_permissions;
@@ -111,6 +112,13 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(text_compare->descriptor.metadata_complete);
     CHECK(text_compare->descriptor.supports_preview);
     CHECK(text_compare->descriptor.supports_cancellation);
+
+    const auto* citation_auditor = nudglet::capabilities::find_capability("nudglet.capability.036");
+    REQUIRE(citation_auditor != nullptr);
+    CHECK(citation_auditor->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(citation_auditor->descriptor.metadata_complete);
+    CHECK(citation_auditor->descriptor.supports_cancellation);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);
@@ -1216,4 +1224,166 @@ TEST_CASE("Drive Preflight honors cancellation before enumerating the directory"
 
     REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
     CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::cancelled);
+}
+
+TEST_CASE("Citation Auditor validates DOI names using prefix and suffix structure") {
+    using nudglet::diagnostics::is_valid_doi;
+
+    CHECK(is_valid_doi("10.1000/xyz123"));
+    CHECK(is_valid_doi("doi:10.12345/Some.Suffix"));
+    CHECK(is_valid_doi("https://doi.org/10.12345/Unicode-\u6771\u4EAC"));
+    CHECK(is_valid_doi("10.1234/ends-with-period."));
+    CHECK_FALSE(is_valid_doi("10./missing-registrant"));
+    CHECK_FALSE(is_valid_doi("10.1234/"));
+    CHECK_FALSE(is_valid_doi("11.1234/not-a-doi"));
+    CHECK_FALSE(is_valid_doi("10.1234/contains whitespace"));
+    CHECK_FALSE(is_valid_doi("10.1234/invalid-\xFF"));
+}
+
+TEST_CASE("Citation Auditor matches author-year references and validates DOI structure") {
+    const std::string document =
+        "The result was replicated (Smith, 2020). Jones (2021) confirmed the finding.\n\n"
+        "References\n"
+        "Smith, J. (2020). A useful title. Journal of Tests. https://doi.org/10.1000/AbC.\n"
+        "Jones, A. (2021). Another useful title. Test Review.\n";
+
+    const auto result = nudglet::diagnostics::audit_citations(document);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::CitationAuditReport>(result);
+    CHECK(report.input_bytes == document.size());
+    CHECK(report.citation_count == 2U);
+    CHECK(report.reference_count == 2U);
+    CHECK(report.doi_count == 1U);
+    CHECK(report.citation_style == nudglet::diagnostics::CitationStyle::author_year);
+    CHECK(report.findings.empty());
+    REQUIRE(report.doi_identifiers.size() == 1U);
+    CHECK(report.doi_identifiers.front() == "10.1000/AbC");
+    REQUIRE(report.urls.size() == 1U);
+    CHECK(report.urls.front() == "https://doi.org/10.1000/AbC");
+}
+
+TEST_CASE("Citation Auditor reports missing, uncited, duplicate, malformed, and mixed-style items") {
+    const std::string document = "Numeric citation [1, 4], an author-year citation (Smith, 2020), and a bad "
+                                 "DOI label: DOI: not-a-doi.\n\n"
+                                 "Bibliography\n"
+                                 "[1] Smith, J. (2020). A title. Journal. DOI: 10.bad/invalid.\n"
+                                 "[1] Smith, J. (2020). A title. Journal. DOI: 10.bad/invalid.\n"
+                                 "[2] Uncited, A. (2021). Another title. Journal.\n";
+
+    const auto result = nudglet::diagnostics::audit_citations(document);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::CitationAuditReport>(result);
+    CHECK(report.citation_style == nudglet::diagnostics::CitationStyle::mixed);
+    CHECK(report.reference_count == 3U);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::CitationFindingKind::missing_reference &&
+               finding.found_text == "[1, 4]";
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::CitationFindingKind::duplicate_reference;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::CitationFindingKind::invalid_doi;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::CitationFindingKind::uncited_reference;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::CitationFindingKind::inconsistent_formatting;
+    }));
+}
+
+TEST_CASE("Citation Auditor rejects invalid UTF-8, excessive inputs, and cancelled operations") {
+    const std::string invalid_utf8("\xFF", 1U);
+    const auto invalid = nudglet::diagnostics::audit_citations(invalid_utf8);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid));
+    CHECK(std::get<nudglet::OperationError>(invalid).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string oversized(nudglet::diagnostics::kCitationAuditMaximumInputBytes + 1U, 'a');
+    const auto excessive = nudglet::diagnostics::audit_citations(oversized);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(excessive));
+    CHECK(std::get<nudglet::OperationError>(excessive).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::string excessive_lines(nudglet::diagnostics::kCitationAuditMaximumLines, '\n');
+    const auto too_many_lines = nudglet::diagnostics::audit_citations(excessive_lines);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_many_lines));
+    CHECK(std::get<nudglet::OperationError>(too_many_lines).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    std::string excessive_references = "References\n";
+    for (std::size_t index = 0; index <= nudglet::diagnostics::kCitationAuditMaximumReferences; ++index) {
+        excessive_references += "1. Entry\n";
+    }
+    const auto too_many_references = nudglet::diagnostics::audit_citations(excessive_references);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(too_many_references));
+    CHECK(std::get<nudglet::OperationError>(too_many_references).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    std::stop_source cancellation;
+    cancellation.request_stop();
+    const auto cancelled = nudglet::diagnostics::audit_citations("Text [1].", cancellation.get_token());
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(cancelled));
+    CHECK(std::get<nudglet::OperationError>(cancelled).code == nudglet::OperationErrorCode::cancelled);
+}
+
+TEST_CASE("Citation Auditor requires network consent and blocks private URL destinations") {
+    const std::vector<std::string> urls{"http://127.0.0.1/private", "https://[::1]/private",
+                                        "https://[3fff::1]/documentation"};
+    const nudglet::diagnostics::CitationNetworkOptions no_consent{
+        .resolve_dois = false, .check_urls = true, .user_confirmed_network_access = false};
+    const auto denied = nudglet::diagnostics::check_citation_network_targets({}, urls, no_consent);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(denied));
+    CHECK(std::get<nudglet::OperationError>(denied).code == nudglet::OperationErrorCode::permission_denied);
+
+    const nudglet::diagnostics::CitationNetworkOptions consented{
+        .resolve_dois = false, .check_urls = true, .user_confirmed_network_access = true};
+    const auto blocked = nudglet::diagnostics::check_citation_network_targets({}, urls, consented);
+    REQUIRE(std::holds_alternative<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(blocked));
+    const auto& checks = std::get<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(blocked);
+    REQUIRE(checks.size() == 3U);
+    CHECK(checks[0].status == nudglet::diagnostics::CitationNetworkStatus::blocked_address);
+    CHECK(checks[1].status == nudglet::diagnostics::CitationNetworkStatus::blocked_address);
+    CHECK(checks[2].status == nudglet::diagnostics::CitationNetworkStatus::blocked_address);
+}
+
+TEST_CASE("Citation Auditor rejects credential-bearing and nonstandard-port URLs before connecting") {
+    const std::vector<std::string> urls{"https://user:secret@example.com/private?token=secret",
+                                        "http://example.com:8080/private",
+                                        "https://b\u00FCcher.example:8443/private"};
+    const nudglet::diagnostics::CitationNetworkOptions options{
+        .resolve_dois = false, .check_urls = true, .user_confirmed_network_access = true};
+    const auto result = nudglet::diagnostics::check_citation_network_targets({}, urls, options);
+
+    REQUIRE(std::holds_alternative<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(result));
+    const auto& checks = std::get<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(result);
+    REQUIRE(checks.size() == 3U);
+    CHECK(checks[0].status == nudglet::diagnostics::CitationNetworkStatus::invalid_target);
+    CHECK(checks[1].status == nudglet::diagnostics::CitationNetworkStatus::invalid_target);
+    CHECK(checks[2].status == nudglet::diagnostics::CitationNetworkStatus::invalid_target);
+    CHECK(checks[0].target.find("secret") == std::string::npos);
+    CHECK(checks[0].target.find("user") == std::string::npos);
+    CHECK(checks[0].target.find("https://example.com/private") == 0U);
+    CHECK(checks[2].explanation.find("standard HTTP") != std::string::npos);
+}
+
+TEST_CASE("Citation Auditor bounds remote target counts and rejects malformed DOIs without connecting") {
+    std::vector<std::string> too_many_urls(nudglet::diagnostics::kCitationNetworkMaximumTargets + 1U,
+                                           "http://127.0.0.1/");
+    const nudglet::diagnostics::CitationNetworkOptions url_options{
+        .resolve_dois = false, .check_urls = true, .user_confirmed_network_access = true};
+    const auto excessive =
+        nudglet::diagnostics::check_citation_network_targets({}, too_many_urls, url_options);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(excessive));
+    CHECK(std::get<nudglet::OperationError>(excessive).code == nudglet::OperationErrorCode::invalid_input);
+
+    const std::vector<std::string> invalid_dois{"10.bad/not-a-doi"};
+    const nudglet::diagnostics::CitationNetworkOptions doi_options{
+        .resolve_dois = true, .check_urls = false, .user_confirmed_network_access = true};
+    const auto invalid = nudglet::diagnostics::check_citation_network_targets(invalid_dois, {}, doi_options);
+    REQUIRE(std::holds_alternative<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(invalid));
+    const auto& checks = std::get<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(invalid);
+    REQUIRE(checks.size() == 1U);
+    CHECK(checks.front().status == nudglet::diagnostics::CitationNetworkStatus::invalid_target);
 }

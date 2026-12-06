@@ -15,6 +15,7 @@ The current build produces a command-line application and shared C++ core. Three
 - `text rewrite` analyzes sentence length, repeated wording, and English readability, then offers a deterministic rewrite preview for safe concision edits.
 - `text terminology-audit` checks a document against a user-defined glossary and finds terminology conflicts, capitalization differences, and undefined abbreviations.
 - `text compare`, `text merge-preview`, and `text merge-three-way` compare revisions at word, sentence, or paragraph granularity, preview selected changes, and report conflicting edits.
+- `text citation-audit` checks numeric and author-year citation correspondence, reference duplicates and fields, and DOI structure offline; explicit flags enable optional DOI resolution and URL accessibility checks.
 - `capabilities list` shows all 100 catalog entries with their current implementation states.
 
 The desktop shell and remaining capabilities are not implemented yet. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verified progress. The current tools report their detection limits and do not modify input files.
@@ -60,6 +61,9 @@ nudglet text terminology-audit --file ./draft.txt --glossary ./terminology.json 
 nudglet text compare --base-file ./before.txt --revision-file ./after.txt --granularity sentence --json
 nudglet text merge-preview --base-file ./before.txt --revision-file ./after.txt --accept-change 2 --json
 nudglet text merge-three-way --base-file ./base.txt --local-file ./local.txt --incoming-file ./incoming.txt --json
+nudglet text citation-audit --file ./paper.txt --json
+nudglet text citation-audit --file ./paper.txt --resolve-dois --confirm-network --json
+nudglet text citation-audit --file ./paper.txt --check-urls --confirm-network --json
 nudglet capabilities list --search unicode --json
 ```
 
@@ -92,9 +96,11 @@ Example `terminology.json`:
 
 `text compare` reports changes at word, sentence, or paragraph granularity and groups nearby edits. Sentence boundaries use ICU's Unicode sentence rules with common English title abbreviations and initials. `text merge-preview` accepts selected change IDs and/or group IDs and leaves unselected text as it was in the original revision. `text merge-three-way` combines non-overlapping edits from local and incoming revisions; overlapping edits report each side's full text over the conflict span and remain unchanged in the preview for manual resolution. Core comparisons accept a cancellation token. Each revision is limited to 1 MiB and 100,000 tokens. To keep work bounded, comparisons are limited to a 2,048-edit distance and 20 million diff steps. Merge conflict checks are limited to 20 million pairs, 10,000 conflicts, and 8 MiB of aggregate conflict text. The compare command exits with status 1 when revisions differ, the three-way merge exits with status 1 when conflicts remain, and invalid or excessive inputs use status 2.
 
+`text citation-audit` accepts UTF-8 text as an argument, `--file`, or `--stdin`; it recognizes common References, Bibliography, and Works Cited headings, numbered bracket citations, parenthetical author-year citations, numbered reference entries, DOI identifiers, and common DOI resolver URLs. It reports unmatched citations, uncited entries, exact duplicate entries or repeated numbered references, malformed DOI identifiers, likely missing author/year/title details, and mixed citation styles. The analysis is heuristic and reports byte offsets for review; it does not rewrite or invent references. Inputs are limited to 1 MiB, 100,000 lines, and 20,000 detected reference entries, and reports contain at most 10,000 findings. The command stays offline unless `--resolve-dois` or `--check-urls` is used with `--confirm-network`. DOI resolution contacts `doi.org` and may follow a checked redirect to a publisher. URL checks request the extracted HTTP(S) URLs directly. Before sending requests, the CLI prints what will be sent and to whom. It does not send the full document text; remote hosts may log the selected identifiers, URLs, and normal HTTP request metadata. Only standard HTTP/HTTPS ports are accepted; credential-bearing URLs, local host names, and nonpublic IP destinations are blocked. Redirects are checked individually, limited to five, and each target has a 15-second timeout plus response header and body limits. At most 20 unique targets can be checked per operation. Remote checks exit with status 1 for unsuccessful, blocked, or invalid targets; local audit findings also use status 1 and invalid or excessive inputs use status 2. For DOI syntax, see the [DOI Handbook](https://www.doi.org/doi-handbook/html/) and [libcurl security guidance](https://curl.se/libcurl/security.html).
+
 ## Privacy and file safety
 
-The current operations run locally, do not upload content, and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup outputs the transformed text only when requested. Network-dependent and AI-assisted features are not available in the current build.
+The default operations run locally and do not alter source files. Unicode Detective analyzes supplied text in memory and does not echo the original text in its JSON report. Text Cleanup outputs the transformed text only when requested. Citation DOI resolution and URL accessibility checks require explicit flags and confirmation; they never send the full document. Remote hosts may log the requested identifiers, URLs, and normal HTTP request metadata. Other network-dependent and AI-assisted features are not available in the current build.
 
 ## License
 

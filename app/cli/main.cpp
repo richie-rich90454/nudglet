@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/capabilities/capability_registry.h"
+#include "nudglet/diagnostics/citation_auditor.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/file_identity.h"
 #include "nudglet/diagnostics/natural_rewrite.h"
@@ -34,6 +35,9 @@
 namespace {
 
 using nlohmann::json;
+using nudglet::diagnostics::CitationAuditReport;
+using nudglet::diagnostics::CitationFinding;
+using nudglet::diagnostics::CitationNetworkCheck;
 using nudglet::diagnostics::DrivePreflightIssue;
 using nudglet::diagnostics::DrivePreflightReport;
 using nudglet::diagnostics::DriveTarget;
@@ -217,6 +221,38 @@ parse_text_compare_granularity(std::string_view value) {
             {"applied_incoming_change_count", report.applied_incoming_change_count},
             {"conflict_count", report.conflicts.size()},
             {"conflicts", std::move(conflicts)}};
+}
+
+[[nodiscard]] json to_json(const CitationFinding& finding) {
+    return {{"kind", nudglet::diagnostics::to_string(finding.kind)},
+            {"byte_offset", finding.byte_offset},
+            {"byte_length", finding.byte_length},
+            {"found_text", finding.found_text},
+            {"explanation", finding.explanation}};
+}
+
+[[nodiscard]] json to_json(const CitationAuditReport& report) {
+    json findings = json::array();
+    for (const auto& finding : report.findings) {
+        findings.push_back(to_json(finding));
+    }
+    return {{"input_bytes", report.input_bytes},
+            {"citation_count", report.citation_count},
+            {"reference_count", report.reference_count},
+            {"doi_count", report.doi_count},
+            {"citation_style", nudglet::diagnostics::to_string(report.citation_style)},
+            {"findings_truncated", report.findings_truncated},
+            {"findings", std::move(findings)}};
+}
+
+[[nodiscard]] json to_json(const CitationNetworkCheck& check) {
+    return {{"target_kind", nudglet::diagnostics::to_string(check.target_kind)},
+            {"status", nudglet::diagnostics::to_string(check.status)},
+            {"target", check.target},
+            {"final_url", check.final_url},
+            {"http_status", check.http_status},
+            {"redirect_count", check.redirect_count},
+            {"explanation", check.explanation}};
 }
 
 void print_text_compare_report(const TextCompareReport& report) {
@@ -962,6 +998,128 @@ int main(int argc, char** argv) {
             }
         }
         if (!report.findings.empty()) {
+            operation_exit_code = 1;
+        }
+    });
+
+    auto* citation_audit_command = text_command->add_subcommand(
+        "citation-audit", "Audit citations, bibliography entries, and DOI structure.");
+    std::optional<std::string> citation_input;
+    std::optional<std::string> citation_file;
+    bool citation_stdin = false;
+    bool citation_json = false;
+    bool citation_resolve_dois = false;
+    bool citation_check_urls = false;
+    bool citation_confirm_network = false;
+    citation_audit_command->add_option("text", citation_input, "UTF-8 document text to audit.");
+    citation_audit_command->add_option("--file", citation_file,
+                                       "Read UTF-8 document text from a regular file.");
+    citation_audit_command->add_flag("--stdin", citation_stdin,
+                                     "Read UTF-8 document text from standard input.");
+    citation_audit_command->add_flag("--json", citation_json, "Write a structured citation audit report.");
+    citation_audit_command->add_flag("--resolve-dois", citation_resolve_dois,
+                                     "Resolve DOI identifiers through doi.org and validated redirect "
+                                     "destinations (requires --confirm-network).");
+    citation_audit_command->add_flag(
+        "--check-urls", citation_check_urls,
+        "Check extracted HTTP(S) URLs at their public hosts (requires --confirm-network).");
+    citation_audit_command->add_flag("--confirm-network", citation_confirm_network,
+                                     "Confirm that only DOI and URL strings, not document text, may be sent "
+                                     "to the resolver and target hosts.");
+    citation_audit_command->callback([&]() {
+        const auto citation_file_path =
+            citation_file.has_value() ? std::optional<std::filesystem::path>(path_from_utf8(*citation_file))
+                                      : std::nullopt;
+        const nudglet::utility::TextInputRequest request{citation_input, citation_file_path, citation_stdin};
+        const auto input_result = nudglet::utility::read_text_input(request, std::cin, "Citation Auditor");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&input_result)) {
+            print_error(*error, citation_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto result = nudglet::diagnostics::audit_citations(std::get<std::string>(input_result));
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, citation_json);
+            operation_exit_code = 2;
+            return;
+        }
+        const auto& report = std::get<CitationAuditReport>(result);
+        const bool network_requested = citation_resolve_dois || citation_check_urls;
+        std::vector<CitationNetworkCheck> network_checks;
+        if (network_requested) {
+            if (!citation_confirm_network) {
+                print_error(
+                    nudglet::OperationError{
+                        nudglet::OperationErrorCode::permission_denied,
+                        "Remote citation checks send DOI and URL strings to doi.org and validated "
+                        "public target hosts; remote hosts may log requests. The document text is not "
+                        "sent. Review this disclosure and repeat the command with --confirm-network "
+                        "to authorize those checks."},
+                    citation_json);
+                operation_exit_code = 2;
+                return;
+            }
+            std::cerr
+                << "Network disclosure: this sends DOI identifiers to doi.org and extracted HTTP(S) URLs "
+                   "to their public hosts; redirects are rechecked before following. Remote hosts may log "
+                   "requests. The document text is not sent. --confirm-network records your consent.\n";
+            const nudglet::diagnostics::CitationNetworkOptions network_options{
+                .resolve_dois = citation_resolve_dois,
+                .check_urls = citation_check_urls,
+                .user_confirmed_network_access = citation_confirm_network};
+            const auto network_result = nudglet::diagnostics::check_citation_network_targets(
+                report.doi_identifiers, report.urls, network_options);
+            if (const auto* error = std::get_if<nudglet::OperationError>(&network_result)) {
+                print_error(*error, citation_json);
+                operation_exit_code = 2;
+                return;
+            }
+            network_checks = std::get<std::vector<CitationNetworkCheck>>(network_result);
+        }
+        if (citation_json) {
+            auto output = to_json(report);
+            if (network_requested) {
+                output["network_checks"] = json::array();
+                for (const auto& check : network_checks) {
+                    output["network_checks"].push_back(to_json(check));
+                }
+            }
+            std::cout << output.dump(2) << '\n';
+        } else {
+            std::cout << "Citation audit found " << report.citation_count << " citation markers, "
+                      << report.reference_count << " bibliography entries, and " << report.doi_count
+                      << " DOI strings. Detected style: "
+                      << nudglet::diagnostics::to_string(report.citation_style) << ".\n";
+            for (const auto& finding : report.findings) {
+                std::cout << '[' << nudglet::diagnostics::to_string(finding.kind) << "] at byte "
+                          << finding.byte_offset << ": " << finding.explanation;
+                if (!finding.found_text.empty()) {
+                    std::cout << " Found: " << std::quoted(finding.found_text) << '.';
+                }
+                std::cout << '\n';
+            }
+            if (report.findings.empty()) {
+                std::cout << "No citation or bibliography issues were detected.\n";
+            }
+            if (report.findings_truncated) {
+                std::cout << "Some findings were omitted because the report reached its safety limit.\n";
+            }
+            for (const auto& check : network_checks) {
+                std::cout << '[' << nudglet::diagnostics::to_string(check.target_kind) << ": "
+                          << nudglet::diagnostics::to_string(check.status) << "] "
+                          << std::quoted(check.target);
+                if (check.http_status != 0) {
+                    std::cout << " (HTTP " << check.http_status << ')';
+                }
+                std::cout << ". " << check.explanation << '\n';
+            }
+        }
+        if (!report.findings.empty()) {
+            operation_exit_code = 1;
+        }
+        if (std::any_of(network_checks.begin(), network_checks.end(), [](const auto& check) {
+                return check.status != nudglet::diagnostics::CitationNetworkStatus::accessible;
+            })) {
             operation_exit_code = 1;
         }
     });
