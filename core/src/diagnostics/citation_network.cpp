@@ -31,7 +31,7 @@ namespace nudglet::diagnostics {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-inline constexpr std::size_t kMaximumUrlBytes = 8'192;
+inline constexpr std::size_t kMaximumUrlBytes = kCitationNetworkMaximumTargetBytes;
 inline constexpr std::size_t kMaximumHeaderBytes = 16U * 1'024U;
 inline constexpr std::size_t kMaximumBodyBytes = 64U * 1'024U;
 inline constexpr std::size_t kMaximumRedirects = 5;
@@ -466,15 +466,20 @@ struct OpenSocketContext {
     return *sanitized;
 }
 
-[[nodiscard]] std::string percent_encode_doi(std::string_view doi) {
+[[nodiscard]] std::optional<std::string> percent_encode_doi(std::string_view doi,
+                                                            std::size_t maximum_encoded_bytes) {
     static constexpr char kHex[] = "0123456789ABCDEF";
     std::string encoded;
-    encoded.reserve(doi.size() * 3U);
+    encoded.reserve(std::min(doi.size(), maximum_encoded_bytes));
     for (const auto byte : doi) {
         const auto value = static_cast<unsigned char>(byte);
         const bool unreserved = (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z') ||
                                 (value >= '0' && value <= '9') || value == '-' || value == '.' ||
                                 value == '_' || value == '~' || value == '/';
+        const auto added_bytes = static_cast<std::size_t>(unreserved ? 1U : 3U);
+        if (added_bytes > maximum_encoded_bytes - encoded.size()) {
+            return std::nullopt;
+        }
         if (unreserved) {
             encoded.push_back(static_cast<char>(value));
         } else {
@@ -599,7 +604,13 @@ struct OpenSocketContext {
     if (!is_valid_doi(doi)) {
         return OperationError{OperationErrorCode::invalid_input, "A requested DOI has an invalid structure."};
     }
-    return std::string("https://doi.org/") + percent_encode_doi(doi);
+    constexpr std::string_view kResolverPrefix = "https://doi.org/";
+    auto encoded = percent_encode_doi(doi, kMaximumUrlBytes - kResolverPrefix.size());
+    if (!encoded.has_value()) {
+        return OperationError{OperationErrorCode::invalid_input,
+                              "The encoded DOI exceeds the 8 KiB request URL limit."};
+    }
+    return std::string(kResolverPrefix) + std::move(*encoded);
 }
 
 } // namespace
@@ -620,7 +631,30 @@ check_citation_network_targets(std::span<const std::string> dois, std::span<cons
     if (doi_count > kCitationNetworkMaximumTargets ||
         url_count > kCitationNetworkMaximumTargets - std::min(doi_count, kCitationNetworkMaximumTargets)) {
         return OperationError{OperationErrorCode::invalid_input,
-                              "Remote checks accept at most 20 unique DOI and URL targets per operation."};
+                              "Remote checks accept at most 20 DOI and URL targets per operation."};
+    }
+    std::size_t total_target_bytes = 0;
+    const auto account_target = [&total_target_bytes](std::string_view target) {
+        if (target.size() > kCitationNetworkMaximumTargetBytes ||
+            target.size() > kCitationNetworkMaximumTotalTargetBytes - total_target_bytes) {
+            return false;
+        }
+        total_target_bytes += target.size();
+        return true;
+    };
+    for (std::size_t index = 0; options.resolve_dois && index < dois.size(); ++index) {
+        if (!account_target(dois[index])) {
+            return OperationError{
+                OperationErrorCode::invalid_input,
+                "Remote checks accept target strings up to 8 KiB each and a combined 64 KiB."};
+        }
+    }
+    for (std::size_t index = 0; options.check_urls && index < urls.size(); ++index) {
+        if (!account_target(urls[index])) {
+            return OperationError{
+                OperationErrorCode::invalid_input,
+                "Remote checks accept target strings up to 8 KiB each and a combined 64 KiB."};
+        }
     }
     const auto target_count = doi_count + url_count;
     if (cancellation.stop_requested()) {

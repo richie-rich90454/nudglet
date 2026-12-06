@@ -223,10 +223,31 @@ preceding_author_year_key(std::string_view text, std::size_t open_parenthesis, s
     std::transform(lowered.begin(), lowered.end(), lowered.begin(), ascii_lower);
     if (lowered.ends_with("et al.")) {
         prefix = trim(prefix.substr(0U, prefix.size() - 6U));
+        lowered = std::string(prefix);
+        std::transform(lowered.begin(), lowered.end(), lowered.begin(), ascii_lower);
     }
-    const auto delimiter = prefix.find_last_of(" \t\r\n;([,");
-    const auto author = prefix.substr(delimiter == std::string_view::npos ? 0U : delimiter + 1U);
-    const auto surname = surname_key(author);
+    if (const auto by = lowered.rfind(" by "); by != std::string::npos) {
+        prefix = trim(prefix.substr(by + 4U));
+    } else if (lowered.starts_with("according to ")) {
+        prefix = trim(prefix.substr(13U));
+    } else {
+        const auto sentence_boundary = prefix.find_last_of(".!?;([\r\n");
+        if (sentence_boundary != std::string_view::npos) {
+            prefix = trim(prefix.substr(sentence_boundary + 1U));
+        }
+        if (prefix.starts_with("by ") || prefix.starts_with("By ")) {
+            prefix = trim(prefix.substr(3U));
+        }
+        const auto conjunction = prefix.find(" and ");
+        const auto ampersand = prefix.find(" & ");
+        const auto author_list = conjunction == std::string_view::npos ? ampersand
+                                 : ampersand == std::string_view::npos ? conjunction
+                                                                       : std::min(conjunction, ampersand);
+        if (author_list != std::string_view::npos) {
+            prefix = trim(prefix.substr(0U, author_list));
+        }
+    }
+    const auto surname = surname_key(prefix);
     if (surname.empty() || year.size() != 4U) {
         return std::nullopt;
     }
@@ -351,6 +372,36 @@ preceding_author_year_key(std::string_view text, std::size_t open_parenthesis, s
     return doi;
 }
 
+[[nodiscard]] std::string_view trim_prose_tail(std::string_view value,
+                                               std::string_view terminal_punctuation) noexcept {
+    auto count_char = [value](char character) {
+        return static_cast<std::size_t>(std::count(value.begin(), value.end(), character));
+    };
+    auto open_parentheses = count_char('(');
+    auto close_parentheses = count_char(')');
+    auto open_brackets = count_char('[');
+    auto close_brackets = count_char(']');
+    auto open_braces = count_char('{');
+    auto close_braces = count_char('}');
+    while (!value.empty()) {
+        if (terminal_punctuation.find(value.back()) != std::string_view::npos) {
+            value.remove_suffix(1U);
+        } else if (value.back() == ')' && close_parentheses > open_parentheses) {
+            value.remove_suffix(1U);
+            --close_parentheses;
+        } else if (value.back() == ']' && close_brackets > open_brackets) {
+            value.remove_suffix(1U);
+            --close_brackets;
+        } else if (value.back() == '}' && close_braces > open_braces) {
+            value.remove_suffix(1U);
+            --close_braces;
+        } else {
+            break;
+        }
+    }
+    return value;
+}
+
 [[nodiscard]] std::vector<DoiOccurrence> find_dois(std::string_view text, std::size_t base_offset) {
     std::vector<DoiOccurrence> occurrences;
     std::size_t search = 0;
@@ -375,10 +426,7 @@ preceding_author_year_key(std::string_view text, std::size_t open_parenthesis, s
                 ++end;
             }
             auto value = strip_doi_prefix(text.substr(value_start, end - value_start));
-            while (!value.empty() && (value.back() == '.' || value.back() == ',' || value.back() == ';' ||
-                                      value.back() == ')' || value.back() == ']' || value.back() == '}')) {
-                value.remove_suffix(1U);
-            }
+            value = trim_prose_tail(value, ".,;");
             occurrences.push_back(
                 DoiOccurrence{base_offset + (value.empty() ? doi_label : value_start), value});
             search = std::max(end, doi_label + 4U);
@@ -397,10 +445,7 @@ preceding_author_year_key(std::string_view text, std::size_t open_parenthesis, s
             ++end;
         }
         auto value = strip_doi_prefix(text.substr(found, end - found));
-        while (!value.empty() && (value.back() == '.' || value.back() == ',' || value.back() == ';' ||
-                                  value.back() == ')' || value.back() == ']' || value.back() == '}')) {
-            value.remove_suffix(1U);
-        }
+        value = trim_prose_tail(value, ".,;");
         if (!value.empty()) {
             occurrences.push_back(DoiOccurrence{base_offset + found, value});
         }
@@ -435,12 +480,7 @@ preceding_author_year_key(std::string_view text, std::size_t open_parenthesis, s
             ++end;
         }
         auto candidate = text.substr(found, end - found);
-        while (!candidate.empty() &&
-               (candidate.back() == '.' || candidate.back() == ',' || candidate.back() == ';' ||
-                candidate.back() == ':' || candidate.back() == '!' || candidate.back() == '?' ||
-                candidate.back() == ')' || candidate.back() == ']' || candidate.back() == '}')) {
-            candidate.remove_suffix(1U);
-        }
+        candidate = trim_prose_tail(candidate, ".,;:!?");
         if (!candidate.empty()) {
             urls.emplace_back(candidate);
         }
@@ -681,7 +721,7 @@ OperationResult<CitationAuditReport> audit_citations(std::string_view text, std:
 
     report.reference_count = references.size();
     std::unordered_map<int, std::size_t> numbered_references;
-    std::unordered_map<std::string, std::size_t> author_year_references;
+    std::unordered_map<std::string, std::vector<std::size_t>> author_year_references;
     std::unordered_map<std::string, std::size_t> normalized_references;
     std::unordered_map<std::string, std::size_t> doi_references;
     std::unordered_set<int> cited_numbers;
@@ -713,7 +753,7 @@ OperationResult<CitationAuditReport> audit_citations(std::string_view text, std:
             }
         }
         if (reference.author_year.has_value()) {
-            author_year_references.emplace(*reference.author_year, index);
+            author_year_references[*reference.author_year].push_back(index);
         }
         const auto dois = find_dois(reference.text, reference.start);
         report.doi_count += dois.size();
@@ -799,13 +839,31 @@ OperationResult<CitationAuditReport> audit_citations(std::string_view text, std:
     std::size_t numeric_citations = 0;
     std::size_t author_year_citations = 0;
     std::size_t citation_targets_checked = 0;
+    constexpr auto kNoClosingDelimiter = std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::uint32_t> next_square_close(body.size() + 1U, kNoClosingDelimiter);
+    std::vector<std::uint32_t> next_parenthesis_close(body.size() + 1U, kNoClosingDelimiter);
+    for (std::size_t position = body.size(); position > 0U; --position) {
+        const auto index = position - 1U;
+        if ((index & 0x3fffU) == 0U && cancellation.stop_requested()) {
+            return OperationError{OperationErrorCode::cancelled, "Citation auditing was cancelled."};
+        }
+        next_square_close[index] = next_square_close[index + 1U];
+        next_parenthesis_close[index] = next_parenthesis_close[index + 1U];
+        if (body[index] == ']') {
+            next_square_close[index] = static_cast<std::uint32_t>(index);
+        } else if (body[index] == ')') {
+            next_parenthesis_close[index] = static_cast<std::uint32_t>(index);
+        }
+    }
     for (std::size_t index = 0; index < body.size(); ++index) {
         if ((index & 0x3fffU) == 0U && cancellation.stop_requested()) {
             return OperationError{OperationErrorCode::cancelled, "Citation auditing was cancelled."};
         }
         if (body[index] == '[') {
-            const auto close = body.find(']', index + 1U);
-            if (close != std::string_view::npos && close - index <= 256U) {
+            const auto close_index =
+                index + 1U < body.size() ? next_square_close[index + 1U] : kNoClosingDelimiter;
+            if (close_index != kNoClosingDelimiter && close_index - index <= 256U) {
+                const auto close = static_cast<std::size_t>(close_index);
                 std::vector<int> numbers;
                 if (citation_number_list(body.substr(index + 1U, close - index - 1U), numbers)) {
                     if (numbers.size() > 1'000'000U - citation_targets_checked) {
@@ -831,26 +889,57 @@ OperationResult<CitationAuditReport> audit_citations(std::string_view text, std:
             }
         }
         if (body[index] == '(') {
-            const auto close = body.find(')', index + 1U);
-            if (close != std::string_view::npos && close - index <= 256U) {
+            const auto close_index =
+                index + 1U < body.size() ? next_parenthesis_close[index + 1U] : kNoClosingDelimiter;
+            if (close_index != kNoClosingDelimiter && close_index - index <= 256U) {
+                const auto close = static_cast<std::size_t>(close_index);
                 const auto inside = body.substr(index + 1U, close - index - 1U);
-                if (const auto year = find_year(inside); year.has_value()) {
-                    auto key = make_author_year_key(inside, *year);
-                    if (!key.has_value() || key->empty()) {
-                        key = preceding_author_year_key(body, index, inside.substr(*year, 4U));
-                    }
-                    if (key.has_value()) {
-                        ++report.citation_count;
-                        ++author_year_citations;
-                        cited_author_year.insert(*key);
-                        if (author_year_references.find(*key) == author_year_references.end()) {
-                            append_finding(report, CitationFindingKind::missing_reference, index,
-                                           close - index + 1U,
-                                           std::string(body.substr(index, close - index + 1U)),
-                                           "This author-year citation has no matching first-author and year "
-                                           "entry in the bibliography.");
+                std::size_t group_start = 0;
+                std::string group_surname;
+                bool has_author_year = false;
+                while (group_start <= inside.size()) {
+                    const auto separator = inside.find(';', group_start);
+                    const auto group_end = separator == std::string_view::npos ? inside.size() : separator;
+                    const auto group = inside.substr(group_start, group_end - group_start);
+                    std::size_t year_search = 0;
+                    while (year_search < group.size()) {
+                        const auto year = find_year(group.substr(year_search));
+                        if (!year.has_value()) {
+                            break;
                         }
+                        const auto year_position = year_search + *year;
+                        auto key = make_author_year_key(group, year_position);
+                        if (!key.has_value() && !group_surname.empty()) {
+                            key = group_surname + "|" + std::string(group.substr(year_position, 4U));
+                        }
+                        if (!key.has_value()) {
+                            key = preceding_author_year_key(body, index, group.substr(year_position, 4U));
+                        }
+                        if (key.has_value()) {
+                            has_author_year = true;
+                            const auto delimiter = key->find('|');
+                            if (delimiter != std::string::npos) {
+                                group_surname = key->substr(0, delimiter);
+                            }
+                            ++report.citation_count;
+                            ++author_year_citations;
+                            cited_author_year.insert(*key);
+                            if (author_year_references.find(*key) == author_year_references.end()) {
+                                append_finding(
+                                    report, CitationFindingKind::missing_reference, index, close - index + 1U,
+                                    std::string(body.substr(index, close - index + 1U)),
+                                    "This author-year citation has no matching first-author and year "
+                                    "entry in the bibliography.");
+                            }
+                        }
+                        year_search = year_position + 4U;
                     }
+                    if (separator == std::string_view::npos) {
+                        break;
+                    }
+                    group_start = separator + 1U;
+                }
+                if (has_author_year) {
                     index = close;
                 }
             }
@@ -867,23 +956,26 @@ OperationResult<CitationAuditReport> audit_citations(std::string_view text, std:
         report.citation_style = CitationStyle::author_year;
     }
 
-    if (numeric_citations > 0U) {
-        for (const auto& [number, index] : numbered_references) {
-            if (cited_numbers.find(number) == cited_numbers.end()) {
-                const auto& reference = references[index];
+    std::unordered_set<std::size_t> reported_uncited_references;
+    for (const auto& [number, index] : numbered_references) {
+        if (cited_numbers.find(number) == cited_numbers.end()) {
+            const auto& reference = references[index];
+            if (reported_uncited_references.insert(index).second) {
                 append_finding(report, CitationFindingKind::uncited_reference, reference.start,
                                reference.length, reference.text,
                                "This numbered bibliography entry is not cited in the document body.");
             }
         }
     }
-    if (author_year_citations > 0U) {
-        for (const auto& [key, index] : author_year_references) {
-            if (cited_author_year.find(key) == cited_author_year.end()) {
+    for (const auto& [key, indexes] : author_year_references) {
+        if (cited_author_year.find(key) == cited_author_year.end()) {
+            for (const auto index : indexes) {
                 const auto& reference = references[index];
-                append_finding(report, CitationFindingKind::uncited_reference, reference.start,
-                               reference.length, reference.text,
-                               "This author-year bibliography entry is not cited in the document body.");
+                if (reported_uncited_references.insert(index).second) {
+                    append_finding(report, CitationFindingKind::uncited_reference, reference.start,
+                                   reference.length, reference.text,
+                                   "This author-year bibliography entry is not cited in the document body.");
+                }
             }
         }
     }

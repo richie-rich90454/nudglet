@@ -17,6 +17,8 @@ inline constexpr std::size_t kCitationAuditMaximumFindings = 10'000;
 inline constexpr std::size_t kCitationAuditMaximumLines = 100'000;
 inline constexpr std::size_t kCitationAuditMaximumReferences = 20'000;
 inline constexpr std::size_t kCitationNetworkMaximumTargets = 20;
+inline constexpr std::size_t kCitationNetworkMaximumTargetBytes = 8U * 1'024U;
+inline constexpr std::size_t kCitationNetworkMaximumTotalTargetBytes = 64U * 1'024U;
 
 enum class CitationStyle { unknown, numeric, author_year, mixed };
 

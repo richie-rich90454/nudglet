@@ -1263,6 +1263,43 @@ TEST_CASE("Citation Auditor matches author-year references and validates DOI str
     CHECK(report.urls.front() == "https://doi.org/10.1000/AbC");
 }
 
+TEST_CASE("Citation Auditor matches every author-year item in grouped citations") {
+    const std::string document =
+        "Prior studies agree (Smith, 2020; Jones, 2021). A follow-up confirmed this (Lee, 2019, 2022). "
+        "Smith and Jones (2020) also agree.\n\n"
+        "References\n"
+        "Smith, J. (2020). A useful title. Journal of Tests.\n"
+        "Jones, A. (2021). Another useful title. Test Review.\n"
+        "Lee, S. (2019). First title. Test Review.\n"
+        "Lee, S. (2022). Second title. Test Review.\n";
+
+    const auto result = nudglet::diagnostics::audit_citations(document);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::CitationAuditReport>(result);
+    CHECK(report.citation_count == 5U);
+    CHECK(report.citation_style == nudglet::diagnostics::CitationStyle::author_year);
+    CHECK(std::none_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::CitationFindingKind::missing_reference ||
+               finding.kind == nudglet::diagnostics::CitationFindingKind::uncited_reference;
+    }));
+}
+
+TEST_CASE("Citation Auditor reports bibliography entries as uncited when the body has no citations") {
+    const std::string document = "A statement without any citation marker.\n\nReferences\n"
+                                 "[1] Smith, J. (2020). A useful title. Journal of Tests.\n"
+                                 "[2] Jones, A. (2021). Another useful title. Test Review.\n";
+
+    const auto result = nudglet::diagnostics::audit_citations(document);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::CitationAuditReport>(result);
+    CHECK(report.citation_count == 0U);
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::CitationFindingKind::uncited_reference;
+          }) == 2);
+}
+
 TEST_CASE("Citation Auditor reports missing, uncited, duplicate, malformed, and mixed-style items") {
     const std::string document = "Numeric citation [1, 4], an author-year citation (Smith, 2020), and a bad "
                                  "DOI label: DOI: not-a-doi.\n\n"
@@ -1328,6 +1365,28 @@ TEST_CASE("Citation Auditor rejects invalid UTF-8, excessive inputs, and cancell
     CHECK(std::get<nudglet::OperationError>(cancelled).code == nudglet::OperationErrorCode::cancelled);
 }
 
+TEST_CASE("Citation Auditor handles long runs of unmatched delimiters in bounded time") {
+    const std::string adversarial(500'000U, '(');
+
+    const auto result = nudglet::diagnostics::audit_citations(adversarial);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(result));
+    CHECK(std::get<nudglet::diagnostics::CitationAuditReport>(result).citation_count == 0U);
+}
+
+TEST_CASE("Citation Auditor preserves balanced parentheses in DOI suffixes and extracted URLs") {
+    const std::string document = "See https://example.test/article_(review) and 10.1000/name_(supplement).\n";
+
+    const auto result = nudglet::diagnostics::audit_citations(document);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::CitationAuditReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::CitationAuditReport>(result);
+    REQUIRE(report.urls.size() == 1U);
+    CHECK(report.urls.front() == "https://example.test/article_(review)");
+    REQUIRE(report.doi_identifiers.size() == 1U);
+    CHECK(report.doi_identifiers.front() == "10.1000/name_(supplement)");
+}
+
 TEST_CASE("Citation Auditor requires network consent and blocks private URL destinations") {
     const std::vector<std::string> urls{"http://127.0.0.1/private", "https://[::1]/private",
                                         "https://[3fff::1]/documentation"};
@@ -1386,4 +1445,29 @@ TEST_CASE("Citation Auditor bounds remote target counts and rejects malformed DO
     const auto& checks = std::get<std::vector<nudglet::diagnostics::CitationNetworkCheck>>(invalid);
     REQUIRE(checks.size() == 1U);
     CHECK(checks.front().status == nudglet::diagnostics::CitationNetworkStatus::invalid_target);
+}
+
+TEST_CASE("Citation Auditor bounds remote target bytes before parsing or encoding") {
+    const std::vector<std::string> too_large_urls{
+        "https://example.com/" + std::string(nudglet::diagnostics::kCitationNetworkMaximumTargetBytes, 'a')};
+    const nudglet::diagnostics::CitationNetworkOptions url_options{
+        .resolve_dois = false, .check_urls = true, .user_confirmed_network_access = true};
+    const auto oversized_url =
+        nudglet::diagnostics::check_citation_network_targets({}, too_large_urls, url_options);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized_url));
+    CHECK(std::get<nudglet::OperationError>(oversized_url).code ==
+          nudglet::OperationErrorCode::invalid_input);
+
+    std::vector<std::string> excessive_total_urls;
+    for (std::size_t index = 0; index < 9U; ++index) {
+        excessive_total_urls.push_back("https://example.com/" +
+                                       std::string(nudglet::diagnostics::kCitationNetworkMaximumTargetBytes -
+                                                       std::string_view("https://example.com/").size(),
+                                                   'a'));
+    }
+    const auto excessive_total =
+        nudglet::diagnostics::check_citation_network_targets({}, excessive_total_urls, url_options);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(excessive_total));
+    CHECK(std::get<nudglet::OperationError>(excessive_total).code ==
+          nudglet::OperationErrorCode::invalid_input);
 }
