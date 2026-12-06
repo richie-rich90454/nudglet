@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/citation_auditor.h"
+#include "nudglet/diagnostics/csv_repair.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/email_thread_cleaner.h"
 #include "nudglet/diagnostics/file_identity.h"
@@ -159,6 +160,15 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
     CHECK(secret_scrubber->descriptor.supports_preview);
     CHECK(secret_scrubber->descriptor.supports_cancellation);
     CHECK(secret_scrubber->descriptor.reversibility == nudglet::capabilities::Reversibility::read_only);
+
+    const auto* csv_repair = nudglet::capabilities::find_capability("nudglet.capability.042");
+    REQUIRE(csv_repair != nullptr);
+    CHECK(csv_repair->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(csv_repair->descriptor.metadata_complete);
+    CHECK(csv_repair->descriptor.supports_preview);
+    CHECK(csv_repair->descriptor.supports_cancellation);
+    CHECK(csv_repair->descriptor.reversibility == nudglet::capabilities::Reversibility::read_only);
 
     const auto* file_identity = nudglet::capabilities::find_capability("nudglet.capability.071");
     REQUIRE(file_identity != nullptr);

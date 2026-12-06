@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/citation_auditor.h"
+#include "nudglet/diagnostics/csv_repair.h"
 #include "nudglet/diagnostics/drive_preflight.h"
 #include "nudglet/diagnostics/email_thread_cleaner.h"
 #include "nudglet/diagnostics/file_identity.h"
@@ -714,6 +715,159 @@ int main(int argc, char** argv) {
 
     auto* text_command = app.add_subcommand("text", "Inspect and diagnose text.");
     text_command->require_subcommand(1);
+
+    auto* data_command = app.add_subcommand("data", "Inspect and diagnose structured data.");
+    data_command->require_subcommand(1);
+    auto* csv_repair_command = data_command->add_subcommand(
+        "csv-repair", "Diagnose CSV structure and preview safe row-level repair candidates.");
+    std::optional<std::string> csv_repair_input;
+    std::optional<std::string> csv_repair_file;
+    std::string csv_repair_delimiter = "auto";
+    bool csv_repair_stdin = false;
+    bool csv_repair_no_header = false;
+    bool csv_repair_keep_bom = false;
+    bool csv_repair_hide_embedded_newlines = false;
+    bool csv_repair_json = false;
+    csv_repair_command->add_option("text", csv_repair_input, "UTF-8 delimited text to inspect.");
+    csv_repair_command->add_option("--file", csv_repair_file,
+                                   "Read UTF-8 delimited text from a regular file; it is never modified.");
+    csv_repair_command->add_flag("--stdin", csv_repair_stdin,
+                                 "Read UTF-8 delimited text from standard input.");
+    csv_repair_command->add_option(
+        "--delimiter", csv_repair_delimiter,
+        "Delimiter: auto, comma, semicolon, tab, pipe, or one printable ASCII character.");
+    csv_repair_command->add_flag("--no-header", csv_repair_no_header,
+                                 "Treat the first row as data instead of a header.");
+    csv_repair_command->add_flag("--keep-bom", csv_repair_keep_bom,
+                                 "Keep a leading UTF-8 BOM in the review preview.");
+    csv_repair_command->add_flag("--hide-embedded-newlines", csv_repair_hide_embedded_newlines,
+                                 "Do not report valid embedded newlines in quoted fields.");
+    csv_repair_command->add_flag("--json", csv_repair_json, "Write row previews and diagnostics as JSON.");
+    csv_repair_command->callback([&]() {
+        const auto csv_repair_file_path =
+            csv_repair_file.has_value()
+                ? std::optional<std::filesystem::path>(path_from_utf8(*csv_repair_file))
+                : std::nullopt;
+        const nudglet::utility::TextInputRequest request{csv_repair_input, csv_repair_file_path,
+                                                         csv_repair_stdin};
+        const auto text_result = nudglet::utility::read_text_input(request, std::cin, "CSV Repair");
+        if (const auto* error = std::get_if<nudglet::OperationError>(&text_result)) {
+            print_error(*error, csv_repair_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        nudglet::diagnostics::CsvRepairOptions options;
+        options.first_row_is_header = !csv_repair_no_header;
+        options.remove_utf8_bom_in_preview = !csv_repair_keep_bom;
+        options.report_valid_embedded_newlines = !csv_repair_hide_embedded_newlines;
+        if (csv_repair_delimiter != "auto") {
+            if (csv_repair_delimiter == "comma") {
+                options.delimiter = ',';
+            } else if (csv_repair_delimiter == "semicolon") {
+                options.delimiter = ';';
+            } else if (csv_repair_delimiter == "tab") {
+                options.delimiter = '\t';
+            } else if (csv_repair_delimiter == "pipe") {
+                options.delimiter = '|';
+            } else if (csv_repair_delimiter.size() == 1U) {
+                options.delimiter = csv_repair_delimiter.front();
+            } else {
+                print_error(
+                    nudglet::OperationError{
+                        nudglet::OperationErrorCode::invalid_input,
+                        "Choose auto, comma, semicolon, tab, pipe, or one printable ASCII delimiter."},
+                    csv_repair_json);
+                operation_exit_code = 2;
+                return;
+            }
+        }
+
+        const auto result = nudglet::diagnostics::repair_csv(std::get<std::string>(text_result), options);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
+            print_error(*error, csv_repair_json);
+            operation_exit_code = 2;
+            return;
+        }
+
+        const auto& report = std::get<nudglet::diagnostics::CsvRepairReport>(result);
+        if (csv_repair_json) {
+            json findings = json::array();
+            for (const auto& finding : report.findings) {
+                findings.push_back({{"kind", nudglet::diagnostics::to_string(finding.kind)},
+                                    {"severity", nudglet::diagnostics::to_string(finding.severity)},
+                                    {"byte_offset", finding.byte_offset},
+                                    {"byte_length", finding.byte_length},
+                                    {"row_number", finding.row_number},
+                                    {"physical_line_start", finding.physical_line_start},
+                                    {"physical_line_end", finding.physical_line_end},
+                                    {"explanation", finding.explanation}});
+            }
+            json rows = json::array();
+            for (const auto& row : report.rows) {
+                rows.push_back({{"row_number", row.row_number},
+                                {"physical_line_start", row.physical_line_start},
+                                {"physical_line_end", row.physical_line_end},
+                                {"byte_offset", row.byte_offset},
+                                {"byte_length", row.byte_length},
+                                {"field_count", row.field_count},
+                                {"structurally_valid", row.structurally_valid},
+                                {"contains_embedded_newline", row.contains_embedded_newline},
+                                {"original_text", row.original_text},
+                                {"suggested_text", row.suggested_text},
+                                {"suggestion_reason", row.suggestion_reason}});
+            }
+            std::cout << json{{"preview_text", report.preview_text},
+                              {"delimiter",
+                               report.delimiter == '\t' ? "tab" : std::string(1U, report.delimiter)},
+                              {"delimiter_was_detected", report.delimiter_was_detected},
+                              {"delimiter_detection_ambiguous", report.delimiter_detection_ambiguous},
+                              {"valid_utf8", report.valid_utf8},
+                              {"parsing_skipped", report.parsing_skipped},
+                              {"findings_truncated", report.findings_truncated},
+                              {"input_bytes", report.input_bytes},
+                              {"preview_bytes", report.preview_bytes},
+                              {"candidate_count", report.candidate_count},
+                              {"rows", std::move(rows)},
+                              {"findings", std::move(findings)}}
+                             .dump(2)
+                      << '\n';
+        } else {
+            const std::string delimiter_name =
+                report.delimiter == '\t' ? "tab" : std::string(1U, report.delimiter);
+            std::cout << "CSV Repair: " << report.rows.size() << " logical rows, " << report.findings.size()
+                      << " findings, " << report.candidate_count
+                      << " review candidates. Delimiter: " << delimiter_name
+                      << (report.delimiter_was_detected ? " (detected)" : " (selected)")
+                      << (report.delimiter_detection_ambiguous ? " [ambiguous detection]" : "") << ".\n";
+            for (const auto& finding : report.findings) {
+                std::cout << nudglet::diagnostics::to_string(finding.severity) << ": ";
+                if (finding.row_number == 0U) {
+                    std::cout << "input";
+                } else {
+                    std::cout << "row " << finding.row_number;
+                }
+                std::cout << " (physical lines " << finding.physical_line_start << "-"
+                          << finding.physical_line_end
+                          << "): " << nudglet::diagnostics::to_string(finding.kind) << " - "
+                          << finding.explanation << '\n';
+            }
+            for (const auto& row : report.rows) {
+                if (!row.suggested_text.has_value()) {
+                    continue;
+                }
+                std::cout << "Candidate for row " << row.row_number << " only: " << *row.suggested_text;
+                if (row.suggested_text->empty() || row.suggested_text->back() != '\n') {
+                    std::cout << '\n';
+                }
+                std::cout << "Reason: " << row.suggestion_reason << '\n';
+            }
+        }
+        if (!report.findings.empty() || report.findings_truncated) {
+            operation_exit_code = 1;
+        }
+    });
+
     auto* unicode_command =
         text_command->add_subcommand("unicode-detect", "Find unusual, invisible, and confusable Unicode.");
     std::optional<std::string> unicode_input;

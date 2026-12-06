@@ -14,6 +14,8 @@ constexpr std::array<std::string_view, 1> kEmailThreadInputs{
     "Copied UTF-8 email conversation (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 1> kSecretScrubberInputs{
     "UTF-8 text or local UTF-8 text file (argument, regular file, or stdin)"};
+constexpr std::array<std::string_view, 1> kCsvRepairInputs{
+    "UTF-8 delimited text or local UTF-8 text file (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 1> kNaturalRewriteInputs{
     "UTF-8 text (argument, regular file, or stdin)"};
 constexpr std::array<std::string_view, 22> kFileInputs{
@@ -46,6 +48,8 @@ constexpr std::array<std::string_view, 2> kEmailThreadOutputs{
     "Cleaned email preview", "JSON removal summary with original line ranges"};
 constexpr std::array<std::string_view, 2> kSecretScrubberOutputs{
     "Review-only redacted text preview", "JSON findings with byte ranges and categories"};
+constexpr std::array<std::string_view, 2> kCsvRepairOutputs{
+    "Row-level CSV diagnostics and source preview", "JSON report with review-only row candidates"};
 constexpr std::array<std::string_view, 3> kNaturalRewriteOutputs{
     "Deterministic rewritten preview", "Writing analysis and suggestions", "JSON report"};
 constexpr std::array<std::string_view, 2> kTerminologyInputs{"UTF-8 text (argument, regular file, or stdin)",
@@ -264,8 +268,10 @@ constexpr std::array<Capability, 100> kCapabilities{{
         "nudglet.capability.041", "Structured Data Workbench", CapabilityCategory::structured_data,
         "Inspect, transform, and validate common structured data.", "JSON CSV YAML data", "FULL_PLAN.md §41"),
     make_capability("nudglet.capability.042", "CSV Repair", CapabilityCategory::structured_data,
-                    "Repair malformed CSV rows, quoting, and delimiters.", "CSV delimiter rows parse",
-                    "FULL_PLAN.md §42"),
+                    "Diagnose CSV quoting, delimiters, field counts, headers, BOMs, encoding, and embedded newlines.",
+                    "CSV delimiter rows quoting fields header BOM encoding embedded newlines repair",
+                    "FULL_PLAN.md §42", ImplementationState::in_progress, kCsvRepairInputs, kCsvRepairOutputs,
+                    kWindowsPlatform, kReadLocalFiles, {}, false, true, true, Reversibility::read_only, true),
     make_capability("nudglet.capability.043", "CSV Locale & Type Normalizer",
                     CapabilityCategory::structured_data,
                     "Normalize CSV locale conventions and infer consistent data types.",

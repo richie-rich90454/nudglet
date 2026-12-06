@@ -45,6 +45,7 @@ add_library(nudglet_core
     core/src/diagnostics/drive_preflight.cpp
     core/src/diagnostics/citation_auditor.cpp
     core/src/diagnostics/citation_network.cpp
+    core/src/diagnostics/csv_repair.cpp
     core/src/diagnostics/email_thread_cleaner.cpp
     core/src/diagnostics/file_identity.cpp
     core/src/diagnostics/markdown_asset_auditor.cpp
@@ -106,6 +107,7 @@ if(NUDGLET_BUILD_TESTS)
 
     add_executable(nudglet_core_tests
         tests/diagnostics_test.cpp
+        tests/csv_repair_test.cpp
         tests/text_secret_scrubber_test.cpp
     )
     target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
@@ -167,6 +169,13 @@ if(NUDGLET_BUILD_TESTS)
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/text-secret-scrubber-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/text_secret_scrubber_cli_test.cmake"
+    )
+    add_test(
+        NAME csv_repair_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/csv-repair-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/csv_repair_cli_test.cmake"
     )
 endif()
 
