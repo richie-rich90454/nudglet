@@ -91,6 +91,16 @@ struct Fence {
            ascii_space(line[index + 1U]);
 }
 
+[[nodiscard]] bool is_indented_code_line(std::string_view line) noexcept {
+    std::size_t index = 0;
+    std::size_t columns = 0;
+    while (index < line.size() && (line[index] == ' ' || line[index] == '\t')) {
+        columns = line[index] == '\t' ? ((columns / 4U) + 1U) * 4U : columns + 1U;
+        ++index;
+    }
+    return columns >= 4U && !is_list_marker(line, index);
+}
+
 struct Cells {
     std::string indent;
     bool outer_left{};
@@ -391,6 +401,11 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
         }
     }
     protected_line.resize(lines.size(), false);
+    for (std::size_t index = front_matter_end; index < lines.size(); ++index) {
+        if (!protected_line[index] && is_indented_code_line(lines[index].text)) {
+            protected_line[index] = true;
+        }
+    }
 
     // Heading repairs and conservative structure checks.
     std::size_t previous_heading = 0;

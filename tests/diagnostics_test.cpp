@@ -1348,6 +1348,15 @@ TEST_CASE("Markdown Repair leaves multiline inline code spans intact") {
     }));
 }
 
+TEST_CASE("Markdown Repair leaves indented code examples byte-for-byte unchanged") {
+    const std::string markdown = "    | First | Second |\n    | -- | - |\n    #Title   \n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == markdown);
+    CHECK(report.findings.empty());
+}
+
 TEST_CASE("Markdown Repair lint-only mode is non-mutating and input limits are enforced") {
     const std::string markdown = "###Title\n";
     const auto lint_result = nudglet::diagnostics::repair_markdown(
