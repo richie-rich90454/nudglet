@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace nudglet::diagnostics {
@@ -24,6 +25,9 @@ struct Line {
 struct Fence {
     char marker{};
     std::size_t length{};
+    std::size_t quote_depth{};
+    std::size_t marker_offset{};
+    std::string prefix;
 };
 
 [[nodiscard]] bool ascii_space(char value) noexcept { return value == ' ' || value == '\t'; }
@@ -42,12 +46,29 @@ struct Fence {
     return value.size() >= prefix.size() && value.substr(0, prefix.size()) == prefix;
 }
 
-[[nodiscard]] std::optional<Fence> fence_marker(std::string_view line) noexcept {
+[[nodiscard]] std::optional<Fence> fence_marker(std::string_view line) {
     std::size_t index = 0;
     while (index < line.size() && line[index] == ' ' && index < 4U) {
         ++index;
     }
-    if (index > 3U || index == line.size() || (line[index] != '`' && line[index] != '~')) {
+    if (index > 3U) {
+        return std::nullopt;
+    }
+
+    std::size_t quote_depth = 0;
+    while (index < line.size() && line[index] == '>') {
+        ++quote_depth;
+        ++index;
+        if (index < line.size() && (line[index] == ' ' || line[index] == '\t')) {
+            ++index;
+        }
+    }
+    std::size_t container_indent = 0;
+    while (index < line.size() && line[index] == ' ') {
+        ++container_indent;
+        ++index;
+    }
+    if (container_indent > 3U || index == line.size() || (line[index] != '`' && line[index] != '~')) {
         return std::nullopt;
     }
     const auto marker = line[index];
@@ -58,19 +79,19 @@ struct Fence {
     if (index - begin < 3U) {
         return std::nullopt;
     }
-    return Fence{marker, index - begin};
+    if (marker == '`' && line.find('`', index) != std::string_view::npos) {
+        return std::nullopt;
+    }
+    return Fence{marker, index - begin, quote_depth, begin, std::string(line.substr(0, begin))};
 }
 
-[[nodiscard]] bool closes_fence(std::string_view line, Fence fence) noexcept {
+[[nodiscard]] bool closes_fence(std::string_view line, const Fence& fence) {
     const auto marker = fence_marker(line);
-    if (!marker.has_value() || marker->marker != fence.marker || marker->length < fence.length) {
+    if (!marker.has_value() || marker->marker != fence.marker || marker->length < fence.length ||
+        marker->quote_depth != fence.quote_depth) {
         return false;
     }
-    auto index = std::size_t{};
-    while (index < line.size() && line[index] == ' ') {
-        ++index;
-    }
-    index += marker->length;
+    const auto index = marker->marker_offset + marker->length;
     return trim(line.substr(index)).empty();
 }
 
@@ -108,6 +129,105 @@ struct Cells {
     std::vector<std::string> values;
 };
 
+struct BacktickRun {
+    std::size_t position{};
+    std::size_t length{};
+    bool paired{};
+};
+
+[[nodiscard]] bool is_escaped(std::string_view line, std::size_t position) noexcept {
+    std::size_t backslashes = 0;
+    while (position > 0U && line[position - 1U] == '\\') {
+        --position;
+        ++backslashes;
+    }
+    return (backslashes & 1U) != 0U;
+}
+
+[[nodiscard]] bool pair_inline_code_runs(std::vector<std::vector<BacktickRun>>& runs_by_line,
+                                         const std::vector<bool>& protected_line,
+                                         std::stop_token cancellation) {
+    std::vector<std::pair<std::size_t, std::size_t>> region_runs;
+    const auto pair_region = [&]() {
+        std::unordered_map<std::size_t, std::size_t> next_by_length;
+        std::vector<std::size_t> next_match(region_runs.size(), region_runs.size());
+        for (std::size_t index = region_runs.size(); index > 0U; --index) {
+            const auto token = index - 1U;
+            if ((token & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                return false;
+            }
+            const auto [line, run] = region_runs[token];
+            const auto length = runs_by_line[line][run].length;
+            if (const auto found = next_by_length.find(length); found != next_by_length.end()) {
+                next_match[token] = found->second;
+            }
+            next_by_length[length] = token;
+        }
+        for (std::size_t index = 0; index < region_runs.size();) {
+            if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                return false;
+            }
+            const auto matching = next_match[index];
+            if (matching == region_runs.size()) {
+                ++index;
+                continue;
+            }
+            const auto [open_line, open_run] = region_runs[index];
+            const auto [close_line, close_run] = region_runs[matching];
+            runs_by_line[open_line][open_run].paired = true;
+            runs_by_line[close_line][close_run].paired = true;
+            index = matching + 1U;
+        }
+        region_runs.clear();
+        return true;
+    };
+
+    for (std::size_t line = 0; line < runs_by_line.size(); ++line) {
+        if ((line & 0x3FFU) == 0U && cancellation.stop_requested()) {
+            return false;
+        }
+        if (protected_line[line]) {
+            if (!pair_region()) {
+                return false;
+            }
+            continue;
+        }
+        for (std::size_t run = 0; run < runs_by_line[line].size(); ++run) {
+            region_runs.emplace_back(line, run);
+        }
+    }
+    return pair_region();
+}
+
+[[nodiscard]] bool is_table_delimiter_pipe(std::string_view line, std::size_t target) noexcept {
+    bool escaped = false;
+    std::size_t code_ticks = 0;
+    for (std::size_t index = 0; index <= target && index < line.size(); ++index) {
+        const auto character = line[index];
+        if (index == target && character == '|' && !escaped && code_ticks == 0U) {
+            return true;
+        }
+        if (character == '`' && !escaped) {
+            std::size_t run = 1;
+            while (index + run < line.size() && line[index + run] == '`') {
+                ++run;
+            }
+            if (code_ticks == 0U) {
+                code_ticks = run;
+            } else if (code_ticks == run) {
+                code_ticks = 0U;
+            }
+            index += run - 1U;
+            escaped = false;
+        } else if (character == '\\' && !escaped) {
+            escaped = true;
+        } else {
+            escaped = false;
+        }
+    }
+    return false;
+}
+
 [[nodiscard]] Cells split_table_cells(std::string_view line) {
     Cells result;
     std::size_t start = 0;
@@ -119,9 +239,9 @@ struct Cells {
         result.outer_left = true;
         body.remove_prefix(1);
     }
-    if (!body.empty() && trim(body).ends_with('|')) {
+    if (!body.empty()) {
         const auto last = body.find_last_not_of(" \t");
-        if (last != std::string_view::npos) {
+        if (last != std::string_view::npos && body[last] == '|' && is_table_delimiter_pipe(body, last)) {
             body = body.substr(0, last);
             result.outer_right = true;
         }
@@ -276,6 +396,28 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
 
     MarkdownRepairReport report;
     report.input_bytes = text.size();
+    std::size_t preview_bytes = text.size();
+    const auto can_grow_preview = [&](std::size_t growth) {
+        return growth <= kMarkdownRepairMaximumOutputBytes - preview_bytes;
+    };
+    const auto replace_line_text = [&](Line& line, std::string replacement) {
+        const auto growth =
+            replacement.size() > line.text.size() ? replacement.size() - line.text.size() : 0U;
+        if (!can_grow_preview(growth)) {
+            return false;
+        }
+        if (replacement.size() >= line.text.size()) {
+            preview_bytes += growth;
+        } else {
+            preview_bytes -= line.text.size() - replacement.size();
+        }
+        line.text = std::move(replacement);
+        return true;
+    };
+    const auto output_limit_error = [] {
+        return OperationError{OperationErrorCode::invalid_input,
+                              "The Markdown repair preview would exceed the 4 MiB output limit."};
+    };
     const auto add_finding = [&](MarkdownFindingKind kind, std::size_t line_index, std::size_t byte_length,
                                  bool repaired, std::string explanation) {
         if (report.findings.size() >= kMarkdownRepairMaximumFindings) {
@@ -304,15 +446,32 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
         if (trim(first) == "---") {
             std::size_t closing = lines.size();
             for (std::size_t index = 1; index < lines.size(); ++index) {
+                if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                    return OperationError{OperationErrorCode::cancelled,
+                                          "The Markdown repair preview was cancelled."};
+                }
                 if (trim(lines[index].text) == "---" || trim(lines[index].text) == "...") {
                     closing = index;
                     break;
                 }
             }
             const auto end = closing == lines.size() ? lines.size() : closing + 1U;
-            std::vector<std::string> keys;
+            std::vector<std::pair<std::string, std::size_t>> keys;
+            keys.reserve(std::min(closing - 1U, std::size_t{4'096U}));
             for (std::size_t index = 1; index < closing; ++index) {
-                const auto content = trim(lines[index].text);
+                if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                    return OperationError{OperationErrorCode::cancelled,
+                                          "The Markdown repair preview was cancelled."};
+                }
+                auto raw_content = std::string_view(lines[index].text);
+                std::size_t indentation = 0;
+                while (indentation < raw_content.size() && ascii_space(raw_content[indentation])) {
+                    ++indentation;
+                }
+                if (indentation != 0U) {
+                    continue;
+                }
+                const auto content = trim(raw_content);
                 if (content.empty() || content.front() == '#') {
                     continue;
                 }
@@ -329,12 +488,27 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                         "review it with a YAML parser.");
                     continue;
                 }
-                std::string key(trim(content.substr(0, colon)));
-                if (std::find(keys.begin(), keys.end(), key) != keys.end()) {
-                    add_finding(MarkdownFindingKind::invalid_front_matter, index, key.size(), false,
+                keys.emplace_back(std::string(trim(content.substr(0, colon))), index);
+            }
+            std::sort(keys.begin(), keys.end(), [](const auto& left, const auto& right) {
+                if (left.first != right.first) {
+                    return left.first < right.first;
+                }
+                return left.second < right.second;
+            });
+            if (cancellation.stop_requested()) {
+                return OperationError{OperationErrorCode::cancelled,
+                                      "The Markdown repair preview was cancelled."};
+            }
+            for (std::size_t index = 1; index < keys.size(); ++index) {
+                if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                    return OperationError{OperationErrorCode::cancelled,
+                                          "The Markdown repair preview was cancelled."};
+                }
+                if (keys[index - 1U].first == keys[index].first) {
+                    add_finding(MarkdownFindingKind::invalid_front_matter, keys[index].second,
+                                keys[index].first.size(), false,
                                 "This top-level front-matter key is duplicated; choose which value to keep.");
-                } else {
-                    keys.push_back(std::move(key));
                 }
             }
             for (std::size_t index = 0; index < end; ++index) {
@@ -347,11 +521,17 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                             "The opening front-matter delimiter has no closing delimiter; a closing --- was "
                             "added to the preview.");
                 if (repaired) {
+                    const auto ending = preferred_ending(lines);
+                    const auto growth = 3U + ending.size();
+                    if (!can_grow_preview(growth)) {
+                        return output_limit_error();
+                    }
+                    preview_bytes += growth;
                     if (!lines.empty() && !lines.back().ending.empty()) {
-                        lines.push_back(Line{"---", preferred_ending(lines), text.size()});
+                        lines.push_back(Line{"---", ending, text.size()});
                     } else {
                         if (!lines.empty()) {
-                            lines.back().ending = preferred_ending(lines);
+                            lines.back().ending = ending;
                         }
                         lines.push_back(Line{"---", "", text.size()});
                     }
@@ -392,11 +572,16 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
         if (repaired) {
             const auto ending = preferred_ending(lines);
             const auto last_line_had_ending = lines.empty() || !lines.back().ending.empty();
+            const auto closing_text = fence.prefix + std::string(fence.length, fence.marker);
+            const auto growth = closing_text.size() + ending.size();
+            if (!can_grow_preview(growth)) {
+                return output_limit_error();
+            }
+            preview_bytes += growth;
             if (!lines.empty() && !last_line_had_ending) {
                 lines.back().ending = ending;
             }
-            lines.push_back(Line{std::string(fence.length, fence.marker), last_line_had_ending ? ending : "",
-                                 text.size()});
+            lines.push_back(Line{closing_text, last_line_had_ending ? ending : "", text.size()});
             protected_line.push_back(true);
         }
     }
@@ -410,6 +595,10 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
     // Heading repairs and conservative structure checks.
     std::size_t previous_heading = 0;
     for (std::size_t index = 0; index < lines.size(); ++index) {
+        if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+            return OperationError{OperationErrorCode::cancelled,
+                                  "The Markdown repair preview was cancelled."};
+        }
         if (protected_line[index]) {
             continue;
         }
@@ -432,6 +621,10 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                     "An ATX heading marker needs a space before its title; a space was inserted in the "
                     "preview.");
                 if (repaired) {
+                    if (!can_grow_preview(1U)) {
+                        return output_limit_error();
+                    }
+                    ++preview_bytes;
                     line.text.insert(after, 1U, ' ');
                 }
             }
@@ -446,6 +639,10 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
 
     // Tables are repaired only when a separator-like row makes the table boundary unambiguous.
     for (std::size_t index = 0; index + 1U < lines.size(); ++index) {
+        if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+            return OperationError{OperationErrorCode::cancelled,
+                                  "The Markdown repair preview was cancelled."};
+        }
         if (protected_line[index] || protected_line[index + 1U] ||
             lines[index].text.find('|') == std::string::npos ||
             !separator_candidate(lines[index + 1U].text)) {
@@ -490,10 +687,17 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                         "The table separator does not provide one valid alignment cell per header; it was "
                         "normalized in the preview.");
             if (repaired) {
-                lines[index + 1U].text = compose_cells(separator, repaired_separator);
+                if (!replace_line_text(lines[index + 1U], compose_cells(separator, repaired_separator))) {
+                    return output_limit_error();
+                }
             }
         }
-        for (std::size_t row = index + 2U; row < lines.size(); ++row) {
+        auto row = index + 2U;
+        for (; row < lines.size(); ++row) {
+            if ((row & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                return OperationError{OperationErrorCode::cancelled,
+                                      "The Markdown repair preview was cancelled."};
+            }
             if (protected_line[row] || trim(lines[row].text).empty() ||
                 lines[row].text.find('|') == std::string::npos) {
                 break;
@@ -507,7 +711,9 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                     "preview.");
                 if (repaired) {
                     cells.values.resize(header.values.size());
-                    lines[row].text = compose_cells(cells, cells.values);
+                    if (!replace_line_text(lines[row], compose_cells(cells, cells.values))) {
+                        return output_limit_error();
+                    }
                 }
             } else if (cells.values.size() > header.values.size()) {
                 add_finding(
@@ -515,11 +721,38 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                     "This table row has more cells than its header; the extra content was preserved.");
             }
         }
-        index += 1U;
+        index = row - 1U;
+    }
+
+    std::vector<std::vector<BacktickRun>> backtick_runs(lines.size());
+    for (std::size_t line = 0; line < lines.size(); ++line) {
+        if (protected_line[line]) {
+            continue;
+        }
+        for (std::size_t character = 0; character < lines[line].text.size();) {
+            if ((character & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                return OperationError{OperationErrorCode::cancelled,
+                                      "The Markdown repair preview was cancelled."};
+            }
+            if (lines[line].text[character] != '`' || is_escaped(lines[line].text, character)) {
+                ++character;
+                continue;
+            }
+            std::size_t run = 1U;
+            while (character + run < lines[line].text.size() && lines[line].text[character + run] == '`') {
+                ++run;
+            }
+            backtick_runs[line].push_back(BacktickRun{character, run, false});
+            character += run;
+        }
+    }
+    if (!pair_inline_code_runs(backtick_runs, protected_line, cancellation)) {
+        return OperationError{OperationErrorCode::cancelled, "The Markdown repair preview was cancelled."};
     }
 
     std::size_t blank_run = 0;
     std::size_t inline_code_ticks = 0;
+    std::size_t current_line_tick_run = 0;
     for (std::size_t index = 0; index < lines.size(); ++index) {
         if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
             return OperationError{OperationErrorCode::cancelled,
@@ -528,21 +761,30 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
         if (protected_line[index]) {
             blank_run = 0;
             inline_code_ticks = 0;
+            current_line_tick_run = 0;
             continue;
         }
         auto& line = lines[index];
+        current_line_tick_run = 0;
         for (std::size_t character = 0; character < line.text.size(); ++character) {
             if (line.text[character] == '`') {
-                std::size_t run = 1;
-                while (character + run < line.text.size() && line.text[character + run] == '`') {
-                    ++run;
+                while (current_line_tick_run < backtick_runs[index].size() &&
+                       backtick_runs[index][current_line_tick_run].position < character) {
+                    ++current_line_tick_run;
                 }
-                if (inline_code_ticks == 0U) {
-                    inline_code_ticks = run;
-                } else if (inline_code_ticks == run) {
-                    inline_code_ticks = 0U;
+                if (current_line_tick_run < backtick_runs[index].size() &&
+                    backtick_runs[index][current_line_tick_run].position == character) {
+                    const auto& run = backtick_runs[index][current_line_tick_run];
+                    if (run.paired) {
+                        if (inline_code_ticks == 0U) {
+                            inline_code_ticks = run.length;
+                        } else if (inline_code_ticks == run.length) {
+                            inline_code_ticks = 0U;
+                        }
+                    }
+                    character += run.length - 1U;
+                    ++current_line_tick_run;
                 }
-                character += run - 1U;
             } else if (inline_code_ticks == 0U && line.text[character] == '\\' &&
                        character + 1U < line.text.size() && !ascii_punctuation(line.text[character + 1U])) {
                 add_finding(
@@ -563,12 +805,15 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                 add_finding(
                     MarkdownFindingKind::formatting_artifact, index, line.text.size(), true,
                     "This blank line was redundant; the preview keeps at most two consecutive blank lines.");
+                preview_bytes -= line.text.size();
                 line.text.clear();
+                preview_bytes -= line.ending.size();
                 line.ending.clear();
             } else if (blank_run > 2U && options.apply_repairs) {
                 add_finding(
                     MarkdownFindingKind::formatting_artifact, index, line.text.size(), true,
                     "This blank line was redundant; the preview keeps at most two consecutive blank lines.");
+                preview_bytes -= line.ending.size();
                 line.ending.clear();
             } else if (blank_run > 2U) {
                 add_finding(MarkdownFindingKind::formatting_artifact, index, line.text.size(), false,
@@ -593,7 +838,11 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                 "A tab appears in list indentation; it was expanded using four-column tab stops in the "
                 "preview.");
             if (repaired) {
-                line.text.replace(0, indent, expanded_columns, ' ');
+                auto replacement = line.text;
+                replacement.replace(0, indent, expanded_columns, ' ');
+                if (!replace_line_text(line, std::move(replacement))) {
+                    return output_limit_error();
+                }
             }
         }
 
@@ -614,13 +863,20 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                         "Trailing whitespace was normalized while preserving Markdown's two-space hard break "
                         "syntax.");
             if (repaired) {
-                line.text.resize(trailing + wanted_trailing, ' ');
+                const auto new_size = trailing + wanted_trailing;
+                preview_bytes -= line.text.size() - new_size;
+                line.text.resize(new_size, ' ');
             }
         }
     }
 
-    report.repaired_text.reserve(text.size() + 128U);
+    report.repaired_text.reserve(preview_bytes);
     for (const auto& line : lines) {
+        if (line.text.size() > kMarkdownRepairMaximumOutputBytes - report.repaired_text.size() ||
+            line.ending.size() >
+                kMarkdownRepairMaximumOutputBytes - report.repaired_text.size() - line.text.size()) {
+            return output_limit_error();
+        }
         report.repaired_text += line.text;
         report.repaired_text += line.ending;
     }

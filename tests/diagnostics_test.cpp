@@ -1269,6 +1269,18 @@ TEST_CASE("Markdown Repair normalizes malformed table separators and pads short 
     }));
 }
 
+TEST_CASE("Markdown Repair preserves escaped pipes at the end of a short table row") {
+    const std::string markdown = "| First | Second |\n| --- | --- |\n| literal \\|\n| slash \\\\|\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == "| First | Second |\n| --- | --- |\n| literal \\| |\n| slash \\\\ |  |\n");
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == nudglet::diagnostics::MarkdownFindingKind::malformed_table &&
+                     finding.repaired;
+          }) == 2);
+}
+
 TEST_CASE("Markdown Repair validates front matter without discarding fields") {
     const std::string markdown = "---\ntitle: First\ntitle: Second\nbroken field\n";
     const auto result = nudglet::diagnostics::repair_markdown(markdown);
@@ -1348,6 +1360,21 @@ TEST_CASE("Markdown Repair leaves multiline inline code spans intact") {
     }));
 }
 
+TEST_CASE("Markdown Repair treats an unmatched inline backtick as literal text") {
+    const std::string markdown = "`unfinished \\q \n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == "`unfinished \\q\n");
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::escaping;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::formatting_artifact &&
+               finding.repaired;
+    }));
+}
+
 TEST_CASE("Markdown Repair leaves indented code examples byte-for-byte unchanged") {
     const std::string markdown = "    | First | Second |\n    | -- | - |\n    #Title   \n";
     const auto result = nudglet::diagnostics::repair_markdown(markdown);
@@ -1355,6 +1382,94 @@ TEST_CASE("Markdown Repair leaves indented code examples byte-for-byte unchanged
     const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
     CHECK(report.repaired_text == markdown);
     CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Repair rejects invalid backtick fence info without wrapping following text") {
+    const std::string markdown = "```lang`invalid\nordinary prose   \n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == "```lang`invalid\nordinary prose  \n");
+    CHECK(std::none_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::broken_code_fence;
+    }));
+}
+
+TEST_CASE("Markdown Repair protects blockquoted code fences and preserves their prefix on repair") {
+    const std::string closed = "> ```cpp\n> code  \n> ```\nprose   \n";
+    const auto closed_result = nudglet::diagnostics::repair_markdown(closed);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(closed_result));
+    CHECK(std::get<nudglet::diagnostics::MarkdownRepairReport>(closed_result).repaired_text ==
+          "> ```cpp\n> code  \n> ```\nprose  \n");
+
+    const std::string unclosed = "> ~~~js\n> code  \n";
+    const auto unclosed_result = nudglet::diagnostics::repair_markdown(unclosed);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(unclosed_result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(unclosed_result);
+    CHECK(report.repaired_text == "> ~~~js\n> code  \n> ~~~\n");
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::broken_code_fence &&
+               finding.repaired;
+    }));
+}
+
+TEST_CASE("Markdown Repair duplicate front-matter checks scale with many unique keys") {
+    std::string markdown = "---\n";
+    for (std::size_t key = 0; key < 5'000U; ++key) {
+        markdown += "key" + std::to_string(key) + ": value\n";
+    }
+    markdown += "---\nbody\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.findings.empty());
+    CHECK(report.repaired_text == markdown);
+}
+
+TEST_CASE("Markdown Repair does not treat nested YAML keys as duplicate top-level keys") {
+    const std::string markdown = "---\ntitle: page\nnested:\n  title: nested value\n---\nbody\n";
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == markdown);
+    CHECK(std::none_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::MarkdownFindingKind::invalid_front_matter &&
+               finding.explanation.find("duplicated") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Markdown Repair scans separator-like table rows without rescanning each suffix") {
+    std::string markdown;
+    for (std::size_t row = 0; row < 6'000U; ++row) {
+        markdown += "| --- |\n";
+    }
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::MarkdownRepairReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::MarkdownRepairReport>(result);
+    CHECK(report.repaired_text == markdown);
+    CHECK(report.findings.empty());
+}
+
+TEST_CASE("Markdown Repair caps table padding expansion before building a huge preview") {
+    std::string markdown;
+    for (std::size_t cell = 0; cell < 256U; ++cell) {
+        markdown += "| column";
+    }
+    markdown += "|\n";
+    for (std::size_t cell = 0; cell < 256U; ++cell) {
+        markdown += "| ---";
+    }
+    markdown += "|\n";
+    for (std::size_t row = 0; row < 6'000U; ++row) {
+        markdown += "|\n";
+    }
+    REQUIRE(markdown.size() < nudglet::diagnostics::kMarkdownRepairMaximumInputBytes);
+
+    const auto result = nudglet::diagnostics::repair_markdown(markdown);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    const auto& error = std::get<nudglet::OperationError>(result);
+    CHECK(error.code == nudglet::OperationErrorCode::invalid_input);
+    CHECK(error.message.find("4 MiB output limit") != std::string::npos);
 }
 
 TEST_CASE("Markdown Repair lint-only mode is non-mutating and input limits are enforced") {

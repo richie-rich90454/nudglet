@@ -12,6 +12,7 @@
 namespace nudglet::diagnostics {
 
 inline constexpr std::size_t kMarkdownRepairMaximumInputBytes = 1U << 20U;
+inline constexpr std::size_t kMarkdownRepairMaximumOutputBytes = 4U << 20U;
 inline constexpr std::size_t kMarkdownRepairMaximumLines = 100'000;
 inline constexpr std::size_t kMarkdownRepairMaximumFindings = 10'000;
 
