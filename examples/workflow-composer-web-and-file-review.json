@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "workflow_id": "web-and-file-review",
+  "name": "Web and file review",
+  "inputs": [
+    { "name": "url", "type": "text", "required": true },
+    { "name": "compare_url", "type": "text", "required": true },
+    { "name": "links_file", "type": "file_path", "required": true },
+    { "name": "har_file", "type": "file_path", "required": true },
+    { "name": "left_directory", "type": "file_path", "required": true },
+    { "name": "right_directory", "type": "file_path", "required": true },
+    { "name": "duplicates_directory", "type": "file_path", "required": true }
+  ],
+  "steps": [
+    {
+      "type": "operation",
+      "step_id": "link-rescue",
+      "operation_id": "nudglet.capability.061",
+      "inputs": {
+        "url": { "reference": { "scope": "workflow_input", "name": "url" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "query-review",
+      "operation_id": "nudglet.capability.070",
+      "inputs": {
+        "url": { "reference": { "scope": "workflow_input", "name": "url" } },
+        "compare_url": { "reference": { "scope": "workflow_input", "name": "compare_url" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "extract-links",
+      "operation_id": "nudglet.capability.064",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "links_file" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "har-timeline",
+      "operation_id": "nudglet.capability.067",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "har_file" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "tree-diff",
+      "operation_id": "nudglet.capability.072",
+      "inputs": {
+        "left_directory": { "reference": { "scope": "workflow_input", "name": "left_directory" } },
+        "right_directory": { "reference": { "scope": "workflow_input", "name": "right_directory" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "exact-duplicates",
+      "operation_id": "nudglet.capability.077",
+      "inputs": {
+        "directory": { "reference": { "scope": "workflow_input", "name": "duplicates_directory" } }
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "link_rescue_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "link-rescue", "output_name": "report_json" }
+    },
+    {
+      "name": "query_review_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "query-review", "output_name": "report_json" }
+    },
+    {
+      "name": "link_extraction_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "extract-links", "output_name": "report_json" }
+    },
+    {
+      "name": "har_timeline_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "har-timeline", "output_name": "report_json" }
+    },
+    {
+      "name": "tree_diff_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "tree-diff", "output_name": "report_json" }
+    },
+    {
+      "name": "exact_duplicate_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "exact-duplicates", "output_name": "report_json" }
+    }
+  ]
+}
