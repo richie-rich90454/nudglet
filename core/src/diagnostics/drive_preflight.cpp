@@ -529,8 +529,17 @@ void add_limitation_once(DrivePreflightReport& report, std::string limitation) {
                             "Destination mount writability could not be determined.");
     add_feature_observation(evidence, "destination_maximum_component_length", DriveFeatureState::unknown,
                             "The destination filesystem did not provide a component-length limit.");
-    add_feature_observation(evidence, "destination_active_case_sensitive_directory", DriveFeatureState::unknown,
-                            "The active case behavior of this destination directory is unavailable on this platform.");
+#if defined(_WIN32)
+    add_feature_observation(evidence,
+                            std::string(kDrivePreflightDestinationActiveCaseSensitiveDirectory),
+                            DriveFeatureState::unknown,
+                            "Windows FileCaseSensitiveInfo has not produced an active case-mode result for this directory.");
+#else
+    add_feature_observation(evidence,
+                            std::string(kDrivePreflightDestinationActiveCaseSensitiveDirectory),
+                            DriveFeatureState::unknown,
+                            "This platform does not expose Windows FileCaseSensitiveInfo semantics for the selected directory.");
+#endif
 
 #if defined(_WIN32)
     HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
@@ -627,11 +636,26 @@ void add_limitation_once(DrivePreflightReport& report, std::string limitation) {
         ULONG flags;
     } case_info{};
     constexpr auto file_case_sensitive_info_class = static_cast<FILE_INFO_BY_HANDLE_CLASS>(23);
+    const auto case_sensitive_feature = std::find_if(
+        evidence.features.begin(), evidence.features.end(), [](const auto& feature) {
+            return feature.name == kDrivePreflightDestinationActiveCaseSensitiveDirectory;
+        });
     if (GetFileInformationByHandleEx(handle, file_case_sensitive_info_class, &case_info,
                                      sizeof(case_info)) != 0) {
-        evidence.features[3].state = (case_info.flags & 0x00000001UL) != 0U
-                                         ? DriveFeatureState::present : DriveFeatureState::absent;
-        evidence.features[3].detail = "The selected destination directory's active case-sensitive mode was queried from its open handle.";
+        if (case_sensitive_feature != evidence.features.end()) {
+            case_sensitive_feature->state = (case_info.flags & 0x00000001UL) != 0U
+                                                ? DriveFeatureState::present : DriveFeatureState::absent;
+            case_sensitive_feature->detail = "Windows FileCaseSensitiveInfo reported the selected destination directory's active case-sensitive mode from its open handle.";
+        }
+    } else if (case_sensitive_feature != evidence.features.end()) {
+        const DWORD error = GetLastError();
+        const bool unsupported = error == ERROR_INVALID_FUNCTION || error == ERROR_NOT_SUPPORTED ||
+                                 error == ERROR_CALL_NOT_IMPLEMENTED || error == ERROR_INVALID_PARAMETER;
+        case_sensitive_feature->state = unsupported ? DriveFeatureState::unsupported
+                                                    : DriveFeatureState::unknown;
+        case_sensitive_feature->detail = unsupported
+            ? "Windows FileCaseSensitiveInfo is unavailable or unsupported for the selected directory handle."
+            : "Windows FileCaseSensitiveInfo could not determine the selected directory's active case mode.";
     }
     CloseHandle(handle);
 #elif defined(__APPLE__) || defined(__linux__)
@@ -1073,11 +1097,13 @@ OperationResult<DrivePreflightReport> preflight_directory(const std::filesystem:
         }
         if (std::any_of(report.destination_filesystem.features.begin(),
                         report.destination_filesystem.features.end(), [](const auto& feature) {
-                            return feature.name == "destination_active_case_sensitive_directory" &&
-                                   feature.state == DriveFeatureState::unknown;
+                            return feature.name == kDrivePreflightDestinationActiveCaseSensitiveDirectory &&
+                                   (feature.state == DriveFeatureState::unknown ||
+                                    feature.state == DriveFeatureState::unsupported);
                         })) {
+            report.scan_incomplete = true;
             add_limitation_once(report,
-                                "The active case-sensitivity behavior of the selected destination directory is unknown on this platform.");
+                                "The active case-sensitivity behavior of the selected destination directory could not be determined through the available platform interface.");
         }
     } else {
         add_feature_observation(report.destination_filesystem, "destination_volume", DriveFeatureState::unknown,
