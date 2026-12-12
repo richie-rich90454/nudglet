@@ -845,6 +845,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/workflow_composer_workspace.cpp
         app/desktop/submission_package_validator_workspace.cpp
         app/desktop/http_response_diagnoser_workspace.cpp
+        app/desktop/text_compare_workspace.cpp
         app/desktop/command_palette_workspace.cpp
         app/desktop/binary_hex_inspector_workspace.cpp
         app/desktop/binary_region_export.cpp
