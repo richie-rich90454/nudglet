@@ -557,6 +557,22 @@ TEST_CASE("Media doctor reads MPEG-2 video dimensions and frame rate from its se
     CHECK(video.frame_rate.value->denominator == 1U);
 }
 
+TEST_CASE("Media doctor reads MPEG-1 video dimensions and nominal rate from its sequence header") {
+    const std::string sequence_header{"\0\0\x01\xb3\x28\x01\xe0\x13", 8U}; // 640x480 at 25 fps.
+    const auto bytes = make_mpeg_transport_stream_with_pes(0x01U, 0xE0U, sequence_header);
+    const auto report = report_of(inspect_media_compatibility(bytes));
+
+    REQUIRE(report.tracks.size() == 1U);
+    const auto& video = report.tracks.front();
+    CHECK(video.kind == MediaStreamKind::video);
+    CHECK(video.codec.value == "MPEG-1 Video");
+    CHECK(video.width.value == 640U);
+    CHECK(video.height.value == 480U);
+    REQUIRE(video.frame_rate.value.has_value());
+    CHECK(video.frame_rate.value->numerator == 25U);
+    CHECK(video.frame_rate.value->denominator == 1U);
+}
+
 TEST_CASE("Media doctor rejects malformed MPEG transport PSI and trailing packet bytes") {
     auto invalid_crc = make_mpeg_transport_stream();
     invalid_crc[20U] ^= 1;
