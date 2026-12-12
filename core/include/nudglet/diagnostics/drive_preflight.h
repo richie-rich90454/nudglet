@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nudglet::diagnostics {
@@ -19,6 +20,8 @@ inline constexpr std::size_t kDrivePreflightMaximumPathBytes = 32U << 10U;
 inline constexpr std::size_t kDrivePreflightMaximumTotalPathBytes = 64U << 20U;
 inline constexpr std::size_t kDrivePreflightMaximumIssues = 100'000U;
 inline constexpr std::size_t kDrivePreflightMaximumCollisionEntries = 100'000U;
+inline constexpr std::string_view kDrivePreflightDestinationActiveCaseSensitiveDirectory =
+    "destination_active_case_sensitive_directory";
 
 enum class DriveTarget { windows, macos, linux, fat32 };
 
