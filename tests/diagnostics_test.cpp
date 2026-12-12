@@ -1557,6 +1557,22 @@ TEST_CASE("Drive Preflight reads bounded evidence from an explicitly selected de
                           return feature.name == "destination_read_only" &&
                                  feature.state != nudglet::diagnostics::DriveFeatureState::unknown;
                       }));
+    const auto case_mode = std::find_if(
+        report.destination_filesystem.features.begin(), report.destination_filesystem.features.end(),
+        [](const auto& feature) {
+            return feature.name == nudglet::diagnostics::kDrivePreflightDestinationActiveCaseSensitiveDirectory;
+        });
+    REQUIRE(case_mode != report.destination_filesystem.features.end());
+    CHECK_FALSE(case_mode->detail.empty());
+#if !defined(_WIN32)
+    CHECK(case_mode->state == nudglet::diagnostics::DriveFeatureState::unknown);
+    CHECK(case_mode->detail.find("FileCaseSensitiveInfo") != std::string::npos);
+#else
+    CHECK(case_mode->state == nudglet::diagnostics::DriveFeatureState::present ||
+          case_mode->state == nudglet::diagnostics::DriveFeatureState::absent ||
+          case_mode->state == nudglet::diagnostics::DriveFeatureState::unknown ||
+          case_mode->state == nudglet::diagnostics::DriveFeatureState::unsupported);
+#endif
 }
 
 TEST_CASE("Drive Preflight keeps destination volume facts unknown for a missing destination") {
