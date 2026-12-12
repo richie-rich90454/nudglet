@@ -115,6 +115,7 @@
 #include "nudglet/utility/text_input.h"
 #include "nudglet/utility/utf8.h"
 #include "nudglet/workers/pdfium_worker_client.h"
+#include "../desktop/near_duplicate_pdfium_provider.h"
 #include "../desktop/table_rescue_pdfium_provider.h"
 #include "../desktop/table_rescue_raster_adapter.h"
 
@@ -3088,6 +3089,7 @@ int main(int argc, char** argv) {
     auto* near_duplicate_command = files_command->add_subcommand(
         "near-duplicates", "Find substantially similar documents without changing their contents.");
     std::vector<std::string> near_duplicate_file_arguments;
+    std::string near_duplicate_pdfium_worker;
     nudglet::diagnostics::NearDuplicateDocumentOptions near_duplicate_options;
     near_duplicate_command
         ->add_option("files", near_duplicate_file_arguments,
@@ -3154,10 +3156,25 @@ int main(int argc, char** argv) {
         ->add_option("--max-pairs", near_duplicate_options.maximum_result_pairs,
                      "Maximum similar pairs retained in the report (default 20000).")
         ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kNearDuplicateHardMaximumResultPairs));
+    near_duplicate_command->add_option(
+        "--pdfium-worker", near_duplicate_pdfium_worker,
+        "Optional explicit path to the isolated local PDFium worker for embedded PDF text extraction.");
     bool near_duplicate_json = false;
     near_duplicate_command->add_flag("--json", near_duplicate_json, "Write a structured JSON report.");
     near_duplicate_command->callback([&]() {
         using namespace nudglet::diagnostics;
+        if (!near_duplicate_pdfium_worker.empty()) {
+            nudglet::workers::PdfiumWorkerClientOptions worker_options;
+            worker_options.executable = path_from_utf8(near_duplicate_pdfium_worker);
+            worker_options.maximum_input_bytes = std::min(
+                near_duplicate_options.maximum_file_bytes,
+                nudglet::workers::kPdfiumWorkerMaximumInputBytes);
+            worker_options.maximum_text_bytes = std::min(
+                near_duplicate_options.maximum_extracted_text_bytes_per_document,
+                nudglet::workers::kPdfiumWorkerMaximumTextBytes);
+            near_duplicate_options.pdf_text_extractor =
+                nudglet::desktop::make_near_duplicate_pdfium_text_extractor(std::move(worker_options));
+        }
         std::vector<std::filesystem::path> paths;
         paths.reserve(near_duplicate_file_arguments.size());
         for (const auto& file : near_duplicate_file_arguments) {
