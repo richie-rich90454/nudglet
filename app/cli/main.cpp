@@ -671,6 +671,7 @@ using nudglet::diagnostics::UnicodeReport;
 [[nodiscard]] json to_json(const DrivePreflightReport& report) {
     json issues = json::array();
     json filesystem_features = json::array();
+    json destination_filesystem_features = json::array();
     std::size_t errors = 0;
     std::size_t warnings = 0;
     for (const auto& issue : report.issues) {
@@ -686,6 +687,12 @@ using nudglet::diagnostics::UnicodeReport;
                                        {"state", nudglet::diagnostics::to_string(feature.state)},
                                        {"detail", feature.detail}});
     }
+    for (const auto& feature : report.destination_filesystem.features) {
+        destination_filesystem_features.push_back(
+            {{"name", feature.name},
+             {"state", nudglet::diagnostics::to_string(feature.state)},
+             {"detail", feature.detail}});
+    }
 
     return {{"target", nudglet::diagnostics::to_string(report.target)},
             {"source_filesystem", {{"type", report.source_filesystem.filesystem_type_known
@@ -693,6 +700,12 @@ using nudglet::diagnostics::UnicodeReport;
                                                     : "unknown"},
                                     {"type_known", report.source_filesystem.filesystem_type_known},
                                     {"features", std::move(filesystem_features)}}},
+            {"destination_path_selected", report.destination_path_selected},
+            {"destination_filesystem", {{"type", report.destination_filesystem.filesystem_type_known
+                                                         ? report.destination_filesystem.filesystem_type
+                                                         : "unknown"},
+                                         {"type_known", report.destination_filesystem.filesystem_type_known},
+                                         {"features", std::move(destination_filesystem_features)}}},
             {"files_scanned", report.files_scanned},
             {"directories_scanned", report.directories_scanned},
             {"entries_scanned", report.entries_scanned},
@@ -2081,6 +2094,17 @@ void print_preflight(const DrivePreflightReport& report, bool as_json) {
         std::cout << "Source feature " << feature.name << ": "
                   << nudglet::diagnostics::to_string(feature.state) << " — " << feature.detail << '\n';
     }
+    if (report.destination_path_selected) {
+        std::cout << "Destination filesystem: "
+                  << (report.destination_filesystem.filesystem_type_known
+                          ? report.destination_filesystem.filesystem_type : "unknown") << ".\n";
+        for (const auto& feature : report.destination_filesystem.features) {
+            std::cout << "Destination feature " << feature.name << ": "
+                      << nudglet::diagnostics::to_string(feature.state) << " — " << feature.detail << '\n';
+        }
+    } else {
+        std::cout << "Destination filesystem: not inspected; no destination was selected.\n";
+    }
     for (const auto& issue : report.issues) {
         std::cout << '[' << nudglet::diagnostics::to_string(issue.severity) << "] " << issue.relative_path
                   << ": " << issue.message << '\n';
@@ -2870,6 +2894,7 @@ int main(int argc, char** argv) {
     auto* portability_command = files_command->add_subcommand(
         "portability-check", "Check a directory against a destination filesystem profile.");
     std::string directory_path_argument;
+    std::string destination_path_argument;
     std::string target_name = "windows";
     std::size_t max_path_length = 0;
     std::size_t max_component_length = 255U;
@@ -2878,6 +2903,8 @@ int main(int argc, char** argv) {
     std::size_t max_depth = 128U;
     bool preflight_json = false;
     portability_command->add_option("path", directory_path_argument, "Directory to inspect")->required();
+    portability_command->add_option("--destination", destination_path_argument,
+                                    "Existing destination directory whose filesystem should be inspected.");
     portability_command->add_option("--target", target_name, "windows, macos, linux, or fat32")
         ->check(CLI::IsMember({"windows", "macos", "linux", "fat32"}));
     portability_command->add_option("--max-path", max_path_length,
@@ -2897,6 +2924,9 @@ int main(int argc, char** argv) {
     portability_command->callback([&]() {
         nudglet::diagnostics::DrivePreflightOptions options;
         options.target = parse_target(target_name);
+        if (!destination_path_argument.empty()) {
+            options.destination_path = path_from_utf8(destination_path_argument);
+        }
         options.max_path_length = max_path_length;
         options.max_component_length = max_component_length;
         options.max_file_size = max_file_size;
