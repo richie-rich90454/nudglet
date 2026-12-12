@@ -2,6 +2,7 @@
 #include "app/desktop/text_compare_workspace.h"
 
 #include <FL/Fl.H>
+#include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Group.H>
@@ -14,8 +15,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -86,11 +93,47 @@ template <typename Predicate>
     return predicate();
 }
 
+struct TemporaryDirectory {
+    std::filesystem::path path;
+
+    TemporaryDirectory() {
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::temp_directory_path() /
+               ("nudglet-text-compare-" + std::to_string(nonce));
+        std::error_code error;
+        if (!std::filesystem::create_directory(path, error) || error)
+            throw std::runtime_error("Could not create the Text Compare workspace test directory.");
+    }
+
+    ~TemporaryDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
+
+void write_file(const std::filesystem::path& path, std::string_view value) {
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) throw std::runtime_error("Could not create a Text Compare workspace fixture.");
+    output.write(value.data(), static_cast<std::streamsize>(value.size()));
+    if (!output) throw std::runtime_error("Could not write a Text Compare workspace fixture.");
+}
+
+[[nodiscard]] std::string read_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("Could not read a Text Compare workspace result.");
+    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
 } // namespace
 
 TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local merges") {
+    TemporaryDirectory output_directory;
+    auto selected_output_path = output_directory.path / "existing.txt";
     Fl_Tabs parent_tabs(0, 0, 1200, 850);
-    nudglet::desktop::TextCompareWorkspace workspace(parent_tabs);
+    nudglet::desktop::TextCompareWorkspace workspace(
+        parent_tabs, [&selected_output_path](std::string&) -> std::optional<std::filesystem::path> {
+            return selected_output_path;
+        });
 
     REQUIRE(parent_tabs.children() == 1);
     auto* page = dynamic_cast<Fl_Group*>(parent_tabs.child(0));
@@ -105,6 +148,8 @@ TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local mer
     auto* merge_page = dynamic_cast<Fl_Group*>(workflow_tabs->child(1));
     REQUIRE(compare_page != nullptr);
     REQUIRE(merge_page != nullptr);
+    auto* compare_status = find_labeled_widget<Fl_Box>(*compare_page, "Paste or open UTF-8 text files");
+    REQUIRE(compare_status != nullptr);
 
     std::vector<Fl_Multiline_Input*> compare_fields;
     collect_multiline_inputs(*compare_page, compare_fields);
@@ -155,6 +200,20 @@ TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local mer
     CHECK(value_of(*original) == "I like cats");
     CHECK(value_of(*revision) == "I like dogs");
 
+    write_file(selected_output_path, "pre-existing destination");
+    compare_export->do_callback();
+    REQUIRE(pump_until([&] {
+        return compare_export->active() && contains(label_of(*compare_status), "already exists");
+    }));
+    CHECK(read_file(selected_output_path) == "pre-existing destination");
+
+    selected_output_path = output_directory.path / "selective-preview.txt";
+    compare_export->do_callback();
+    REQUIRE(pump_until([&] {
+        return compare_export->active() && contains(label_of(*compare_status), "exported to a new file");
+    }));
+    CHECK(read_file(selected_output_path) == "I like dogs");
+
     std::vector<Fl_Multiline_Input*> merge_fields;
     collect_multiline_inputs(*merge_page, merge_fields);
     REQUIRE(merge_fields.size() == 5);
@@ -167,9 +226,11 @@ TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local mer
     auto* merge_button = find_labeled_widget<Fl_Button>(*merge_page, "Build three-way merge");
     auto* conflict_ack = find_labeled_widget<Fl_Check_Button>(*merge_page, "I reviewed every conflict");
     auto* merge_export = find_labeled_widget<Fl_Button>(*merge_page, "Export to a new file");
+    auto* merge_status = find_labeled_widget<Fl_Box>(*merge_page, "Paste or open UTF-8 text files");
     REQUIRE(merge_button != nullptr);
     REQUIRE(conflict_ack != nullptr);
     REQUIRE(merge_export != nullptr);
+    REQUIRE(merge_status != nullptr);
     CHECK_FALSE(conflict_ack->active());
     CHECK_FALSE(merge_export->active());
     CHECK(label_of(*merge_export) == "Export to a new file...");
@@ -199,6 +260,13 @@ TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local mer
     conflict_ack->do_callback();
     CHECK(merge_export->active());
 
+    selected_output_path = output_directory.path / "reviewed-merge.txt";
+    merge_export->do_callback();
+    REQUIRE(pump_until([&] {
+        return merge_export->active() && contains(label_of(*merge_status), "exported to a new file");
+    }));
+    CHECK(read_file(selected_output_path) == "I like dogs");
+
     merge_preview->value("I like dogs");
     merge_preview->do_callback();
     CHECK(conflict_ack->value() == 0);
@@ -207,8 +275,8 @@ TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local mer
     conflict_ack->do_callback();
     CHECK(merge_export->active());
 
-    // The desktop export action only offers creation of a new file. These
-    // assertions cover its review gate without opening a native save dialog.
+    // The desktop export action offers only new-file creation. The injected
+    // chooser keeps the test deterministic without opening a native dialog.
     CHECK(label_of(*compare_export) == "Export to a new file...");
     CHECK(label_of(*merge_export) == "Export to a new file...");
     CHECK(value_of(*base) == "I like cats");
