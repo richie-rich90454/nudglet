@@ -9630,13 +9630,14 @@ int main(int argc, char** argv) {
     });
 
     auto* audio_gaps_command = media_command->add_subcommand(
-        "audio-gaps", "Inspect RIFF/WAVE audio for silence, gaps, low-volume regions, and repeated segments.");
+        "audio-gaps", "Inspect local audio for silence, gaps, low-volume regions, and repeated segments.");
     std::string audio_gaps_input_path;
     std::string audio_gaps_trim_output;
     AudioGapInspectorOptions audio_gaps_options;
     bool audio_gaps_json = false;
     audio_gaps_command->add_option("file", audio_gaps_input_path,
-        "Explicitly selected RIFF/WAVE PCM or IEEE-float audio file.")->required();
+        "Explicitly selected local audio file; bounded RIFF/WAVE variants and linked FFmpeg formats are supported.")
+        ->required();
     audio_gaps_command->add_option("--max-input-bytes", audio_gaps_options.maximum_input_bytes,
         "Maximum source size.")->check(CLI::Range(std::size_t{1U}, kAudioGapInspectorMaximumInputBytes));
     audio_gaps_command->add_option("--window-ms", audio_gaps_options.analysis_window_ms,
@@ -9666,7 +9667,7 @@ int main(int argc, char** argv) {
         "Maximum repeated-segment groups.")->check(CLI::Range(std::size_t{1U},
             kAudioGapInspectorMaximumRepeatGroups));
     audio_gaps_command->add_option("--trim-output", audio_gaps_trim_output,
-        "Optional new RIFF/WAVE output with suggested leading/trailing silence removed.");
+        "Optional new RIFF/WAVE output for a source format with safe trim-write support.");
     audio_gaps_command->add_flag("--json", audio_gaps_json, "Write structured diagnostics.");
     audio_gaps_command->callback([&]() {
         using namespace nudglet::diagnostics;
@@ -9687,6 +9688,12 @@ int main(int argc, char** argv) {
         const auto& report = std::get<AudioGapInspectorReport>(result);
         std::optional<std::string> trim_written_path;
         if (!audio_gaps_trim_output.empty()) {
+            if (!report.trim_output_supported) {
+                print_error({nudglet::OperationErrorCode::unsupported,
+                             "Trimmed RIFF/WAVE output is unavailable for the selected source format."}, audio_gaps_json);
+                operation_exit_code = 2;
+                return;
+            }
             if (!report.trim_preview) {
                 print_error({nudglet::OperationErrorCode::invalid_input,
                              "No leading or trailing trim was suggested; no output was written."}, audio_gaps_json);
@@ -9806,7 +9813,10 @@ int main(int argc, char** argv) {
                     {"leading_frames_suggested_for_trim", report.trim_preview->leading_frames_suggested_for_trim},
                     {"trailing_frames_suggested_for_trim", report.trim_preview->trailing_frames_suggested_for_trim}};
         if (audio_gaps_json) {
-            std::cout << json{{"container", report.container_format}, {"sample_encoding", to_string(report.sample_encoding)},
+            std::cout << json{{"container", report.container_format}, {"source_codec", report.source_codec},
+                {"decoded_from_media", report.decoded_from_media},
+                {"trim_output_supported", report.trim_output_supported},
+                {"sample_encoding", to_string(report.sample_encoding)},
                 {"bits_per_sample", report.bits_per_sample}, {"channels", report.channels},
                 {"sample_rate_hz", report.sample_rate_hz}, {"frame_count", report.frame_count},
                 {"duration_ms", report.duration_ms}, {"sample_data_bytes", report.sample_data_bytes},
@@ -9816,7 +9826,10 @@ int main(int argc, char** argv) {
                 {"trim_preview", std::move(trim)},
                 {"trim_output_path", trim_written_path ? json(*trim_written_path) : json(nullptr)}}.dump(2) << '\n';
         } else {
-            std::cout << report.container_format << " audio: " << report.duration_ms << " ms, "
+            std::cout << report.container_format << " audio";
+            if (report.decoded_from_media && !report.source_codec.empty())
+                std::cout << " (FFmpeg-decoded " << report.source_codec << ')';
+            std::cout << ": " << report.duration_ms << " ms, "
                       << report.sample_rate_hz << " Hz, " << report.channels << " channel(s), "
                       << report.findings.size() << " region finding(s), " << report.repeated_segments.size()
                       << " repeated segment group(s). Peak " << report.overall_peak_dbfs << " dBFS.\n";
@@ -9826,6 +9839,8 @@ int main(int argc, char** argv) {
             if (report.trim_preview)
                 std::cout << "Trim suggestion keeps " << report.trim_preview->retained_start_ms << "-"
                           << report.trim_preview->retained_end_ms << " ms.\n";
+            if (!report.trim_output_supported)
+                std::cout << "Trimmed RIFF/WAVE output is unavailable for this source format.\n";
             if (trim_written_path) {
                 std::cout << "Saved trimmed RIFF/WAVE to ";
                 print_safe_terminal_text(*trim_written_path);
