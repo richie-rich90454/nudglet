@@ -813,6 +813,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/searchable_pdf_maker_workspace_test.cpp
         tests/submission_package_validator_workspace_test.cpp
         tests/http_response_diagnoser_workspace_test.cpp
+        tests/text_compare_workspace_test.cpp
         tests/text_cleanup_workspace_test.cpp
         tests/csv_repair_workspace_test.cpp
         tests/csv_locale_normalizer_workspace_test.cpp
