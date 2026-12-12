@@ -1672,8 +1672,8 @@ void parse_adts_header(std::string_view payload, MediaTrackReport& track) {
         96'000U, 88'200U, 64'000U, 48'000U, 44'100U, 32'000U, 24'000U,
         22'050U, 16'000U, 12'000U, 11'025U, 8'000U, 7'350U};
     static constexpr std::array<std::uint32_t, 8U> channels{0U, 1U, 2U, 3U, 4U, 5U, 6U, 8U};
-    static constexpr std::array<std::string_view, 4U> profiles{
-        "AAC Main", "AAC Low Complexity (LC)", "AAC Scalable Sample Rate", "AAC Long Term Prediction"};
+    static constexpr std::array<std::string_view, 3U> profiles{
+        "AAC Main", "AAC Low Complexity (LC)", "AAC Scalable Sample Rate"};
 
     for (std::size_t offset = 0U; offset + 7U <= payload.size(); ++offset) {
         const auto first = u8(payload, offset);
@@ -1691,7 +1691,8 @@ void parse_adts_header(std::string_view payload, MediaTrackReport& track) {
             (u8(payload, offset + 4U) << 3U) | (u8(payload, offset + 5U) >> 5U));
         if (frame_bytes < header_bytes) return;
 
-        available(track.profile, std::string(profiles[profile]));
+        if (profile < profiles.size()) available(track.profile, std::string(profiles[profile]));
+        else unavailable(track.profile, "The ADTS profile field uses reserved value 3.");
         available(track.sample_rate_hz, sample_rates[frequency_index]);
         if (channels[channel_config] != 0U) {
             available(track.channel_count, channels[channel_config]);
