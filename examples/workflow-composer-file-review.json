@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "workflow_id": "bounded-file-review",
+  "name": "Bounded file review",
+  "inputs": [
+    {"name": "directory", "type": "file_path", "required": true},
+    {"name": "subtitle_file", "type": "file_path", "required": true},
+    {"name": "image_file", "type": "file_path", "required": true}
+  ],
+  "outputs": [
+    {"name": "filename_report", "type": "text", "source": {"scope": "step_output", "name": "filename_review", "output_name": "report_json"}},
+    {"name": "snapshot_report", "type": "text", "source": {"scope": "step_output", "name": "snapshot", "output_name": "report_json"}},
+    {"name": "subtitle_report", "type": "text", "source": {"scope": "step_output", "name": "subtitle_sync", "output_name": "report_json"}},
+    {"name": "repair_report", "type": "text", "source": {"scope": "step_output", "name": "subtitle_repair", "output_name": "report_json"}},
+    {"name": "metadata_report", "type": "text", "source": {"scope": "step_output", "name": "metadata_review", "output_name": "report_json"}
+    }
+  ],
+  "steps": [
+    {
+      "type": "operation",
+      "step_id": "filename_review",
+      "operation_id": "nudglet.capability.076",
+      "inputs": {"directory": {"reference": {"scope": "workflow_input", "name": "directory"}}}
+    },
+    {
+      "type": "operation",
+      "step_id": "snapshot",
+      "operation_id": "nudglet.capability.080",
+      "inputs": {"directory": {"reference": {"scope": "workflow_input", "name": "directory"}}}
+    },
+    {
+      "type": "operation",
+      "step_id": "subtitle_sync",
+      "operation_id": "nudglet.capability.082",
+      "inputs": {"file": {"reference": {"scope": "workflow_input", "name": "subtitle_file"}}}
+    },
+    {
+      "type": "operation",
+      "step_id": "subtitle_repair",
+      "operation_id": "nudglet.capability.083",
+      "inputs": {"file": {"reference": {"scope": "workflow_input", "name": "subtitle_file"}}}
+    },
+    {
+      "type": "operation",
+      "step_id": "metadata_review",
+      "operation_id": "nudglet.capability.088",
+      "inputs": {"file": {"reference": {"scope": "workflow_input", "name": "image_file"}}}
+    }
+  ]
+}
