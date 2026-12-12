@@ -23,6 +23,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -33,6 +35,11 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#if defined(__linux__)
+#include <sys/xattr.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -588,6 +595,50 @@ TEST_CASE("Natural Rewrite counts lowercase sentence starts and avoids decimal a
     CHECK(std::get<nudglet::diagnostics::NaturalRewriteReport>(decimal).sentence_count == 3);
 }
 
+TEST_CASE("Natural Rewrite reports mixed sentence-start capitalization without changing text") {
+    using nudglet::diagnostics::NaturalRewriteFindingKind;
+    const std::string mixed = "We start here. we continue here. Another line starts. Finally it ends.";
+
+    const auto result = nudglet::diagnostics::analyze_natural_rewrite(mixed);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::NaturalRewriteReport>(result);
+    const auto style_findings =
+        std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+            return finding.kind == NaturalRewriteFindingKind::style_consistency;
+        });
+    REQUIRE(style_findings == 1);
+    const auto finding = std::find_if(report.findings.begin(), report.findings.end(), [](const auto& item) {
+        return item.kind == NaturalRewriteFindingKind::style_consistency;
+    });
+    REQUIRE(finding != report.findings.end());
+    CHECK(finding->original_text == "we");
+    CHECK(finding->byte_offset == mixed.find("we continue"));
+    CHECK_FALSE(finding->safe_to_apply);
+    CHECK(finding->suggested_text.empty());
+    CHECK(report.rewritten_text == mixed);
+
+    const auto consistent = nudglet::diagnostics::analyze_natural_rewrite(
+        "we start here. we continue here. we finish here.");
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(consistent));
+    const auto& consistent_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(consistent);
+    CHECK(std::none_of(
+        consistent_report.findings.begin(), consistent_report.findings.end(), [](const auto& item) {
+            return item.kind == NaturalRewriteFindingKind::style_consistency;
+        }));
+
+    const std::string accented = "Éclair commence. éclair continue. Élan conclut.";
+    const auto accented_result = nudglet::diagnostics::analyze_natural_rewrite(accented);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::NaturalRewriteReport>(accented_result));
+    const auto& accented_report = std::get<nudglet::diagnostics::NaturalRewriteReport>(accented_result);
+    const auto accented_finding = std::find_if(
+        accented_report.findings.begin(), accented_report.findings.end(), [](const auto& item) {
+            return item.kind == NaturalRewriteFindingKind::style_consistency;
+        });
+    REQUIRE(accented_finding != accented_report.findings.end());
+    CHECK(accented_finding->byte_offset == accented.find("éclair"));
+}
+
 TEST_CASE("Natural Rewrite only auto-removes unambiguous repeated articles") {
     const auto grammatical =
         nudglet::diagnostics::analyze_natural_rewrite("I had had enough. That that matters.");
@@ -791,7 +842,7 @@ TEST_CASE("Terminology Auditor preserves UTF-8 byte offsets and validates glossa
         std::get<nudglet::diagnostics::TerminologyAuditReport>(unicode_casefold);
     REQUIRE(unicode_casefold_report.findings.size() == 1);
     CHECK(unicode_casefold_report.findings.front().kind ==
-          nudglet::diagnostics::TerminologyFindingKind::inconsistent_term);
+          nudglet::diagnostics::TerminologyFindingKind::capitalization);
 
     auto conflicting_glossary = glossary;
     conflicting_glossary.terms.push_back({"electronic mail", {"e-mail"}, true});
@@ -1225,6 +1276,11 @@ TEST_CASE("Unicode Detective finds invisible, bidi, nonbreaking, and confusable 
     CHECK_FALSE(report.findings_truncated);
     CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
         return finding.kind == nudglet::diagnostics::UnicodeFindingKind::zero_width_character &&
+               finding.code_point == 0x200B && finding.byte_offset == 5 && finding.byte_length == 3 &&
+               finding.character_index == 4;
+    }));
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == nudglet::diagnostics::UnicodeFindingKind::default_ignorable_character &&
                finding.code_point == 0x200B && finding.byte_offset == 5;
     }));
     CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
@@ -1241,6 +1297,62 @@ TEST_CASE("Unicode Detective finds invisible, bidi, nonbreaking, and confusable 
     }));
 }
 
+TEST_CASE("Unicode Detective identifies invisible separators and default-ignorable characters") {
+    using nudglet::diagnostics::UnicodeFindingKind;
+
+    const std::string text = "x"
+                             "\xE1\xA0\x8E" // U+180E MONGOLIAN VOWEL SEPARATOR
+                             "\xE2\x81\xA0" // U+2060 WORD JOINER
+                             "\xE2\x81\xA3" // U+2063 INVISIBLE SEPARATOR
+                             "\xEF\xBB\xBF" // U+FEFF ZERO WIDTH NO-BREAK SPACE
+                             "\xEF\xB8\x8F"; // U+FE0F VARIATION SELECTOR-16
+
+    const auto result = nudglet::diagnostics::inspect_unicode_text(text);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::UnicodeReport>(result);
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == UnicodeFindingKind::invisible_separator;
+          }) == 4);
+    CHECK(std::count_if(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+              return finding.kind == UnicodeFindingKind::default_ignorable_character;
+          }) == 5);
+    CHECK(std::any_of(report.findings.begin(), report.findings.end(), [](const auto& finding) {
+        return finding.kind == UnicodeFindingKind::invisible_separator && finding.code_point == 0x2063 &&
+               finding.unicode_name == "INVISIBLE SEPARATOR" && finding.byte_offset == 7 &&
+               finding.character_index == 3;
+    }));
+    CHECK(nudglet::diagnostics::to_string(UnicodeFindingKind::invisible_separator) == "invisible_separator");
+}
+
+TEST_CASE("Unicode Detective reports Unicode line separators and keeps findings deterministic") {
+    using nudglet::diagnostics::UnicodeFindingKind;
+    const std::string text = "a\xE2\x80\xA8" "b"; // U+2028 LINE SEPARATOR
+
+    const auto first_result = nudglet::diagnostics::inspect_unicode_text(text);
+    const auto second_result = nudglet::diagnostics::inspect_unicode_text(text);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(first_result));
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(second_result));
+    const auto& first = std::get<nudglet::diagnostics::UnicodeReport>(first_result);
+    const auto& second = std::get<nudglet::diagnostics::UnicodeReport>(second_result);
+    const auto separator = std::find_if(first.findings.begin(), first.findings.end(), [](const auto& finding) {
+        return finding.kind == UnicodeFindingKind::unusual_whitespace && finding.code_point == 0x2028;
+    });
+    REQUIRE(separator != first.findings.end());
+    CHECK(separator->unicode_name == "LINE SEPARATOR");
+    CHECK(separator->byte_offset == 1);
+    CHECK(separator->byte_length == 3);
+    REQUIRE(first.findings.size() == second.findings.size());
+    for (std::size_t index = 0; index < first.findings.size(); ++index) {
+        CHECK(nudglet::diagnostics::to_string(first.findings[index].kind) ==
+              nudglet::diagnostics::to_string(second.findings[index].kind));
+        CHECK(first.findings[index].byte_offset == second.findings[index].byte_offset);
+        CHECK(first.findings[index].code_point == second.findings[index].code_point);
+        CHECK(first.findings[index].unicode_name == second.findings[index].unicode_name);
+    }
+}
+
 TEST_CASE("Unicode Detective accepts ordinary normalized text") {
     const auto result = nudglet::diagnostics::inspect_unicode_text("Hello, world!\n");
 
@@ -1250,6 +1362,18 @@ TEST_CASE("Unicode Detective accepts ordinary normalized text") {
     CHECK(report.is_nfkc_normalized);
     CHECK(report.finding_count == 0);
     CHECK(report.findings.empty());
+}
+
+TEST_CASE("Unicode Detective treats empty input as valid normalized UTF-8") {
+    const auto result = nudglet::diagnostics::inspect_unicode_text(std::string_view{});
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::UnicodeReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::UnicodeReport>(result);
+    CHECK(report.byte_count == 0);
+    CHECK(report.character_count == 0);
+    CHECK(report.is_nfc_normalized);
+    CHECK(report.is_nfkc_normalized);
+    CHECK(report.finding_count == 0);
 }
 
 TEST_CASE("Unicode Detective does not flag canonical decomposition as a confusable") {
@@ -1280,6 +1404,15 @@ TEST_CASE("Unicode Detective rejects invalid UTF-8 and input over its size limit
     CHECK(std::get<nudglet::OperationError>(invalid_utf8).message.find("byte offset 0") != std::string::npos);
     REQUIRE(std::holds_alternative<nudglet::OperationError>(oversized));
     CHECK(std::get<nudglet::OperationError>(oversized).code == nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Unicode Detective reports the byte offset of malformed UTF-8 after valid text") {
+    const auto invalid_utf8 = nudglet::diagnostics::inspect_unicode_text("ok\xE2\x28");
+
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(invalid_utf8));
+    const auto& error = std::get<nudglet::OperationError>(invalid_utf8);
+    CHECK(error.code == nudglet::OperationErrorCode::invalid_input);
+    CHECK(error.message.find("byte offset 2") != std::string::npos);
 }
 
 TEST_CASE("Unicode Detective reads exactly one bounded input source") {
@@ -1371,6 +1504,163 @@ TEST_CASE("Drive Preflight scans a directory and applies configured FAT32 size l
                       [](const auto& issue) { return issue.code == "fat32_file_too_large"; }));
 }
 
+TEST_CASE("Drive Preflight reports source filesystem evidence without guessing destination features") {
+    TemporaryDirectory temporary_directory;
+    write_bytes(temporary_directory.path() / "payload.txt", "small payload");
+
+    const auto result = nudglet::diagnostics::preflight_directory(temporary_directory.path(), {});
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(report.source_filesystem.features.size() <= 16U);
+    CHECK(std::any_of(report.source_filesystem.features.begin(), report.source_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "destination_volume_features" &&
+                                 feature.state == nudglet::diagnostics::DriveFeatureState::unknown;
+                      }));
+    CHECK(std::any_of(report.source_filesystem.features.begin(), report.source_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "source_case_sensitivity" &&
+                                 feature.state == nudglet::diagnostics::DriveFeatureState::unknown;
+                      }));
+    CHECK(report.source_filesystem.filesystem_type_known ==
+          !report.source_filesystem.filesystem_type.empty());
+    CHECK_FALSE(report.destination_path_selected);
+    CHECK(std::any_of(report.destination_filesystem.features.begin(), report.destination_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "destination_volume" &&
+                                 feature.state == nudglet::diagnostics::DriveFeatureState::unknown;
+                      }));
+}
+
+TEST_CASE("Drive Preflight reads bounded evidence from an explicitly selected destination directory") {
+    TemporaryDirectory source_directory;
+    TemporaryDirectory destination_directory;
+    write_bytes(source_directory.path() / "payload.txt", "small payload");
+
+    nudglet::diagnostics::DrivePreflightOptions options;
+    options.destination_path = destination_directory.path();
+    const auto result = nudglet::diagnostics::preflight_directory(source_directory.path(), options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(report.destination_path_selected);
+    CHECK(std::any_of(report.destination_filesystem.features.begin(), report.destination_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "destination_volume" &&
+                                 feature.state == nudglet::diagnostics::DriveFeatureState::present;
+                      }));
+    CHECK(report.destination_filesystem.filesystem_type_known ==
+          !report.destination_filesystem.filesystem_type.empty());
+    CHECK(std::any_of(report.destination_filesystem.features.begin(), report.destination_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "destination_read_only" &&
+                                 feature.state != nudglet::diagnostics::DriveFeatureState::unknown;
+                      }));
+}
+
+TEST_CASE("Drive Preflight keeps destination volume facts unknown for a missing destination") {
+    TemporaryDirectory source_directory;
+    write_bytes(source_directory.path() / "payload.txt", "small payload");
+
+    nudglet::diagnostics::DrivePreflightOptions options;
+    options.destination_path = source_directory.path() / "does-not-exist";
+    const auto result = nudglet::diagnostics::preflight_directory(source_directory.path(), options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(report.destination_path_selected);
+    CHECK_FALSE(report.destination_filesystem.filesystem_type_known);
+    CHECK(report.scan_incomplete);
+    CHECK(std::any_of(report.destination_filesystem.features.begin(), report.destination_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "destination_volume" &&
+                                 feature.state == nudglet::diagnostics::DriveFeatureState::unknown;
+                      }));
+}
+
+TEST_CASE("Drive Preflight does not follow a symbolic-link destination directory") {
+    TemporaryDirectory source_directory;
+    TemporaryDirectory destination_directory;
+    write_bytes(source_directory.path() / "payload.txt", "small payload");
+    const auto destination_link = source_directory.path() / "destination-link";
+    std::error_code symlink_error;
+    std::filesystem::create_directory_symlink(destination_directory.path(), destination_link, symlink_error);
+    if (symlink_error) {
+        SKIP("The host does not allow creating directory symlinks for this test.");
+    }
+
+    nudglet::diagnostics::DrivePreflightOptions options;
+    options.destination_path = destination_link;
+    const auto result = nudglet::diagnostics::preflight_directory(source_directory.path(), options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(report.destination_path_selected);
+    CHECK_FALSE(report.destination_filesystem.filesystem_type_known);
+    CHECK(std::any_of(report.destination_filesystem.features.begin(), report.destination_filesystem.features.end(),
+                      [](const auto& feature) {
+                          return feature.name == "destination_volume" &&
+                                 feature.state == nudglet::diagnostics::DriveFeatureState::unknown;
+                      }));
+}
+
+#if defined(__linux__)
+TEST_CASE("Drive Preflight warns when a POSIX extended ACL may not survive a Windows copy") {
+    TemporaryDirectory temporary_directory;
+    const auto file = temporary_directory.path() / "restricted.txt";
+    write_bytes(file, "private payload");
+
+    struct AclEntry {
+        std::uint16_t tag;
+        std::uint16_t permissions;
+        std::uint32_t id;
+    };
+    static_assert(sizeof(AclEntry) == 8U);
+    constexpr std::uint32_t undefined_id = 0xFFFFFFFFU;
+    constexpr auto to_little_endian_16 = [](std::uint16_t value) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        return static_cast<std::uint16_t>((value >> 8U) | (value << 8U));
+#else
+        return value;
+#endif
+    };
+    constexpr auto to_little_endian_32 = [](std::uint32_t value) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        return ((value & 0x000000FFU) << 24U) | ((value & 0x0000FF00U) << 8U) |
+               ((value & 0x00FF0000U) >> 8U) | ((value & 0xFF000000U) >> 24U);
+#else
+        return value;
+#endif
+    };
+    const std::uint32_t version = to_little_endian_32(2U);
+    const std::uint32_t named_user = static_cast<std::uint32_t>(::getuid() == 0U ? 65534U : 0U);
+    const std::array<AclEntry, 5U> entries{{
+        {to_little_endian_16(0x01U), to_little_endian_16(6U), to_little_endian_32(undefined_id)},
+        {to_little_endian_16(0x02U), to_little_endian_16(4U), to_little_endian_32(named_user)},
+        {to_little_endian_16(0x04U), to_little_endian_16(4U), to_little_endian_32(undefined_id)},
+        {to_little_endian_16(0x10U), to_little_endian_16(4U), to_little_endian_32(undefined_id)},
+        {to_little_endian_16(0x20U), to_little_endian_16(0U), to_little_endian_32(undefined_id)},
+    }};
+    std::array<std::uint8_t, sizeof(version) + sizeof(entries)> acl_bytes{};
+    std::memcpy(acl_bytes.data(), &version, sizeof(version));
+    std::memcpy(acl_bytes.data() + sizeof(version), entries.data(), sizeof(entries));
+    if (::setxattr(file.c_str(), "system.posix_acl_access", acl_bytes.data(), acl_bytes.size(), 0) != 0) {
+        SKIP("The temporary filesystem does not allow setting an extended POSIX ACL.");
+    }
+
+    nudglet::diagnostics::DrivePreflightOptions options;
+    options.target = nudglet::diagnostics::DriveTarget::windows;
+    const auto result = nudglet::diagnostics::preflight_directory(temporary_directory.path(), options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(std::any_of(report.issues.begin(), report.issues.end(), [](const auto& issue) {
+        return issue.code == "acl_not_preserved";
+    }));
+}
+#endif
+
 TEST_CASE("Drive Preflight validates relative path limits") {
     nudglet::diagnostics::DrivePreflightOptions options;
     options.target = nudglet::diagnostics::DriveTarget::windows;
@@ -1411,7 +1701,7 @@ TEST_CASE("Drive Preflight reports case collisions on case-sensitive source file
     REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
     const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
     CHECK(std::any_of(report.issues.begin(), report.issues.end(),
-                      [](const auto& issue) { return issue.code == "case_collision"; }));
+                      [](const auto& issue) { return issue.code == "case_or_name_alias_collision"; }));
 }
 
 TEST_CASE("Drive Preflight bounds the memory used to track collision candidates") {
@@ -1428,8 +1718,77 @@ TEST_CASE("Drive Preflight bounds the memory used to track collision candidates"
     const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
     CHECK(report.collision_checks_truncated);
     CHECK(std::any_of(report.limitations.begin(), report.limitations.end(), [](const auto& limitation) {
-        return limitation.find("Case-collision checking stopped") != std::string::npos;
+        return limitation.find("Unicode normalization and case-fold collision checking stopped") !=
+               std::string::npos;
     }));
+}
+
+TEST_CASE("Drive Preflight bounds traversal and reports incomplete coverage") {
+    TemporaryDirectory temporary_directory;
+    write_bytes(temporary_directory.path() / "first.txt", "one");
+    write_bytes(temporary_directory.path() / "second.txt", "two");
+
+    nudglet::diagnostics::DrivePreflightOptions options;
+    options.max_entries = 1U;
+    const auto result = nudglet::diagnostics::preflight_directory(temporary_directory.path(), options);
+
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(report.entries_scanned == 1U);
+    CHECK(report.scan_incomplete);
+    CHECK(std::any_of(report.issues.begin(), report.issues.end(), [](const auto& issue) {
+        return issue.code == "entry_limit_reached" && issue.severity == nudglet::diagnostics::IssueSeverity::warning;
+    }));
+}
+
+TEST_CASE("Drive Preflight rejects a symlink root instead of following it") {
+    TemporaryDirectory temporary_directory;
+    const auto target = temporary_directory.path() / "target";
+    std::filesystem::create_directories(target);
+    const auto link = temporary_directory.path() / "link";
+    std::error_code ec;
+    std::filesystem::create_directory_symlink(target, link, ec);
+    if (ec) {
+        SKIP("The host does not allow creating directory symlinks for this test.");
+    }
+
+    const auto result = nudglet::diagnostics::preflight_directory(link, {});
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("Drive Preflight detects FAT32 metadata relationships and permissions") {
+    TemporaryDirectory temporary_directory;
+    const auto source = temporary_directory.path() / "tool.sh";
+    write_bytes(source, "#!/bin/sh\n");
+    std::error_code ec;
+    std::filesystem::create_hard_link(source, temporary_directory.path() / "tool-copy.sh", ec);
+    if (ec) {
+        SKIP("The host filesystem does not permit creating hard links for this test.");
+    }
+#if !defined(_WIN32)
+    std::filesystem::permissions(source,
+                                 std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+                                     std::filesystem::perms::owner_exec,
+                                 std::filesystem::perm_options::replace, ec);
+    if (ec) {
+        SKIP("The host filesystem does not permit setting POSIX permission bits for this test.");
+    }
+#endif
+
+    nudglet::diagnostics::DrivePreflightOptions options;
+    options.target = nudglet::diagnostics::DriveTarget::fat32;
+    const auto result = nudglet::diagnostics::preflight_directory(temporary_directory.path(), options);
+    REQUIRE(std::holds_alternative<nudglet::diagnostics::DrivePreflightReport>(result));
+    const auto& report = std::get<nudglet::diagnostics::DrivePreflightReport>(result);
+    CHECK(std::any_of(report.issues.begin(), report.issues.end(), [](const auto& issue) {
+        return issue.code == "hard_links_not_preserved";
+    }));
+#if !defined(_WIN32)
+    CHECK(std::any_of(report.issues.begin(), report.issues.end(), [](const auto& issue) {
+        return issue.code == "permissions_not_preserved";
+    }));
+#endif
 }
 
 TEST_CASE("Drive Preflight honors cancellation before enumerating the directory") {
