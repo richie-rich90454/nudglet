@@ -973,6 +973,13 @@ if(NUDGLET_BUILD_TESTS)
     target_compile_features(nudglet_archive_inspector_cli_fixture PRIVATE cxx_std_20)
     set_target_properties(nudglet_archive_inspector_cli_fixture PROPERTIES CXX_EXTENSIONS OFF)
 
+    add_executable(nudglet_audio_gap_inspector_cli_fixture tests/audio_gap_inspector_cli_fixture.cpp)
+    target_compile_features(nudglet_audio_gap_inspector_cli_fixture PRIVATE cxx_std_20)
+    set_target_properties(nudglet_audio_gap_inspector_cli_fixture PROPERTIES CXX_EXTENSIONS OFF)
+    target_include_directories(nudglet_audio_gap_inspector_cli_fixture PRIVATE ${FFMPEG_INCLUDE_DIRS})
+    target_link_directories(nudglet_audio_gap_inspector_cli_fixture PRIVATE ${FFMPEG_LIBRARY_DIRS})
+    target_link_libraries(nudglet_audio_gap_inspector_cli_fixture PRIVATE ${FFMPEG_LIBRARIES})
+
     include(Catch)
     catch_discover_tests(nudglet_core_tests)
     add_test(NAME platform_process_exchange COMMAND $<TARGET_FILE:nudglet_platform_process_exchange_test>)
@@ -996,6 +1003,14 @@ if(NUDGLET_BUILD_TESTS)
             "-DARCHIVE_FIXTURE=$<TARGET_FILE:nudglet_archive_inspector_cli_fixture>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/archive-safety-preflight-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/archive_safety_preflight_cli_test.cmake"
+    )
+    add_test(
+        NAME audio_gap_inspector_cli_workflows
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DAUDIO_GAP_FIXTURE=$<TARGET_FILE:nudglet_audio_gap_inspector_cli_fixture>"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/audio-gap-inspector-cli-test"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_gap_inspector_cli_test.cmake"
     )
     add_test(
         NAME http_response_diagnoser_cli_privacy_and_export
