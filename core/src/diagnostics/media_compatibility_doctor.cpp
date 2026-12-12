@@ -1750,7 +1750,7 @@ void parse_mpeg_audio_header(std::string_view payload, MediaTrackReport& track) 
     }
 }
 
-void parse_mpeg2_video_sequence_header(std::string_view payload, MediaTrackReport& track) {
+void parse_mpeg_video_sequence_header(std::string_view payload, MediaTrackReport& track) {
     static constexpr std::array<MediaRational, 16U> frame_rates{{
         {0U, 1U}, {24'000U, 1'001U}, {24U, 1U}, {25U, 1U}, {30'000U, 1'001U},
         {30U, 1U}, {50U, 1U}, {60'000U, 1'001U}, {60U, 1U}, {0U, 1U}, {0U, 1U},
@@ -1767,7 +1767,7 @@ void parse_mpeg2_video_sequence_header(std::string_view payload, MediaTrackRepor
         available(track.width, width);
         available(track.height, height);
         if (rate_code != 0U && frame_rates[rate_code].numerator != 0U)
-            available(track.frame_rate, frame_rates[rate_code], "MPEG-2 sequence-header frame-rate code.");
+            available(track.frame_rate, frame_rates[rate_code], "MPEG sequence-header frame-rate code.");
         return;
     }
 }
@@ -1815,7 +1815,8 @@ void inspect_mpeg_pes_samples(MediaCompatibilityReport& report, const std::vecto
         if (track.codec.value == "AAC") parse_adts_header(payload, track);
         else if (track.codec.value == "MPEG-1 Audio" || track.codec.value == "MPEG-2 Audio")
             parse_mpeg_audio_header(payload, track);
-        else if (track.codec.value == "MPEG-2 Video") parse_mpeg2_video_sequence_header(payload, track);
+        else if (track.codec.value == "MPEG-1 Video" || track.codec.value == "MPEG-2 Video")
+            parse_mpeg_video_sequence_header(payload, track);
         else if (track.codec.value == "H.264 / AVC") parse_h264_annex_b_sequence_parameter_set(payload, track);
     }
 }
