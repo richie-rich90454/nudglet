@@ -377,7 +377,11 @@ std::string make_mpeg_transport_stream_with_pes(std::uint8_t stream_type, std::u
                                                 std::string_view elementary_payload) {
     std::string pes{"\0\0\x01", 3U};
     pes.push_back(static_cast<char>(pes_stream_id));
-    append_be16(pes, 0U); // Unbounded PES packet length.
+    const bool audio_stream = pes_stream_id >= 0xC0U && pes_stream_id <= 0xDFU;
+    REQUIRE(!audio_stream || elementary_payload.size() <= 65'532U);
+    append_be16(pes, audio_stream
+        ? static_cast<std::uint16_t>(3U + elementary_payload.size())
+        : 0U); // Audio length is explicit; MPEG video permits an unbounded PES packet.
     pes.push_back(static_cast<char>(0x80U)); // MPEG-2 PES optional-header flags.
     pes.push_back('\0'); // No PTS/DTS flags.
     pes.push_back('\0'); // No optional PES header fields.
