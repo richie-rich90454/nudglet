@@ -789,6 +789,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/cross_device_handoff_workspace_test.cpp
         tests/json_schema_workbench_workspace_test.cpp
         tests/quick_capture_shelf_workspace_test.cpp
+        tests/scroll_capture_stitcher_workspace_test.cpp
         tests/loudness_clipping_auditor_workspace_test.cpp
         tests/audio_video_sync_diagnoser_workspace_test.cpp
         tests/citation_doi_auditor_workspace_test.cpp
@@ -850,6 +851,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/cross_device_handoff_inbound_provider.cpp
         app/desktop/json_schema_workbench_workspace.cpp
         app/desktop/quick_capture_shelf_workspace.cpp
+        app/desktop/scroll_capture_stitcher_workspace.cpp
         app/desktop/citation_doi_auditor_workspace.cpp
         app/desktop/markdown_repair_workspace.cpp
         app/desktop/terminology_auditor_workspace.cpp
