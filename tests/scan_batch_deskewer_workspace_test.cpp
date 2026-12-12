@@ -172,6 +172,9 @@ TEST_CASE("Scan Batch Deskewer exposes bounded local raster review and safe expo
     auto* preview_box = find_labeled_widget<Fl_Box>(*page, "Analyze the selected batch");
     REQUIRE(preview_box != nullptr);
     CHECK(contains(label_of(*preview_box), "preview pages"));
+    auto* status = find_labeled_widget<Fl_Box>(*page, "Choose local raster images to begin");
+    REQUIRE(status != nullptr);
+    CHECK(contains(label_of(*status), "Source paths stay hidden"));
 
     auto* deskew = find_labeled_widget<Fl_Check_Button>(*page, "Deskew");
     auto* boundaries = find_labeled_widget<Fl_Check_Button>(*page, "Find boundaries");
@@ -212,9 +215,7 @@ TEST_CASE("Scan Batch Deskewer exposes bounded local raster review and safe expo
     // A direct callback exercises the empty-batch guard without opening the
     // native multi-file chooser or starting a decoder worker.
     preview->do_callback();
-    auto* status = find_labeled_widget<Fl_Box>(*page, "Choose local raster images to begin");
-    REQUIRE(status != nullptr);
-    CHECK(contains(label_of(*status), "Choose local raster images to begin"));
+    CHECK(contains(label_of(*status), "Choose between 1 and 64 source pages first"));
     CHECK_FALSE(cancel->active());
     CHECK(progress->value() == 0.0F);
     CHECK_FALSE(export_batch->active());
