@@ -43,19 +43,19 @@ constexpr auto kIoDuration = std::chrono::seconds{30};
 constexpr std::size_t kMaximumRecord = diagnostics::kLocalDropMaximumEncryptedRecordBytes;
 
 [[nodiscard]] OperationError invalid(std::string message = "Local drop endpoint or record is invalid.") {
-    return {OperationErrorCode::invalid_input, std::move(message)};
+    return OperationError{OperationErrorCode::invalid_input, std::move(message)};
 }
 [[nodiscard]] OperationError cancelled() {
-    return {OperationErrorCode::cancelled, "Local drop network operation was cancelled or expired."};
+    return OperationError{OperationErrorCode::cancelled, "Local drop network operation was cancelled or expired."};
 }
 [[nodiscard]] OperationError io_error(std::string message = "Local drop network operation failed.") {
-    return {OperationErrorCode::io_error, std::move(message)};
+    return OperationError{OperationErrorCode::io_error, std::move(message)};
 }
 [[nodiscard]] OperationError timed_out() {
-    return {OperationErrorCode::io_error, "Local drop network operation reached its deadline."};
+    return OperationError{OperationErrorCode::io_error, "Local drop network operation reached its deadline."};
 }
 [[nodiscard]] OperationError unsupported(std::string message = "This local address form is not supported.") {
-    return {OperationErrorCode::unsupported, std::move(message)};
+    return OperationError{OperationErrorCode::unsupported, std::move(message)};
 }
 
 struct WinsockLease {
@@ -81,11 +81,11 @@ struct WinsockLease {
     try {
         auto lease = std::make_shared<WinsockLease>();
         if (lease->status != 0)
-            return {OperationErrorCode::unsupported, "Winsock 2.2 could not be initialized."};
+            return OperationError{OperationErrorCode::unsupported, "Winsock 2.2 could not be initialized."};
         cached_lease = lease;
         return lease;
     } catch (const std::bad_alloc&) {
-        return {OperationErrorCode::internal_error, "Unable to initialize the local drop network runtime."};
+        return OperationError{OperationErrorCode::internal_error, "Unable to initialize the local drop network runtime."};
     }
 }
 
@@ -304,7 +304,7 @@ class WindowsRecordTransport final : public NativeLocalDropRecordTransport {
             record.resize(static_cast<std::size_t>(length));
         } catch (const std::bad_alloc&) {
             close_from_operation();
-            return {OperationErrorCode::internal_error, "Unable to allocate the bounded local drop record."};
+            return OperationError{OperationErrorCode::internal_error, "Unable to allocate the bounded local drop record."};
         }
         result = receive_exact(record, deadline, cancellation);
         if (std::holds_alternative<OperationError>(result)) {
@@ -460,7 +460,7 @@ class WindowsListener final : public NativeLocalDropListener {
                 return std::unique_ptr<NativeLocalDropRecordTransport>(
                     new WindowsRecordTransport(accepted_owner.release(), lease_));
             } catch (const std::bad_alloc&) {
-                return {OperationErrorCode::internal_error,
+                return OperationError{OperationErrorCode::internal_error,
                         "Unable to allocate the local drop connection wrapper."};
             }
         }
@@ -556,7 +556,7 @@ class WindowsTransportFactory final : public NativeLocalDropTransportFactory {
             reinterpret_cast<sockaddr_in*>(&endpoint.storage)->sin_port = htons(port);
         }
         if (::bind(socket.get(), reinterpret_cast<const sockaddr*>(&endpoint.storage), endpoint.length) == SOCKET_ERROR)
-            return {OperationErrorCode::permission_denied,
+            return OperationError{OperationErrorCode::permission_denied,
                     "The selected private address is not available for local listening."};
         if (::listen(socket.get(), 1) == SOCKET_ERROR) return io_error("Unable to start the local drop listener.");
         sockaddr_storage local{};
@@ -574,7 +574,7 @@ class WindowsTransportFactory final : public NativeLocalDropTransportFactory {
             return std::unique_ptr<NativeLocalDropListener>(
                 new WindowsListener(socket.release(), bound_port, expires, local_scope, std::move(lease)));
         } catch (const std::bad_alloc&) {
-            return {OperationErrorCode::internal_error, "Unable to allocate the local drop listener."};
+            return OperationError{OperationErrorCode::internal_error, "Unable to allocate the local drop listener."};
         }
     }
 
@@ -623,7 +623,7 @@ class WindowsTransportFactory final : public NativeLocalDropTransportFactory {
             return std::unique_ptr<NativeLocalDropRecordTransport>(
                 new WindowsRecordTransport(socket.release(), std::move(lease)));
         } catch (const std::bad_alloc&) {
-            return {OperationErrorCode::internal_error, "Unable to allocate the local drop connection wrapper."};
+            return OperationError{OperationErrorCode::internal_error, "Unable to allocate the local drop connection wrapper."};
         }
     }
 };
