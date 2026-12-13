@@ -204,7 +204,7 @@ void make_caption(int x, int y, int width, const char* text) {
 [[nodiscard]] Fl_Multiline_Input* make_readonly_text(int x, int y, int width, int height) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     input->readonly(1);
     return input;
 }
@@ -306,7 +306,7 @@ private:
         make_caption(left, y + 53, full, "Absolute HTTP(S) URLs, one per line (paths and query values may be sensitive)");
         targets_ = new Fl_Multiline_Input(left, y + 74, full, 105);
         targets_->textsize(11);
-        targets_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        targets_->wrap(1);
         targets_->maximum_size(static_cast<int>(kMaximumPastedBytes));
         targets_->when(FL_WHEN_CHANGED);
 
