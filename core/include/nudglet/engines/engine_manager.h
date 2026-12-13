@@ -89,6 +89,8 @@ struct EngineDependency {
     std::string engine_id;
     // An exact release pin avoids guessing at vendor-specific version ordering.
     std::optional<std::string> exact_version;
+
+    bool operator==(const EngineDependency&) const = default;
 };
 
 struct EngineChecksum {
