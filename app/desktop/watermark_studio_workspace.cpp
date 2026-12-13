@@ -986,7 +986,7 @@ private:
     }
 
     void choose_sources() {
-        auto selected = choose_multiple_images(watermark::nudglet::diagnostics::kWatermarkStudioMaximumBatchItems);
+        auto selected = choose_multiple_images(nudglet::diagnostics::kWatermarkStudioMaximumBatchItems);
         if (const auto* error = std::get_if<std::string>(&selected)) {
             if (!error->empty()) set_status(*error);
             return;
@@ -1287,7 +1287,7 @@ private:
                                         const bool final_remains = std::find(persisted.residual_paths.begin(),
                                             persisted.residual_paths.end(), output_paths[index]) !=
                                             persisted.residual_paths.end();
-                                        completion.export_entries.push_back({index, false, residual_files[index],
+                                        completion.export_entries.push_back({index, false, residual_files[index], 0U,
                                             residual_files[index]
                                                 ? final_remains
                                                     ? "This final output may remain and needs inspection."
