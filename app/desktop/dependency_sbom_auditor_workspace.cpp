@@ -737,7 +737,7 @@ void make_caption(int x, int y, int width, const char* label) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->readonly(1);
     input->textsize(11);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
