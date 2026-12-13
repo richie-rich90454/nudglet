@@ -1,0 +1,164 @@
+name: Nudglet verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_verification:
+        description: Run CI checks only after the full implementation gate is complete
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nudglet-verification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    if: ${{ inputs.run_verification }}
+    name: Build and test (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64 / MSVC 2022
+            os: windows-2022
+            preset: windows-x64
+          - label: macOS Apple Silicon / Apple Clang
+            os: macos-14
+            preset: macos-arm64
+          - label: macOS Intel / Apple Clang
+            os: macos-13
+            preset: macos-x64
+          - label: Linux x64 / GCC
+            os: ubuntu-24.04
+            preset: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap the pinned repository-local vcpkg
+        shell: pwsh
+        if: runner.os == 'Windows'
+        run: ./scripts/bootstrap-vcpkg.ps1
+
+      - name: Bootstrap the pinned repository-local vcpkg
+        if: runner.os != 'Windows'
+        run: ./scripts/bootstrap-vcpkg.sh
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 2
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  sanitizer:
+    if: ${{ inputs.run_verification }}
+    name: Linux address and undefined-behavior sanitizers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap the pinned repository-local vcpkg
+        run: ./scripts/bootstrap-vcpkg.sh
+      - name: Configure
+        run: cmake --preset sanitize
+      - name: Build
+        run: cmake --build --preset sanitize --parallel 2
+      - name: Test
+        run: ctest --preset sanitize
+
+  format:
+    if: ${{ inputs.run_verification }}
+    name: C++ formatting
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install --yes clang-format
+      - name: Check tracked C++ source formatting
+        shell: bash
+        run: |
+          mapfile -d '' source_files < <(git ls-files -z -- '*.cpp' '*.h' '*.hpp')
+          clang-format --dry-run --Werror "${source_files[@]}"
+
+  package:
+    if: ${{ inputs.run_verification }}
+    name: Package (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows ZIP and NSIS
+            os: windows-2022
+            generator: windows
+          - label: macOS application disk image and tarball
+            os: macos-14
+            generator: macos
+          - label: Linux TGZ, DEB, and RPM
+            os: ubuntu-24.04
+            generator: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap the pinned repository-local vcpkg
+        shell: pwsh
+        if: runner.os == 'Windows'
+        run: ./scripts/bootstrap-vcpkg.ps1
+
+      - name: Bootstrap the pinned repository-local vcpkg
+        if: runner.os != 'Windows'
+        run: ./scripts/bootstrap-vcpkg.sh
+
+      - name: Install NSIS
+        if: matrix.generator == 'windows'
+        run: choco install nsis --yes --no-progress
+
+      - name: Install RPM build tools
+        if: matrix.generator == 'linux'
+        run: sudo apt-get update && sudo apt-get install --yes rpm
+
+      - name: Configure Release
+        run: cmake --preset release
+
+      - name: Build Release
+        run: cmake --build --preset release --parallel 2
+
+      - name: Create Windows packages
+        if: matrix.generator == 'windows'
+        shell: pwsh
+        run: |
+          cpack --config build/release/CPackConfig.cmake -C Release -G ZIP
+          cpack --config build/release/CPackConfig.cmake -C Release -G NSIS
+
+      - name: Create macOS packages
+        if: matrix.generator == 'macos'
+        run: |
+          cpack --config build/release/CPackConfig.cmake -C Release -G DragNDrop
+          cpack --config build/release/CPackConfig.cmake -C Release -G TGZ
+
+      - name: Create Linux packages
+        if: matrix.generator == 'linux'
+        run: |
+          cpack --config build/release/CPackConfig.cmake -C Release -G TGZ
+          cpack --config build/release/CPackConfig.cmake -C Release -G DEB
+          cpack --config build/release/CPackConfig.cmake -C Release -G RPM
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nudglet-${{ matrix.generator }}
+          path: |
+            *.zip
+            *.exe
+            *.dmg
+            *.tar.gz
+            *.deb
+            *.rpm
+          if-no-files-found: error
