@@ -90,8 +90,9 @@ struct AudioGapInspectorReport {
     // Set when FFmpeg decoded a compressed or otherwise unsupported WAVE input to PCM for analysis.
     std::string source_codec;
     bool decoded_from_media{};
-    // Trim previews can be calculated for decoded media, but a new WAV export is only safe when
-    // the source bytes are supported PCM in a RIFF/WAVE container accepted by the trim writer.
+    // Trim previews can be calculated for decoded media, but a new WAVE export is only safe when
+    // the source bytes use a supported native RIFF, RIFX, or RF64 PCM/float layout accepted by
+    // the trim writer.
     bool trim_output_supported{true};
     AudioSampleEncoding sample_encoding{AudioSampleEncoding::pcm_signed};
     std::uint16_t bits_per_sample{};
@@ -114,7 +115,10 @@ struct AudioGapInspectorReport {
 // memory-backed FFmpeg audio decoder. Decoder availability depends on the linked FFmpeg build;
 // decoded media is limited to 32 MiB input, 192 MiB PCM output, 8 million frames, 10 minutes, and
 // the decoder's packet limit. Findings and trim previews never modify, rewrite, or encode the input.
-// Trimmed WAV export is available only for supported RIFF/WAVE PCM or IEEE-float sources.
+// A trim copy can preserve supported RIFF, RIFX, and RF64 chunks without re-encoding: repeated
+// format chunks must match byte-for-byte, and frame-aligned RIFF/RIFX data chunks are treated as
+// one stream. RF64 trim output supports its single ds64-described data chunk; unsupported or
+// ambiguous layouts do not receive an export preview.
 [[nodiscard]] OperationResult<AudioGapInspectorReport>
 inspect_audio_gaps(std::string_view bytes, const AudioGapInspectorOptions& options = {},
                    std::stop_token cancellation = {});
