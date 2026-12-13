@@ -77,8 +77,7 @@ public:
         if (ready_) return E_UNEXPECTED;
         status_ = status;
         flags_ = flags;
-        sample_.Reset();
-        if (sample != nullptr) sample_.Reset(sample);
+        sample_ = sample;
         ready_ = true;
         condition_.notify_all();
         return S_OK;
@@ -174,7 +173,7 @@ public:
                 return OperationError{OperationErrorCode::unsupported,
                     "The camera changed its video format during scanning. Restart the scan after selecting a stable device mode."};
             if (!sample) continue;
-            return copy_frame(*sample, cancellation);
+            return copy_frame(*sample.Get(), cancellation);
         }
     }
 
@@ -413,7 +412,7 @@ make_native_local_camera_frame_source() {
     }
     result->mark_com_initialized(runtime.com_initialized);
     runtime.transferred = true;
-    std::unique_ptr<LocalCameraFrameSource> base = std::move(result);
+    std::unique_ptr<LocalDropCameraFrameSource> base = std::move(result);
     return std::move(base);
 }
 
