@@ -37,6 +37,9 @@ enum class PdfFormDoctorFindingKind {
     widget_missing_page_annotation,
     appearance_missing,
     appearance_malformed,
+    appearance_normal_missing,
+    appearance_stream_missing_for_value,
+    appearance_resources_missing,
     appearance_structure_unknown,
     appearance_freshness_unknown,
     need_appearances_enabled,
@@ -142,8 +145,10 @@ struct PdfFormDoctorReport {
 };
 
 // Read-only qpdf inspection of AcroForm field trees, widget appearances, page annotations,
-// actions, and simple local-link destinations. It does not execute actions, render appearance
-// streams, compare visual appearances to current field values, or contact external link targets.
+// actions, and simple local-link destinations. Appearance checks are structural only: normal
+// appearance presence, emptiness, and resource availability when a field value exists. It does not
+// execute actions, render or refresh appearance streams, compare visual appearances to current
+// field values, or contact external link targets.
 // Unknown or unsupported structures are reported as incomplete/unknown rather than treated as
 // valid. Cancellation is checked between qpdf operations; an active qpdf parse cannot be stopped.
 [[nodiscard]] OperationResult<PdfFormDoctorReport>
