@@ -38,7 +38,10 @@ using ObjectIdentity = std::pair<int, int>;
            options.maximum_tree_nodes > 0U && options.maximum_tree_nodes <= kPdfFontAuditorMaximumTreeNodes &&
            options.maximum_font_uses > 0U && options.maximum_font_uses <= kPdfFontAuditorMaximumFontUses &&
            options.maximum_form_depth <= kPdfFontAuditorMaximumFormDepth &&
-           options.maximum_findings > 0U && options.maximum_findings <= kPdfFontAuditorMaximumFindings;
+           options.maximum_findings > 0U && options.maximum_findings <= kPdfFontAuditorMaximumFindings &&
+           options.maximum_text_bytes_per_page > 0U &&
+           options.maximum_text_bytes_per_page <= kPdfFontAuditorMaximumTextBytesPerPage &&
+           options.maximum_text_bytes > 0U && options.maximum_text_bytes <= kPdfFontAuditorMaximumTextBytes;
 }
 
 void add_finding(PdfFontAuditorReport& report, const PdfFontAuditorOptions& options,
@@ -531,6 +534,199 @@ class Inspector {
     }
 };
 
+struct Utf8Tally {
+    std::size_t characters{};
+    std::size_t unusable{};
+};
+
+// Counts valid code points and unusable ones (invalid sequences, U+FFFD, NUL). A final incomplete
+// sequence is treated as truncation when the caller says the text may be cut, and as invalid
+// otherwise.
+[[nodiscard]] Utf8Tally tally_utf8(std::string_view text, bool may_be_truncated) {
+    Utf8Tally tally;
+    std::size_t index = 0U;
+    while (index < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[index]);
+        if (lead < 0x80U) {
+            ++tally.characters;
+            if (lead == 0U) ++tally.unusable;
+            ++index;
+            continue;
+        }
+        std::size_t length = 0U;
+        std::uint32_t code_point = 0U;
+        std::uint32_t minimum = 0U;
+        if ((lead & 0xe0U) == 0xc0U) {
+            length = 2U;
+            code_point = lead & 0x1fU;
+            minimum = 0x80U;
+        } else if ((lead & 0xf0U) == 0xe0U) {
+            length = 3U;
+            code_point = lead & 0x0fU;
+            minimum = 0x800U;
+        } else if ((lead & 0xf8U) == 0xf0U) {
+            length = 4U;
+            code_point = lead & 0x07U;
+            minimum = 0x1'0000U;
+        } else {
+            ++tally.unusable;
+            ++index;
+            continue;
+        }
+        if (length > text.size() - index) {
+            if (may_be_truncated) {
+                break;
+            }
+            ++tally.unusable;
+            break;
+        }
+        bool valid = true;
+        for (std::size_t offset = 1U; offset < length; ++offset) {
+            const auto continuation = static_cast<unsigned char>(text[index + offset]);
+            if ((continuation & 0xc0U) != 0x80U) {
+                valid = false;
+                break;
+            }
+            code_point = (code_point << 6U) | (continuation & 0x3fU);
+        }
+        if (!valid || code_point < minimum || code_point > 0x10ffffU ||
+            (code_point >= 0xd800U && code_point <= 0xdfffU)) {
+            ++tally.unusable;
+            ++index;
+            continue;
+        }
+        ++tally.characters;
+        if (code_point == 0xfffdU || code_point == 0U) ++tally.unusable;
+        index += length;
+    }
+    return tally;
+}
+
+// Counts provider-supplied page text without retaining it, then attributes text to font resources
+// by page exclusivity. Returns false when cancellation was observed.
+bool collect_text_evidence(const PdfFontAuditorOptions& options, std::stop_token cancellation,
+                           PdfFontAuditorReport& report) {
+    const auto& provider = *options.text_provider;
+    // Text coverage cannot be complete when page enumeration stopped early.
+    report.text_extraction_complete = report.page_tree_complete;
+
+    std::vector<std::size_t> font_uses_per_page(report.page_count + 1U, 0U);
+    for (const auto& use : report.font_uses) {
+        if (use.page_number > 0U && use.page_number <= report.page_count) {
+            ++font_uses_per_page[use.page_number];
+        }
+    }
+
+    std::size_t remaining_bytes = options.maximum_text_bytes;
+    for (std::size_t page = 1U; page <= report.page_count; ++page) {
+        if (cancellation.stop_requested()) return false;
+        if (remaining_bytes == 0U) {
+            report.text_pages_skipped_due_to_limit += report.page_count - page + 1U;
+            report.text_evidence_truncated = true;
+            report.text_extraction_complete = false;
+            break;
+        }
+
+        OperationResult<PdfFontPageText> page_result =
+            OperationError{OperationErrorCode::internal_error, "The page-text provider did not return a result."};
+        try {
+            page_result = provider.extract_page_text(static_cast<std::uint32_t>(page - 1U), cancellation);
+        } catch (...) {
+            // Record the page as failed instead of aborting the audit on provider code.
+            page_result = OperationError{OperationErrorCode::internal_error,
+                                         "The page-text provider threw an exception."};
+        }
+        if (cancellation.stop_requested()) return false;
+
+        ++report.text_pages_attempted;
+        PdfFontAuditorPageTextEvidence evidence;
+        evidence.page_number = page;
+        evidence.font_resource_uses = font_uses_per_page[page];
+        if (std::holds_alternative<OperationError>(page_result)) {
+            if (std::get<OperationError>(page_result).code == OperationErrorCode::cancelled) {
+                return false;
+            }
+            evidence.provider_failed = true;
+            ++report.text_pages_failed;
+            report.text_extraction_complete = false;
+            report.page_text_evidence.emplace_back(evidence);
+            continue;
+        }
+
+        auto page_text = std::move(std::get<PdfFontPageText>(page_result));
+        const std::size_t allowed =
+            std::min({page_text.text_utf8.size(), options.maximum_text_bytes_per_page, remaining_bytes});
+        if (allowed < page_text.text_utf8.size()) page_text.truncated = true;
+        if (page_text.truncated) {
+            report.text_evidence_truncated = true;
+            report.text_extraction_complete = false;
+        }
+        remaining_bytes -= allowed;
+
+        const auto tally = tally_utf8(std::string_view(page_text.text_utf8.data(), allowed),
+                                     page_text.truncated);
+        evidence.text_obtained = true;
+        evidence.text_truncated = page_text.truncated;
+        evidence.extracted_characters = tally.characters;
+        evidence.unusable_code_points = tally.unusable;
+        report.extracted_character_count += tally.characters;
+        report.unusable_code_point_count += tally.unusable;
+        report.character_extraction_performed = true;
+        if (tally.characters == 0U) {
+            ++report.text_pages_without_extractable_text;
+        } else {
+            ++report.text_pages_with_extractable_text;
+        }
+        report.page_text_evidence.emplace_back(evidence);
+    }
+
+    std::map<std::size_t, std::size_t> evidence_by_page;
+    for (std::size_t index = 0U; index < report.page_text_evidence.size(); ++index) {
+        evidence_by_page[report.page_text_evidence[index].page_number] = index;
+    }
+    for (auto& use : report.font_uses) {
+        const auto found = evidence_by_page.find(use.page_number);
+        if (found == evidence_by_page.end()) continue; // Page text was not attempted.
+        const auto& evidence = report.page_text_evidence[found->second];
+        if (evidence.provider_failed) {
+            use.text_extraction = PdfFontTextExtractionStatus::provider_failed;
+            ++report.font_uses_with_failed_text_extraction;
+        } else if (evidence.extracted_characters == 0U) {
+            use.text_extraction = PdfFontTextExtractionStatus::no_extractable_text_observed;
+            ++report.font_uses_without_extractable_text;
+        } else if (evidence.font_resource_uses == 1U) {
+            use.text_extraction =
+                PdfFontTextExtractionStatus::extractable_text_attributed_by_page_exclusivity;
+            use.attributed_extracted_characters = evidence.extracted_characters;
+            ++report.font_uses_with_attributed_text;
+        } else {
+            use.text_extraction = PdfFontTextExtractionStatus::text_present_but_unattributed;
+            ++report.font_uses_with_unattributed_text;
+        }
+    }
+
+    if (report.unusable_code_point_count > 0U) {
+        add_finding(report, options, PdfFontAuditorFindingKind::unusable_unicode_mapping_observed,
+                    PdfFontAuditorSeverity::warning,
+                    "Extracted page text contains " + std::to_string(report.unusable_code_point_count) +
+                        " code point(s) without a usable Unicode mapping (invalid UTF-8, U+FFFD, or NUL); "
+                        "per-font attribution is limited.");
+    }
+    if (!report.text_extraction_complete) {
+        std::string message{"Page text extraction was incomplete: "};
+        message.append(std::to_string(report.text_pages_failed))
+            .append(" failed page(s), ")
+            .append(std::to_string(report.text_pages_skipped_due_to_limit))
+            .append(" page(s) skipped at the text-byte limit");
+        if (!report.page_tree_complete) message.append(", page enumeration incomplete");
+        if (report.text_evidence_truncated) message.append(", text truncated");
+        message.push_back('.');
+        add_finding(report, options, PdfFontAuditorFindingKind::text_extraction_incomplete,
+                    PdfFontAuditorSeverity::warning, std::move(message));
+    }
+    return true;
+}
+
 } // namespace
 
 OperationResult<PdfFontAuditorReport>
@@ -546,6 +742,8 @@ inspect_pdf_fonts(std::span<const std::byte> pdf_bytes, const PdfFontAuditorOpti
     PdfFontAuditorReport report;
     report.input_bytes = pdf_bytes.size();
     report.resource_traversal_complete = true;
+    report.text_extraction_available =
+        options.text_provider != nullptr && static_cast<bool>(options.text_provider->extract_page_text);
     report.character_extraction_performed = false;
     report.unsupported_glyph_detection_performed = false;
     report.unicode_map_contents_validated = false;
@@ -599,6 +797,27 @@ inspect_pdf_fonts(std::span<const std::byte> pdf_bytes, const PdfFontAuditorOpti
                     PdfFontAuditorSeverity::warning,
                     "qpdf could not complete page-resource inspection because of an unclassified error.");
     }
+
+    if (report.text_extraction_available) {
+        try {
+            if (!collect_text_evidence(options, cancellation, report)) {
+                return cancelled();
+            }
+        } catch (const std::exception& error) {
+            report.text_extraction_complete = false;
+            add_finding(report, options, PdfFontAuditorFindingKind::text_extraction_incomplete,
+                        PdfFontAuditorSeverity::warning,
+                        std::string("Page-text collection stopped after an internal error: ") + error.what());
+        } catch (...) {
+            report.text_extraction_complete = false;
+            add_finding(report, options, PdfFontAuditorFindingKind::text_extraction_incomplete,
+                        PdfFontAuditorSeverity::warning,
+                        "Page-text collection stopped after an unclassified internal error.");
+        }
+    }
+    if (cancellation.stop_requested()) {
+        return cancelled();
+    }
     return report;
 }
 
@@ -609,6 +828,9 @@ const char* to_string(PdfFontAuditorFindingKind kind) noexcept {
     case PdfFontAuditorFindingKind::malformed_font_resource: return "malformed_font_resource";
     case PdfFontAuditorFindingKind::page_tree_incomplete: return "page_tree_incomplete";
     case PdfFontAuditorFindingKind::resource_traversal_incomplete: return "resource_traversal_incomplete";
+    case PdfFontAuditorFindingKind::unusable_unicode_mapping_observed:
+        return "unusable_unicode_mapping_observed";
+    case PdfFontAuditorFindingKind::text_extraction_incomplete: return "text_extraction_incomplete";
     case PdfFontAuditorFindingKind::qpdf_warning: return "qpdf_warning";
     case PdfFontAuditorFindingKind::parser_error: return "parser_error";
     }
@@ -663,6 +885,13 @@ const char* to_string(PdfFontGlyphCoverageStatus status) noexcept {
 const char* to_string(PdfFontTextExtractionStatus status) noexcept {
     switch (status) {
     case PdfFontTextExtractionStatus::unavailable: return "unavailable";
+    case PdfFontTextExtractionStatus::extractable_text_attributed_by_page_exclusivity:
+        return "extractable_text_attributed_by_page_exclusivity";
+    case PdfFontTextExtractionStatus::text_present_but_unattributed:
+        return "text_present_but_unattributed";
+    case PdfFontTextExtractionStatus::no_extractable_text_observed:
+        return "no_extractable_text_observed";
+    case PdfFontTextExtractionStatus::provider_failed: return "provider_failed";
     }
     return "unknown";
 }
