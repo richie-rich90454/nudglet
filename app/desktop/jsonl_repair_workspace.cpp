@@ -378,7 +378,7 @@ struct FileWriteResult {
     chooser.filter(output ? "JSON Lines files\t*.{jsonl,ndjson}\nAll files\t*"
                           : "JSON Lines files\t*.{jsonl,ndjson,json}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
