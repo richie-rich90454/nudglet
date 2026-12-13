@@ -553,7 +553,7 @@ private:
         coverage_->textsize(11);
         coverage_->readonly(1);
         coverage_->maximum_size(static_cast<int>(kMaximumDetailBytes));
-        coverage_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        coverage_->wrap(1);
         coverage_->value("No readiness report is available.");
 
         make_caption(left, y + 514, full, "Findings — select a row for full detail");
@@ -565,7 +565,7 @@ private:
         details_->textsize(11);
         details_->readonly(1);
         details_->maximum_size(static_cast<int>(kMaximumDetailBytes));
-        details_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        details_->wrap(1);
         details_->value("No findings are displayed until a package is validated.");
 
         bind(package_button_, Action::choose_package, 0U);
@@ -677,7 +677,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The native file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The native file picker could not open.");
             return;
         }
         const char* selected = chooser.filename();
@@ -698,7 +698,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The native file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The native file picker could not open.");
             return;
         }
         const char* selected = chooser.filename();
