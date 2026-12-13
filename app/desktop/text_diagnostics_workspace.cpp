@@ -217,7 +217,7 @@ Fl_Multiline_Input* make_text_area(int x, int y, int w, int h, std::size_t maxim
     input->textsize(13);
     input->maximum_size(static_cast<int>(maximum_bytes));
     input->readonly(read_only ? 1 : 0);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
@@ -231,7 +231,7 @@ Fl_Multiline_Input* make_text_area(int x, int y, int w, int h, std::size_t maxim
     chooser.filter("Text files\t*.txt\nMarkdown files\t*.md\nAll files\t*");
     const int result = chooser.show();
     if (result != 0) {
-        if (chooser.error() != 0) error_message = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error_message = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
