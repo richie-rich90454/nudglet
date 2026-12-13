@@ -21,6 +21,7 @@
 #include "nudglet/platform/private_temporary_workspace.h"
 #include "nudglet/platform/user_directories.h"
 #include "nudglet/workers/pdfium_worker_client.h"
+#include "nudglet/workers/tesseract_ocr_worker_client.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Browser.H>
@@ -47,11 +48,13 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <span>
 #include <stop_token>
@@ -76,6 +79,9 @@ constexpr std::size_t kMaximumPathBytes = 16U << 10U;
 constexpr std::size_t kMaximumManifestBytes = 1U << 20U;
 constexpr std::size_t kMaximumPasswordBytes = 4U << 10U;
 constexpr std::size_t kReadWriteChunkBytes = 1U << 20U;
+// OCR runs on a bounded private render of one page; the PDFium worker caps the same pixels.
+constexpr std::uint32_t kOcrRenderDpi = 200U;
+constexpr std::uint32_t kReviewRenderDpi = 96U;
 
 enum class Action {
     choose_source,
@@ -83,6 +89,9 @@ enum class Action {
     choose_worker,
     choose_password,
     clear_password,
+    choose_ocr_worker,
+    choose_tessdata,
+    ocr_settings_changed,
     preflight,
     redact,
     cancel,
@@ -165,6 +174,8 @@ struct PreparedState {
     pdf::TruePdfRedactionQpdfBackendOptions backend_options;
     pdf::TruePdfRedactionPdfInspection inspection;
     bool manifest_acknowledged_signature_invalidation{};
+    // Non-sensitive OCR counts and status only; recognized text never reaches this field.
+    std::string ocr_summary;
 
     PreparedState() = default;
     PreparedState(const PreparedState&) = delete;
@@ -465,12 +476,16 @@ struct PagePreviewData {
     std::vector<std::uint8_t> rgb24;
     std::uint32_t width{};
     std::uint32_t height{};
+    std::uint32_t dpi{};
     std::uint32_t page_number{};
     std::uint32_t page_count{};
+    // Embedded PDF text from this page; empty does not itself prove the page is image-only.
+    std::string text_utf8;
 };
 
 [[nodiscard]] std::variant<PagePreviewData, std::string> render_pinned_source_page(
-    const PreparedState& prepared, std::uint32_t page_number, std::stop_token cancellation) {
+    const PreparedState& prepared, std::uint32_t page_number, std::uint32_t dpi,
+    bool extract_embedded_text, std::stop_token cancellation) {
     if (prepared.inspection.source_facts.encrypted) {
         return std::string("The isolated PDFium page renderer does not accept passwords, so encrypted-source preview is unavailable.");
     }
@@ -503,30 +518,51 @@ struct PagePreviewData {
     worker_options.maximum_render_dimension = 4'096U;
     worker_options.maximum_render_pixels = 8U << 20U;
     workers::PdfiumWorkerClient client(std::move(worker_options));
+    const std::uint32_t page_index = page_number - 1U;
+    PagePreviewData result;
+    if (extract_embedded_text) {
+        auto text_result = client.extract_page_text(
+            pdf_path, page_index, "true-redaction-ocr-text-" + std::to_string(page_number),
+            cancellation);
+        if (const auto* failure = std::get_if<nudglet::OperationError>(&text_result)) {
+            static_cast<void>(failure);
+            return std::string(cancellation.stop_requested()
+                ? "Source page text extraction was canceled."
+                : "The isolated PDFium worker could not extract this source page's text completely.");
+        }
+        auto& page_text = std::get<workers::PdfiumPageText>(text_result);
+        if (page_text.page_index != page_index || page_text.page_count != prepared.inspection.page_count ||
+            page_text.input_bytes != prepared.source_bytes.size()) {
+            wipe_string(page_text.text_utf8);
+            return std::string("The isolated PDFium worker returned incomplete or mismatched page text.");
+        }
+        result.text_utf8 = std::move(page_text.text_utf8);
+    }
     auto artifact_result = workspace.allocate_file_path(platform::TemporaryArtifactKind::opaque);
     if (const auto* failure = std::get_if<nudglet::OperationError>(&artifact_result)) {
         static_cast<void>(failure);
         return std::string("A private page-render artifact path could not be allocated.");
     }
     const auto artifact = std::get<std::filesystem::path>(std::move(artifact_result));
-    const std::uint32_t page_index = page_number - 1U;
-    auto rendered = client.render_page_rgb24(pdf_path, page_index, 96U, artifact,
+    auto rendered = client.render_page_rgb24(pdf_path, page_index, dpi, artifact,
                                              "true-redaction-review-page-" + std::to_string(page_number),
                                              cancellation);
     if (const auto* failure = std::get_if<nudglet::OperationError>(&rendered)) {
         static_cast<void>(failure);
+        wipe_string(result.text_utf8);
         return std::string(cancellation.stop_requested()
             ? "Source page preview was canceled."
             : "The isolated PDFium worker could not render this source page completely.");
     }
     const auto& metadata = std::get<workers::PdfiumRenderedPage>(rendered);
     if (metadata.page_index != page_index || metadata.page_count != prepared.inspection.page_count ||
-        metadata.dpi != 96U || metadata.width_pixels == 0U || metadata.height_pixels == 0U ||
+        metadata.dpi != dpi || metadata.width_pixels == 0U || metadata.height_pixels == 0U ||
         metadata.width_pixels > 4'096U || metadata.height_pixels > 4'096U ||
         static_cast<std::size_t>(metadata.width_pixels) * metadata.height_pixels > (8U << 20U) ||
         metadata.row_stride_bytes != static_cast<std::size_t>(metadata.width_pixels) * 3U ||
         metadata.byte_count != metadata.row_stride_bytes * metadata.height_pixels ||
         metadata.byte_count > (8U << 20U) * 3U || metadata.artifact_path != artifact) {
+        wipe_string(result.text_utf8);
         return std::string("The isolated PDFium worker returned incomplete or out-of-bounds page data.");
     }
     std::error_code filesystem_error;
@@ -535,22 +571,27 @@ struct PagePreviewData {
         !std::filesystem::is_regular_file(artifact_status) ||
         std::filesystem::file_size(artifact, filesystem_error) != metadata.byte_count || filesystem_error ||
         metadata.byte_count > static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max())) {
+        wipe_string(result.text_utf8);
         return std::string("The isolated PDFium page render was missing or incomplete.");
     }
-    PagePreviewData result;
     result.width = metadata.width_pixels;
     result.height = metadata.height_pixels;
+    result.dpi = metadata.dpi;
     result.page_number = page_number;
     result.page_count = metadata.page_count;
     result.rgb24.resize(metadata.byte_count);
     std::ifstream input(artifact, std::ios::binary);
-    if (!input) return std::string("The private PDFium render could not be read back.");
+    if (!input) {
+        wipe_string(result.text_utf8);
+        return std::string("The private PDFium render could not be read back.");
+    }
     input.read(reinterpret_cast<char*>(result.rgb24.data()), static_cast<std::streamsize>(result.rgb24.size()));
     const bool read_ok = input.gcount() == static_cast<std::streamsize>(result.rgb24.size()) &&
                          input.peek() == std::char_traits<char>::eof();
     input.close();
     if (!read_ok || cancellation.stop_requested()) {
         wipe_pixels(result.rgb24);
+        wipe_string(result.text_utf8);
         return std::string(cancellation.stop_requested()
             ? "Source page preview was canceled while reading its private render."
             : "The private PDFium render could not be read back completely.");
@@ -558,9 +599,292 @@ struct PagePreviewData {
     auto cleaned = workspace.cleanup();
     if (std::holds_alternative<nudglet::OperationError>(cleaned)) {
         wipe_pixels(result.rgb24);
+        wipe_string(result.text_utf8);
         return std::string("Private source and render artifacts could not be cleaned up; the preview was discarded.");
     }
     return result;
+}
+
+struct OcrSettings {
+    std::filesystem::path worker;
+    std::filesystem::path tessdata;
+    std::vector<std::string> languages;
+};
+
+[[nodiscard]] bool valid_local_directory(const std::filesystem::path& path, std::string_view label,
+                                         std::string& error) {
+    if (path.empty() || !path.is_absolute() || path.filename().empty() ||
+        path.native().size() * sizeof(std::filesystem::path::value_type) > kMaximumPathBytes) {
+        error = std::string(label) + " path must be absolute and no longer than 16 KiB.";
+        return false;
+    }
+    if (remote_or_unclassified(path)) {
+        error = std::string(label) + " must be on a local drive.";
+        return false;
+    }
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) {
+        error = std::string(label) + " must be an ordinary local directory, not a symbolic link.";
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool parse_ocr_languages(std::string_view text, std::vector<std::string>& languages) {
+    languages.clear();
+    std::size_t start = 0U;
+    while (start <= text.size()) {
+        const auto comma = text.find(',', start);
+        const auto end = comma == std::string_view::npos ? text.size() : comma;
+        std::size_t first = start;
+        std::size_t last = end;
+        while (first < last && (text[first] == ' ' || text[first] == '\t')) ++first;
+        while (last > first && (text[last - 1U] == ' ' || text[last - 1U] == '\t')) --last;
+        if (first == last || languages.size() >= workers::kTesseractOcrWorkerMaximumLanguages) return false;
+        const std::string language(text.substr(first, last - first));
+        if (language.size() > workers::kTesseractOcrWorkerMaximumLanguageBytes) return false;
+        for (const char character : language) {
+            const auto byte = static_cast<unsigned char>(character);
+            if (!((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
+                  (byte >= '0' && byte <= '9') || character == '_' || character == '-'))
+                return false;
+        }
+        if (std::find(languages.begin(), languages.end(), language) != languages.end()) return false;
+        languages.push_back(language);
+        if (comma == std::string_view::npos) break;
+        start = comma + 1U;
+    }
+    return !languages.empty();
+}
+
+// Adapts the optional local Tesseract worker to the core's injectable OCR seam. It returns
+// bounded pixel rectangles only; recognized text is copied into them and wiped by the core.
+[[nodiscard]] pdf::TruePdfOcrPageCallback make_local_ocr_callback(
+    const OcrSettings& settings, const std::filesystem::path& private_root, std::uint32_t dpi) {
+    return [settings, private_root, dpi](const pdf::TruePdfOcrImagePage& page,
+                                        std::stop_token cancellation)
+        -> OperationResult<std::vector<pdf::TruePdfOcrTextRectangle>> {
+        using OcrError = nudglet::OperationError;
+        if (cancellation.stop_requested())
+            return OcrError{nudglet::OperationErrorCode::cancelled, "Local OCR was canceled."};
+        if (page.width_pixels == 0U || page.height_pixels == 0U ||
+            page.row_stride_bytes != static_cast<std::size_t>(page.width_pixels) * 3U ||
+            page.rgb24.size() != page.row_stride_bytes * page.height_pixels)
+            return OcrError{nudglet::OperationErrorCode::invalid_input,
+                            "The rendered page cannot be OCR'd."};
+        auto created_workspace = platform::PrivateTemporaryWorkspace::create(private_root);
+        if (std::holds_alternative<OcrError>(created_workspace))
+            return OcrError{nudglet::OperationErrorCode::io_error,
+                            "A private OCR workspace is unavailable."};
+        auto workspace = std::get<platform::PrivateTemporaryWorkspace>(std::move(created_workspace));
+        auto artifact_result = workspace.allocate_file_path(platform::TemporaryArtifactKind::opaque);
+        if (std::holds_alternative<OcrError>(artifact_result))
+            return OcrError{nudglet::OperationErrorCode::io_error,
+                            "A private OCR artifact path is unavailable."};
+        const auto artifact = std::get<std::filesystem::path>(std::move(artifact_result));
+        const auto bytes = std::span<const std::byte>{
+            reinterpret_cast<const std::byte*>(page.rgb24.data()), page.rgb24.size()};
+        std::string staging_error;
+        if (!write_private_snapshot(artifact, bytes, cancellation, staging_error))
+            return OcrError{nudglet::OperationErrorCode::io_error,
+                            "The OCR image could not be staged privately."};
+
+        nudglet::diagnostics::SearchablePdfPageGeometry geometry;
+        geometry.display_width_points =
+            static_cast<double>(page.width_pixels) * 72.0 / static_cast<double>(dpi);
+        geometry.display_height_points =
+            static_cast<double>(page.height_pixels) * 72.0 / static_cast<double>(dpi);
+        workers::TesseractOcrWorkerClientOptions client_options;
+        client_options.executable = settings.worker;
+        workers::TesseractOcrWorkerClient client(std::move(client_options));
+        auto recognized = client.recognize_rgb24_page(
+            artifact, page.width_pixels, page.height_pixels, page.row_stride_bytes, dpi,
+            settings.tessdata, geometry, settings.languages,
+            "true-redaction-ocr-page-" + std::to_string(page.page_number), {}, cancellation);
+        if (const auto* error = std::get_if<OcrError>(&recognized)) {
+            if (cancellation.stop_requested() ||
+                error->code == nudglet::OperationErrorCode::cancelled)
+                return OcrError{nudglet::OperationErrorCode::cancelled, "Local OCR was canceled."};
+            return OcrError{nudglet::OperationErrorCode::io_error,
+                            "Local OCR of the rendered page failed."};
+        }
+        auto& ocr_page = std::get<nudglet::diagnostics::SearchablePdfOcrPage>(recognized);
+        struct OcrBlockTextWiper {
+            std::vector<nudglet::diagnostics::SearchablePdfOcrBlock>& blocks;
+            ~OcrBlockTextWiper() {
+                for (auto& block : blocks) wipe_string(block.text);
+            }
+        } block_text_wiper{ocr_page.blocks};
+        if (ocr_page.state == nudglet::diagnostics::SearchablePdfOcrPageState::partial)
+            return OcrError{nudglet::OperationErrorCode::unsupported,
+                            "Local OCR returned only partial page coverage."};
+        if (ocr_page.state == nudglet::diagnostics::SearchablePdfOcrPageState::unavailable)
+            return OcrError{nudglet::OperationErrorCode::unsupported,
+                            "Local OCR is unavailable for this page."};
+        if (ocr_page.state == nudglet::diagnostics::SearchablePdfOcrPageState::failed)
+            return OcrError{nudglet::OperationErrorCode::io_error,
+                            "Local OCR failed for this page."};
+
+        std::vector<pdf::TruePdfOcrTextRectangle> rectangles;
+        rectangles.reserve(ocr_page.blocks.size());
+        const double scale = static_cast<double>(dpi) / 72.0;
+        for (const auto& block : ocr_page.blocks) {
+            pdf::TruePdfOcrTextRectangle rectangle;
+            rectangle.text = block.text;
+            rectangle.x_pixels = block.x_points * scale;
+            rectangle.y_pixels = block.y_points * scale;
+            rectangle.width_pixels = block.width_points * scale;
+            rectangle.height_pixels = block.height_points * scale;
+            rectangles.push_back(std::move(rectangle));
+        }
+        auto cleaned = workspace.cleanup();
+        if (std::holds_alternative<OcrError>(cleaned))
+            return OcrError{nudglet::OperationErrorCode::io_error,
+                            "Private OCR artifacts could not be cleaned up."};
+        return rectangles;
+    };
+}
+
+struct OcrDiscoveryOutcome {
+    std::string summary;
+    std::string error;
+};
+
+// Runs OCR target discovery for image-only pages that carry text selections and rewrites the
+// prepared selections only after every page succeeds. It reports counts and status, never text.
+[[nodiscard]] OcrDiscoveryOutcome apply_ocr_target_discovery(
+    PreparedState& prepared, const OcrSettings& settings, std::stop_token cancellation) {
+    OcrDiscoveryOutcome outcome;
+    const auto& facts = prepared.inspection.source_facts;
+    if (facts.encrypted) {
+        outcome.error =
+            "OCR target discovery is unavailable for an encrypted source because the isolated "
+            "PDFium renderer does not accept a password.";
+        return outcome;
+    }
+    const bool appearance_present =
+        std::any_of(facts.surfaces.begin(), facts.surfaces.end(), [](const auto& item) {
+            return item.surface == pdf::TruePdfRedactionSurface::rendered_page_appearance &&
+                   item.presence == pdf::TruePdfRedactionSurfacePresence::present;
+        });
+    if (!appearance_present) {
+        outcome.error =
+            "OCR target discovery requires the rendered page appearance surface, which preflight "
+            "did not find.";
+        return outcome;
+    }
+
+    std::set<std::uint32_t> candidate_pages;
+    std::size_t global_text_selections = 0U;
+    for (const auto& selection : prepared.selections) {
+        if (selection.kind != pdf::TruePdfRedactionSelectionKind::text) continue;
+        // OCR is page-based; a document-global literal stays with embedded-text matching.
+        if (selection.page_number) candidate_pages.insert(*selection.page_number);
+        else ++global_text_selections;
+    }
+    if (candidate_pages.empty()) {
+        outcome.summary =
+            "Image-target OCR is configured, but no page-scoped text selections need pixel-level discovery.";
+        return outcome;
+    }
+    if (candidate_pages.size() > pdf::kTruePdfRedactionMaximumOcrPages) {
+        outcome.error = "OCR target discovery would exceed the supported page count.";
+        return outcome;
+    }
+
+    std::vector<pdf::TruePdfRedactionSelection> generated;
+    std::set<std::string> matched_ids;
+    std::size_t image_only_pages = 0U;
+    std::size_t matched_rectangles = 0U;
+    std::size_t unmatched_image_pages = 0U;
+    for (const auto page_number : candidate_pages) {
+        if (cancellation.stop_requested()) {
+            outcome.error = "OCR target discovery was canceled.";
+            return outcome;
+        }
+        auto rendered =
+            render_pinned_source_page(prepared, page_number, kOcrRenderDpi, true, cancellation);
+        if (const auto* failure = std::get_if<std::string>(&rendered)) {
+            outcome.error = *failure;
+            return outcome;
+        }
+        auto data = std::get<PagePreviewData>(std::move(rendered));
+        struct PixelWiper {
+            std::vector<std::uint8_t>& pixels;
+            ~PixelWiper() { wipe_pixels(pixels); }
+        } pixel_wiper{data.rgb24};
+        struct EmbeddedTextWiper {
+            std::string& text;
+            ~EmbeddedTextWiper() { wipe_string(text); }
+        } embedded_text_wiper{data.text_utf8};
+        if (!data.text_utf8.empty()) continue;
+
+        ++image_only_pages;
+        pdf::TruePdfOcrTargetDiscoveryRequest request;
+        request.page_count = prepared.inspection.page_count;
+        request.selections = prepared.selections;
+        struct SelectionWiper {
+            std::vector<pdf::TruePdfRedactionSelection>& values;
+            ~SelectionWiper() { wipe_selections(values); }
+        } selection_wiper{request.selections};
+        request.selections.insert(request.selections.end(), generated.begin(), generated.end());
+        request.pages.push_back(pdf::TruePdfOcrImagePage{
+            page_number, data.width, data.height, static_cast<std::size_t>(data.width) * 3U,
+            std::span<const std::uint8_t>(data.rgb24.data(), data.rgb24.size())});
+        auto discovered = pdf::discover_ocr_redaction_targets(
+            request,
+            make_local_ocr_callback(settings, prepared.backend_options.private_temporary_root,
+                                    kOcrRenderDpi),
+            cancellation);
+        if (const auto* error = std::get_if<nudglet::OperationError>(&discovered)) {
+            if (cancellation.stop_requested() ||
+                error->code == nudglet::OperationErrorCode::cancelled)
+                outcome.error = "OCR target discovery was canceled.";
+            else if (error->code == nudglet::OperationErrorCode::unsupported)
+                outcome.error = "Image-target OCR is unavailable: " + error->message;
+            else
+                outcome.error = "OCR target discovery failed closed for page " +
+                                std::to_string(page_number) + ".";
+            return outcome;
+        }
+        auto& result = std::get<pdf::TruePdfOcrTargetDiscovery>(discovered);
+        matched_rectangles += result.matched_rectangle_count;
+        generated.insert(generated.end(),
+                         std::make_move_iterator(result.region_selections.begin()),
+                         std::make_move_iterator(result.region_selections.end()));
+        matched_ids.insert(result.matched_selection_ids.begin(), result.matched_selection_ids.end());
+        if (result.region_count == 0U) ++unmatched_image_pages;
+    }
+
+    const std::size_t generated_count = generated.size();
+    if (!generated.empty()) {
+        for (auto& selection : prepared.selections) {
+            if (selection.kind == pdf::TruePdfRedactionSelectionKind::text &&
+                matched_ids.contains(selection.id))
+                wipe_string(selection.selector_value);
+        }
+        std::erase_if(prepared.selections, [&matched_ids](const auto& selection) {
+            return selection.kind == pdf::TruePdfRedactionSelectionKind::text &&
+                   matched_ids.contains(selection.id);
+        });
+        prepared.selections.insert(prepared.selections.end(),
+                                   std::make_move_iterator(generated.begin()),
+                                   std::make_move_iterator(generated.end()));
+    }
+    outcome.summary = "Image-target OCR: " + std::to_string(image_only_pages) +
+                      " image-only page(s) examined, " + std::to_string(matched_rectangles) +
+                      " matched text rectangle(s), " + std::to_string(generated_count) +
+                      " region target(s) added.";
+    if (unmatched_image_pages != 0U) {
+        outcome.summary.append(" ").append(std::to_string(unmatched_image_pages))
+            .append(" image-only page(s) had no OCR match; unmatched text selections remain and may fail closed during redaction.");
+    }
+    if (global_text_selections != 0U) {
+        outcome.summary.append(" ").append(std::to_string(global_text_selections))
+            .append(" text selection(s) without a page were left to embedded-text matching.");
+    }
+    return outcome;
 }
 
 [[nodiscard]] bool valid_safe_id(std::string_view value) noexcept {
@@ -746,7 +1070,8 @@ struct PagePreviewData {
 
 [[nodiscard]] std::string source_preflight_summary(const pdf::TruePdfRedactionPdfInspection& inspection,
                                                     std::size_t source_bytes,
-                                                    bool manifest_signature_acknowledgment) {
+                                                    bool manifest_signature_acknowledgment,
+                                                    std::string_view ocr_summary) {
     const auto& facts = inspection.source_facts;
     std::string summary;
     summary.append("qpdf preflight: ").append(inspection.qpdf_warnings_free ? "no parser warnings" : "warnings reported")
@@ -777,6 +1102,9 @@ struct PagePreviewData {
         summary.append("\n\nPreflight limitations:");
         for (const auto& limitation : inspection.limitations)
             summary.append("\n• ").append(safe_text(limitation, 360U));
+    }
+    if (!ocr_summary.empty()) {
+        summary.append("\n\n").append(safe_text(ocr_summary, 1'200U));
     }
     summary.append("\n\nThe selection manifest is caller-reviewed input. Its evidence IDs are labels, not proof that a person visually selected each target.");
     return safe_text(summary, 16U << 10U);
@@ -1099,23 +1427,33 @@ private:
         clear_password_button_ = add_button(left + full - 144, y + 178, 144, "Clear password file", Action::clear_password);
         clear_password_button_->deactivate();
 
-        signature_ack_ = new Fl_Check_Button(left, y + 210, full, 24,
+        ocr_worker_button_ = add_button(left, y + 210, 142, "Choose OCR worker…", Action::choose_ocr_worker);
+        ocr_tessdata_button_ = add_button(left + 150, y + 210, 132, "Choose tessdata…", Action::choose_tessdata);
+        auto* languages_label = new Fl_Box(left + 292, y + 213, 68, 24, "Languages");
+        languages_label->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
+        languages_label->labelsize(11);
+        ocr_languages_input_ = new Fl_Input(left + 364, y + 210, 110, 30);
+        ocr_languages_input_->maximum_size(120);
+        ocr_languages_input_->textsize(11);
+        bind(ocr_languages_input_, Action::ocr_settings_changed);
+
+        signature_ack_ = new Fl_Check_Button(left, y + 244, full, 24,
             "I understand detected source signatures will be invalidated; this operation cannot re-sign the PDF");
         signature_ack_->deactivate();
         bind(signature_ack_, Action::signature_ack_changed);
 
-        preflight_button_ = add_button(left, y + 242, 176, "Preflight source & manifest", Action::preflight, true);
-        redact_button_ = add_button(left + 184, y + 242, 156, "Redact & verify", Action::redact, true);
+        preflight_button_ = add_button(left, y + 276, 176, "Preflight source & manifest", Action::preflight, true);
+        redact_button_ = add_button(left + 184, y + 276, 156, "Redact & verify", Action::redact, true);
         redact_button_->deactivate();
-        cancel_button_ = add_button(left + 348, y + 242, 82, "Cancel", Action::cancel);
+        cancel_button_ = add_button(left + 348, y + 276, 82, "Cancel", Action::cancel);
         cancel_button_->deactivate();
-        status_ = new Fl_Box(left + 438, y + 242, std::max(120, full - 438), 36,
+        status_ = new Fl_Box(left + 438, y + 276, std::max(120, full - 438), 36,
                              "No percentage progress is available from the local PDF workers.");
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         status_->labelsize(10);
 
-        const int tabs_y = y + 286;
-        const int tabs_height = height - 300;
+        const int tabs_y = y + 320;
+        const int tabs_height = height - 334;
         review_tabs_ = new Fl_Tabs(left, tabs_y, full, tabs_height);
         review_tabs_->begin();
         selections_tab_ = new Fl_Group(left, tabs_y + 23, full, tabs_height - 23, "Selections");
@@ -1213,6 +1551,8 @@ private:
         for (auto* widget : {static_cast<Fl_Widget*>(source_button_), static_cast<Fl_Widget*>(manifest_button_),
                              static_cast<Fl_Widget*>(worker_button_), static_cast<Fl_Widget*>(password_button_),
                              static_cast<Fl_Widget*>(clear_password_button_), static_cast<Fl_Widget*>(preflight_button_),
+                             static_cast<Fl_Widget*>(ocr_worker_button_), static_cast<Fl_Widget*>(ocr_tessdata_button_),
+                             static_cast<Fl_Widget*>(ocr_languages_input_),
                              static_cast<Fl_Widget*>(previous_page_button_), static_cast<Fl_Widget*>(next_page_button_),
                              static_cast<Fl_Widget*>(page_preview_button_), static_cast<Fl_Widget*>(page_number_input_)}) {
             if (enabled) widget->activate(); else widget->deactivate();
@@ -1428,6 +1768,31 @@ private:
         invalidate_inputs("Password file cleared. Prior source facts and candidate were cleared.");
     }
 
+    void choose_ocr_worker() {
+#if defined(_WIN32)
+        constexpr const char* filter = "OCR worker\tnudglet-worker-ocr.exe\nExecutable files\t*.exe\nAll files\t*";
+#else
+        constexpr const char* filter = "OCR worker\tnudglet-worker-ocr\nAll files\t*";
+#endif
+        const auto path = choose_file(Fl_Native_File_Chooser::BROWSE_FILE,
+                                      "Choose the separately installed local OCR worker", filter);
+        if (!path) return;
+        std::string error;
+        if (!valid_regular_local_path(*path, "OCR worker", error)) { set_status(error); return; }
+        ocr_worker_path_ = *path;
+        invalidate_inputs("OCR worker changed. Prior preflight, candidate, and review acknowledgments were cleared.");
+    }
+
+    void choose_tessdata() {
+        const auto path = choose_file(Fl_Native_File_Chooser::BROWSE_DIRECTORY,
+                                      "Choose a local Tesseract tessdata folder", nullptr);
+        if (!path) return;
+        std::string error;
+        if (!valid_local_directory(*path, "Tessdata folder", error)) { set_status(error); return; }
+        tessdata_path_ = *path;
+        invalidate_inputs("Tessdata folder changed. Prior preflight, candidate, and review acknowledgments were cleared.");
+    }
+
     void preflight() {
         if (source_path_.empty() || manifest_path_.empty() || worker_path_.empty()) {
             set_status("Choose a source PDF, selection manifest, and separately installed PDFium worker first.");
@@ -1435,6 +1800,17 @@ private:
         }
         if (worker_path_ == source_path_ || worker_path_ == manifest_path_) {
             set_status("The PDFium worker must be a separate executable file.");
+            return;
+        }
+        const auto ocr_worker = ocr_worker_path_;
+        const auto ocr_tessdata = tessdata_path_;
+        const std::string ocr_languages_text =
+            ocr_languages_input_->value() == nullptr ? std::string{} : std::string(ocr_languages_input_->value());
+        const bool any_ocr_setting =
+            !ocr_worker.empty() || !ocr_tessdata.empty() || !ocr_languages_text.empty();
+        if (any_ocr_setting &&
+            (ocr_worker.empty() || ocr_tessdata.empty() || ocr_languages_text.empty())) {
+            set_status("Local OCR needs an OCR worker, a tessdata folder, and at least one installed language ID; clear all three to continue without OCR.");
             return;
         }
         clear_prepared();
@@ -1446,12 +1822,32 @@ private:
         const auto manifest = manifest_path_;
         const auto worker = worker_path_;
         const auto password_file = password_path_;
-        launch([source, manifest, worker, password_file](std::stop_token token) {
+        launch([source, manifest, worker, password_file, ocr_worker, ocr_tessdata, ocr_languages_text](std::stop_token token) {
             Completion completion;
             std::string worker_error;
             if (!valid_regular_local_path(worker, "PDFium worker", worker_error)) {
                 completion.status = std::move(worker_error);
                 return completion;
+            }
+            std::optional<OcrSettings> ocr_settings;
+            if (!ocr_worker.empty()) {
+                std::string ocr_error;
+                if (!valid_regular_local_path(ocr_worker, "OCR worker", ocr_error)) {
+                    completion.status = std::move(ocr_error);
+                    return completion;
+                }
+                if (!valid_local_directory(ocr_tessdata, "Tessdata folder", ocr_error)) {
+                    completion.status = std::move(ocr_error);
+                    return completion;
+                }
+                OcrSettings settings;
+                settings.worker = ocr_worker;
+                settings.tessdata = ocr_tessdata;
+                if (!parse_ocr_languages(ocr_languages_text, settings.languages)) {
+                    completion.status = "Enter 1-16 installed Tesseract language IDs separated by commas.";
+                    return completion;
+                }
+                ocr_settings = std::move(settings);
             }
             auto source_read = read_bounded_file(source, pdf::kTruePdfRedactionQpdfMaximumInputBytes,
                                                  token, "Source PDF");
@@ -1501,7 +1897,17 @@ private:
             prepared.backend_options = std::move(options);
             prepared.inspection = std::get<pdf::TruePdfRedactionPdfInspection>(std::move(inspected));
             prepared.manifest_acknowledged_signature_invalidation = parsed.acknowledge_signature_invalidation;
-            completion.status = "Preflight completed. Review every masked selection and the source coverage before redacting.";
+            if (ocr_settings) {
+                auto ocr_outcome = apply_ocr_target_discovery(prepared, *ocr_settings, token);
+                prepared.ocr_summary = std::move(ocr_outcome.summary);
+                if (!ocr_outcome.error.empty()) {
+                    completion.status = std::move(ocr_outcome.error);
+                    return completion;
+                }
+            }
+            completion.status = prepared.ocr_summary.empty()
+                ? "Preflight completed. Review every masked selection and the source coverage before redacting."
+                : "Preflight completed with image-target OCR. Review every masked selection and the source coverage before redacting.";
             completion.prepared.emplace(std::move(prepared));
             return completion;
         }, BusyStage::preflight,
@@ -1627,6 +2033,11 @@ private:
         case Action::choose_worker: choose_worker(); break;
         case Action::choose_password: choose_password(); break;
         case Action::clear_password: clear_password_file(); break;
+        case Action::choose_ocr_worker: choose_ocr_worker(); break;
+        case Action::choose_tessdata: choose_tessdata(); break;
+        case Action::ocr_settings_changed:
+            invalidate_inputs("OCR languages changed. Prior preflight, candidate, and review acknowledgments were cleared.");
+            break;
         case Action::preflight: preflight(); break;
         case Action::redact: start_redaction(); break;
         case Action::cancel:
@@ -1660,7 +2071,7 @@ private:
         if (!prepared_) return;
         preflight_summary_->value(source_preflight_summary(
             prepared_->inspection, prepared_->source_bytes.size(),
-            prepared_->manifest_acknowledged_signature_invalidation).c_str());
+            prepared_->manifest_acknowledged_signature_invalidation, prepared_->ocr_summary).c_str());
         selections_->clear();
         for (const auto& selection : prepared_->selections) {
             const auto row = selection_row(selection);
@@ -1775,7 +2186,8 @@ private:
             Completion completion;
             completion.page_preview_finished = true;
             try {
-                auto rendered = render_pinned_source_page(operation, page_number, token);
+                auto rendered = render_pinned_source_page(operation, page_number, kReviewRenderDpi,
+                                                          false, token);
                 if (auto* error = std::get_if<std::string>(&rendered)) {
                     completion.status = std::move(*error);
                 } else {
@@ -1863,7 +2275,9 @@ private:
         page_preview_box_->redraw();
         current_preview_page_ = page_number;
         page_preview_status_->copy_label(("Source page " + std::to_string(page_number) + " of " +
-            std::to_string(page_count) + " — isolated PDFium render at 96 DPI. The preview is for human review; OCR and selector proof are unavailable.").c_str());
+            std::to_string(page_count) + " — isolated PDFium render at " +
+            std::to_string(kReviewRenderDpi) +
+            " DPI. The preview is for human review; OCR and selector proof are unavailable.").c_str());
     }
 
     void show_verified_report() {
@@ -1883,6 +2297,8 @@ private:
     Fl_Button* worker_button_{};
     Fl_Button* password_button_{};
     Fl_Button* clear_password_button_{};
+    Fl_Button* ocr_worker_button_{};
+    Fl_Button* ocr_tessdata_button_{};
     Fl_Button* preflight_button_{};
     Fl_Button* redact_button_{};
     Fl_Button* cancel_button_{};
@@ -1900,6 +2316,7 @@ private:
     Fl_Box* page_preview_box_{};
     Fl_Box* page_preview_status_{};
     Fl_Input* page_number_input_{};
+    Fl_Input* ocr_languages_input_{};
     Fl_Check_Button* signature_ack_{};
     Fl_Check_Button* review_selections_{};
     Fl_Check_Button* output_review_{};
@@ -1917,6 +2334,8 @@ private:
     std::filesystem::path source_path_;
     std::filesystem::path manifest_path_;
     std::filesystem::path worker_path_;
+    std::filesystem::path ocr_worker_path_;
+    std::filesystem::path tessdata_path_;
     std::optional<std::filesystem::path> password_path_;
     std::filesystem::path output_path_;
     std::optional<PreparedState> prepared_;
