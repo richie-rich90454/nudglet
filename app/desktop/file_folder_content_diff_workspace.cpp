@@ -490,7 +490,7 @@ private:
             chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
             chooser.options(0);
             if (chooser.show() != 0) {
-                if (chooser.error() != 0) {
+                if (chooser.errmsg() != nullptr) {
                     set_status("The local directory chooser could not open.");
                 }
                 return;
