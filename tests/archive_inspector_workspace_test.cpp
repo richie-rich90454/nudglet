@@ -418,8 +418,8 @@ TEST_CASE("Archive Inspector never replaces a selected extraction destination") 
     CHECK(read_file(existing_path) == "pre-existing user data");
     CHECK_FALSE(std::filesystem::exists(harness.directory.path() / "escape.txt"));
     REQUIRE(summary->value() != nullptr);
-    CHECK(std::string_view(summary->value()).find("already exists") != std::string_view::npos ||
-          std::string_view(summary->value()).find("existing") != std::string_view::npos);
+    CHECK((std::string_view(summary->value()).find("already exists") != std::string_view::npos ||
+           std::string_view(summary->value()).find("existing") != std::string_view::npos));
 }
 
 TEST_CASE("Archive Inspector returns bounded read and inspection failures without listing entries") {
