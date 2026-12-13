@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <type_traits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,7 +76,7 @@ OperationResult<std::vector<ScrollCaptureDisplay>> enumerate_displays() {
 }
 
 OperationResult<void*> require_interactive_default_desktop() {
-    using DesktopHandle = std::unique_ptr<void, decltype(&CloseDesktop)>;
+    using DesktopHandle = std::unique_ptr<std::remove_pointer_t<HDESK>, decltype(&CloseDesktop)>;
     DesktopHandle desktop(OpenInputDesktop(0U, FALSE, DESKTOP_READOBJECTS), &CloseDesktop);
     if (!desktop) {
         return win_error(OperationErrorCode::unsupported,
@@ -115,8 +116,8 @@ public:
 
         auto desktop_result = require_interactive_default_desktop();
         if (auto* error = std::get_if<OperationError>(&desktop_result)) return *error;
-        using DesktopHandle = std::unique_ptr<void, decltype(&CloseDesktop)>;
-        DesktopHandle desktop(std::get<void*>(desktop_result), &CloseDesktop);
+        using DesktopHandle = std::unique_ptr<std::remove_pointer_t<HDESK>, decltype(&CloseDesktop)>;
+        DesktopHandle desktop(static_cast<HDESK>(std::get<void*>(desktop_result)), &CloseDesktop);
         (void)desktop;
 
         auto displays_result = enumerate_displays();
