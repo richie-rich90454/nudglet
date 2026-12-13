@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Nudglet
+GenericName=Local-first utility suite
+Comment=Review and transform selected files with local utilities
+TryExec=Nudglet
+Exec=Nudglet
+Icon=org.nudglet.Nudglet
+Terminal=false
+StartupNotify=true
+StartupWMClass=Nudglet
+Categories=Utility;FileTools;
+Keywords=files;documents;media;diagnostics;local;privacy;
+DBusActivatable=false
