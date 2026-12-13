@@ -190,10 +190,11 @@ OperationResult<std::vector<std::uint8_t>> encode_raster_pdf(
     const auto object_count = 2U + pages.size() * 4U;
     std::vector<std::size_t> offsets(object_count + 1U, 0U);
     std::vector<std::uint8_t> output;
-    output.reserve(std::min(options.maximum_output_bytes, 64U << 10U));
+    output.reserve(std::min<std::size_t>(options.maximum_output_bytes, 64U << 10U));
     constexpr std::array<std::uint8_t, 15U> header{
         '%', 'P', 'D', 'F', '-', '1', '.', '7', '\n', '%', 0xe2U, 0xe3U, 0xcfU, 0xd3U, '\n'};
-    if (!append(output, header, options.maximum_output_bytes)) {
+    if (!append(output, std::string_view(reinterpret_cast<const char*>(header.data()), header.size()),
+                options.maximum_output_bytes)) {
         return fail(OperationErrorCode::io_error, "PDF output exceeds the configured byte limit.");
     }
     const auto begin_object = [&](std::size_t number) {
