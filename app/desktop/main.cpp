@@ -2248,7 +2248,8 @@ int main() {
     nudglet::desktop::RedirectChainAuditorWorkspace redirect_chain_auditor(*workspace_tabs);
     nudglet::desktop::ReleaseArtifactPreflightWorkspace release_artifact_preflight(*workspace_tabs);
     nudglet::desktop::SqlSchemaMigrationDiffWorkspace sql_schema_migration_diff(*workspace_tabs);
-    nudglet::desktop::ScreenToTableWorkspace screen_to_table(*workspace_tabs);
+    nudglet::desktop::ScreenToTableWorkspace screen_to_table(
+        *workspace_tabs, {.engine_manager = &engine_manager});
     auto table_rescue_pdfium = nudglet::desktop::make_table_rescue_pdfium_provider();
     nudglet::desktop::TableRescueWorkspaceProviders table_rescue_providers;
     table_rescue_providers.pdf_evidence = std::move(table_rescue_pdfium.evidence);
