@@ -1,0 +1,24 @@
+app-id: org.nudglet.Nudglet
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: Nudglet
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  # Several user-invoked diagnostics and Local Network Drop need network sockets.
+  # The application does not contact a service automatically at startup.
+  - --share=network
+  # The FLTK file chooser passes explicit host paths to existing file workflows;
+  # portals are not wired into these path-based workspaces yet.
+  - --filesystem=home
+modules:
+  - name: nudglet-installed-prefix
+    buildsystem: simple
+    build-commands:
+      - cp -a . /app/
+    sources:
+      - type: archive
+        path: flatpak-prefix.tar.gz
+        strip-components: 1
