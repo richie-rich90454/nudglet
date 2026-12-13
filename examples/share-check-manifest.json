@@ -1,0 +1,43 @@
+{
+  "files": [
+    {
+      "id": "document_1",
+      "text_surfaces": [
+        {
+          "id": "page_1",
+          "source": "document_text",
+          "text": "Contact: sample.person@example.test\nMailing address: 123 Example Road, Example City"
+        },
+        {
+          "id": "comment_1",
+          "source": "comment",
+          "text": "Please call +1 415 555 0132 before sharing this draft."
+        }
+      ],
+      "metadata": [
+        {
+          "id": "metadata_1",
+          "name": "GPSLatitude",
+          "value": "37.7749",
+          "hidden": false
+        },
+        {
+          "id": "metadata_2",
+          "name": "UserComment",
+          "value": "Confidential project note",
+          "hidden": true
+        }
+      ],
+      "structure": {
+        "gps_metadata_present": true,
+        "comments_present": true,
+        "hidden_metadata_present": true,
+        "hidden_text_present": false,
+        "embedded_attachment_count": 1,
+        "metadata_inspection_complete": true,
+        "structure_inspection_complete": true,
+        "text_extraction_complete": true
+      }
+    }
+  ]
+}
