@@ -9097,6 +9097,9 @@ int main(int argc, char** argv) {
     std::string upload_manifest_path;
     std::string upload_file_path;
     std::string upload_extension_copy_output;
+    bool upload_check_json = false;
+    upload_check_command->add_flag("--json", upload_check_json,
+        "Request the structured JSON report (this command always emits JSON).");
     upload_check_command->add_option("--manifest", upload_manifest_path,
         "Bounded JSON profile and observation manifest.")->required();
     upload_check_command->add_option("--file", upload_file_path,
@@ -9454,6 +9457,7 @@ int main(int argc, char** argv) {
                 ? "Only independently verified byte-for-byte extension copies are supported; conversion and other repairs remain unavailable."
                 : "Caller-facts manifests are read-only; select a local file to inspect signature-supported extension-copy options.");
         std::cout << json{{"schema_version", 1}, {"profile_id", report.profile_id},
+            {"json_requested", upload_check_json},
             {"profile_checks_complete", report.profile_checks_complete}, {"profile_compliant", report.profile_compliant},
             {"source_data_mutated", report.source_data_mutated}, {"issues_truncated", report.issues_truncated},
             {"availability", std::move(availability)}, {"issues", std::move(issues)},
