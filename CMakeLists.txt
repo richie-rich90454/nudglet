@@ -665,7 +665,6 @@ if(NUDGLET_BUILD_TESTS)
         tests/screen_table_tesseract_ocr_test.cpp
         tests/scan_batch_deskewer_test.cpp
         tests/scan_batch_deskewer_pdf_test.cpp
-        tests/scan_batch_deskewer_output_test.cpp
         tests/share_check_test.cpp
         tests/share_check_extraction_backend_test.cpp
         tests/visual_difference_alignment_workspace_test.cpp
@@ -791,6 +790,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/cross_device_handoff_workspace_test.cpp
         tests/json_schema_workbench_workspace_test.cpp
         tests/quick_capture_shelf_workspace_test.cpp
+        tests/scan_batch_deskewer_output_test.cpp
         tests/scan_batch_deskewer_workspace_test.cpp
         tests/scroll_capture_stitcher_workspace_test.cpp
         tests/loudness_clipping_auditor_workspace_test.cpp
