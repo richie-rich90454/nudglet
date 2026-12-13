@@ -423,7 +423,35 @@ constexpr std::size_t kMaximumInputBytes = 1U << 20U;
                                   ? path_argument(invocation.inputs, "file")
                                   : std::string{};
             std::vector<std::string> arguments;
-            if (invocation.operation_id == "nudglet.capability.014")
+            if (invocation.operation_id == "nudglet.capability.021") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file"}))
+                    invalid("Image Metadata & Privacy Auditor accepts only its required image file.");
+                // This CLI command only creates an in-memory preview unless an explicit write option is given.
+                // The workflow adapter deliberately supplies no removal, correction, or output arguments.
+                arguments = {"image", "metadata-audit", file};
+            }
+            else if (invocation.operation_id == "nudglet.capability.025") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file", "expected_space"}))
+                    invalid("ICC Color Profile Inspector accepts only a profile and optional expected color space.");
+                const auto expected_space = optional_text_argument(invocation.inputs, "expected_space");
+                if (expected_space && *expected_space != "gray" && *expected_space != "rgb" &&
+                    *expected_space != "cmyk" && *expected_space != "indexed" && *expected_space != "ycbcr" &&
+                    *expected_space != "lab" && *expected_space != "other" && *expected_space != "unknown")
+                    invalid("ICC expected_space must be gray, rgb, cmyk, indexed, ycbcr, lab, other, or unknown.");
+                arguments = {"image", "color-profile", "inspect", file, "--json"};
+                if (expected_space) arguments.insert(arguments.end(), {"--expected-space", *expected_space});
+            }
+            else if (invocation.operation_id == "nudglet.capability.027") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file"}))
+                    invalid("Image Format Compatibility Doctor accepts only its required image file.");
+                arguments = {"image", "compatibility", file, "--json"};
+            }
+            else if (invocation.operation_id == "nudglet.capability.028") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file"}))
+                    invalid("Animated Image Integrity accepts only its required image file.");
+                arguments = {"image", "animation-integrity", file, "--json"};
+            }
+            else if (invocation.operation_id == "nudglet.capability.014")
                 arguments = {"pdf", "inspect-structure", file};
             else if (invocation.operation_id == "nudglet.capability.018")
                 arguments = {"pdf", "audit-fonts", file};
@@ -605,11 +633,18 @@ constexpr std::size_t kMaximumInputBytes = 1U << 20U;
             if (result.standard_output.size() > kWorkflowComposerMaximumTextBytes)
                 return nudglet::OperationError{nudglet::OperationErrorCode::unsupported,
                                                "The registered operation report exceeded the workflow text limit."};
-            const auto report = json::parse(result.standard_output, nullptr, false);
+            auto report = json::parse(result.standard_output, nullptr, false);
             if (report.is_discarded() || !report.is_object() || report.contains("error"))
                 return nudglet::OperationError{nudglet::OperationErrorCode::internal_error,
                                                "The registered operation did not return structured JSON."};
-            return WorkflowValueMap{{"report_json", WorkflowText{result.standard_output}},
+            // Animation reports contain the selected input path. Do not copy that local path into
+            // persisted workflow history or downstream workflow outputs.
+            auto report_text = result.standard_output;
+            if (invocation.operation_id == "nudglet.capability.028") {
+                report.erase("input_path");
+                report_text = report.dump(2);
+            }
+            return WorkflowValueMap{{"report_json", WorkflowText{report_text}},
                                     {"exit_code", WorkflowNumber{static_cast<double>(result.exit_code)}}};
         } catch (const std::exception& error) {
             return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input, error.what()};
