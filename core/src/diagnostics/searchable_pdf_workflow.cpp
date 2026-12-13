@@ -357,10 +357,11 @@ class TemporaryDirectory final {
                                     FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         const auto code = ::GetLastError();
-        return {code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND ? OperationErrorCode::not_found
-                : code == ERROR_ACCESS_DENIED ? OperationErrorCode::permission_denied
-                                               : OperationErrorCode::io_error,
-                "A required local file could not be opened safely."};
+        return OperationError{code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND
+                                   ? OperationErrorCode::not_found
+                                   : code == ERROR_ACCESS_DENIED ? OperationErrorCode::permission_denied
+                                                                : OperationErrorCode::io_error,
+                               "A required local file could not be opened safely."};
     }
     BY_HANDLE_FILE_INFORMATION before{};
     if (!::GetFileInformationByHandle(file, &before) ||
@@ -476,10 +477,11 @@ class TemporaryDirectory final {
                                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         const auto code = ::GetLastError();
-        return {code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS ? OperationErrorCode::invalid_input
-                : code == ERROR_ACCESS_DENIED ? OperationErrorCode::permission_denied
-                                               : OperationErrorCode::io_error,
-                "A new private searchable-PDF artifact could not be created."};
+        return OperationError{code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS
+                                   ? OperationErrorCode::invalid_input
+                                   : code == ERROR_ACCESS_DENIED ? OperationErrorCode::permission_denied
+                                                                : OperationErrorCode::io_error,
+                               "A new private searchable-PDF artifact could not be created."};
     }
     std::size_t offset = 0U;
     bool okay = true;
@@ -731,10 +733,11 @@ class TemporaryDirectory final {
 #if defined(_WIN32)
     if (!::MoveFileExW(staged.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
         const auto code = ::GetLastError();
-        return {code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS ? OperationErrorCode::invalid_input
-                : code == ERROR_ACCESS_DENIED ? OperationErrorCode::permission_denied
-                                               : OperationErrorCode::io_error,
-                "The verified PDF could not be published without replacing an existing file."};
+        return OperationError{code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS
+                                   ? OperationErrorCode::invalid_input
+                                   : code == ERROR_ACCESS_DENIED ? OperationErrorCode::permission_denied
+                                                                : OperationErrorCode::io_error,
+                               "The verified PDF could not be published without replacing an existing file."};
     }
 #else
     const auto parent_fd = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
