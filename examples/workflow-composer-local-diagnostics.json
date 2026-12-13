@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "workflow_id": "local-media-and-mail-diagnostics",
+  "name": "Local media and mail diagnostics",
+  "inputs": [
+    { "name": "media_file", "type": "file_path", "required": true },
+    { "name": "header_file", "type": "file_path", "required": true }
+  ],
+  "steps": [
+    {
+      "type": "operation",
+      "step_id": "loudness",
+      "operation_id": "nudglet.capability.085",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "media_file" } },
+        "source": { "literal": { "type": "text", "value": "media" } }
+      },
+      "on_failure": "continue_independent_steps"
+    },
+    {
+      "type": "operation",
+      "step_id": "compatibility",
+      "operation_id": "nudglet.capability.086",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "media_file" } },
+        "target": { "literal": { "type": "text", "value": "mp4" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "container-triage",
+      "operation_id": "nudglet.capability.089",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "media_file" } }
+      }
+    },
+    {
+      "type": "operation",
+      "step_id": "email-authentication",
+      "operation_id": "nudglet.capability.096",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "header_file" } }
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "loudness_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "loudness", "output_name": "report_json" },
+      "required": false
+    },
+    {
+      "name": "compatibility_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "compatibility", "output_name": "report_json" }
+    },
+    {
+      "name": "container_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "container-triage", "output_name": "report_json" }
+    },
+    {
+      "name": "email_authentication_report",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "email-authentication", "output_name": "report_json" }
+    }
+  ]
+}
