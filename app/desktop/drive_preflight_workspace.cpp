@@ -428,7 +428,7 @@ private:
         coverage_->textsize(11);
         coverage_->readonly(1);
         coverage_->maximum_size(static_cast<int>(kMaximumDetailBytes));
-        coverage_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        coverage_->wrap(1);
         coverage_->value("No report available. The analysis is local and read-only.");
 
         make_caption(left, y + 460, full,
@@ -442,7 +442,7 @@ private:
         details_->textsize(11);
         details_->readonly(1);
         details_->maximum_size(static_cast<int>(kMaximumDetailBytes));
-        details_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        details_->wrap(1);
         details_->value("A preflight only reports compatibility concerns. It never changes files.");
 
         bind(browse_button_, Action::choose_directory, 0U);
@@ -650,7 +650,7 @@ private:
             chooser.options(0);
             const int result = chooser.show();
             if (result != 0) {
-                if (chooser.error() != 0) set_status("The native directory picker could not open.");
+                if (chooser.errmsg() != nullptr) set_status("The native directory picker could not open.");
                 return;
             }
             const char* selected = chooser.filename();
@@ -696,7 +696,7 @@ private:
             chooser.options(0);
             const int result = chooser.show();
             if (result != 0) {
-                if (chooser.error() != 0) set_status("The native destination directory picker could not open.");
+                if (chooser.errmsg() != nullptr) set_status("The native destination directory picker could not open.");
                 return;
             }
             const char* selected = chooser.filename();
