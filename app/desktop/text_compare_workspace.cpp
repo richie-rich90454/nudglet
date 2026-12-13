@@ -105,7 +105,7 @@ using IdResult = std::variant<std::vector<std::size_t>, std::string>;
     chooser.options(0);
     chooser.filter("Text files\t*.{txt,md,markdown,csv,json,xml,html,log}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* name = chooser.filename();
@@ -510,7 +510,7 @@ Fl_Multiline_Input* text_area(int x, int y, int width, int height,
     result->textsize(12);
     result->maximum_size(static_cast<int>(max_bytes));
     result->readonly(read_only ? 1 : 0);
-    result->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    result->wrap(1);
     return result;
 }
 
@@ -667,9 +667,10 @@ private:
         bind(accept_all_, Action::accept_all); bind(reject_all_, Action::reject_all);
         bind(selective_preview_, Action::selective_preview); bind(copy_compare_, Action::copy_compare);
         bind(export_compare_, Action::export_compare);
-        for (auto* widget : {static_cast<Fl_Widget*>(compare_open_[0]), compare_open_[1], compare_button_,
-                             compare_granularity_, compare_gap_, accept_all_, reject_all_, selective_preview_,
-                             copy_compare_, export_compare_, change_ids_, group_ids_, compare_preview_})
+        for (Fl_Widget* widget : std::initializer_list<Fl_Widget*>{
+                 compare_open_[0], compare_open_[1], compare_button_, compare_granularity_, compare_gap_,
+                 accept_all_, reject_all_, selective_preview_, copy_compare_, export_compare_, change_ids_,
+                 group_ids_, compare_preview_})
             lockable(widget);
         copy_compare_->deactivate(); export_compare_->deactivate();
     }
@@ -887,7 +888,9 @@ private:
         if (const auto* issue = std::get_if<std::string>(&groups_result)) { status(*issue); return; }
         auto changes = std::get<std::vector<std::size_t>>(std::move(changes_result));
         auto groups = std::get<std::vector<std::size_t>>(std::move(groups_result));
-        auto original = compare_text_[0], revision = compare_text_[1], report = *comparison_;
+        auto original = compare_text_[0];
+        auto revision = compare_text_[1];
+        auto report = *comparison_;
         compare_preview_ready_ = false;
         compare_preview_->value("Building a selective preview locally…");
         launch("Building selective merge preview…",
