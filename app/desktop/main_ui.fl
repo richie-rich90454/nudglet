@@ -2,9 +2,13 @@
 version 1.0400
 header_name {main_ui.h}
 code_name {main_ui.cxx}
-Function {make_dashboard()} {open
+decl {\#include "main_ui_globals.h"} {public global
+}
+decl {\#include "main_ui_globals.h"} {private global
+}
+Function {make_dashboard()} {open return_type Fl_Window*
 } {
-  Fl_Double_Window main_window {
+  Fl_Window main_window {
     label {Nudglet}
     xywh {120 60 1280 1020} type Double resizable
   } {
@@ -27,7 +31,7 @@ Function {make_dashboard()} {open
     Fl_Choice category_choice {
       label {Category}
       xywh {28 160 270 34} labelfont 1 labelsize 14 textsize 14
-    }
+    } {}
     Fl_Browser capability_browser {
       xywh {28 210 270 760} type Select labelfont 0 textsize 14
     }
@@ -95,9 +99,9 @@ Function {make_dashboard()} {open
           label {No files selected}
           xywh {924 190 294 38} align 20 labelfont 0 labelsize 14
         }
-        Fl_Multiline_Input code_reader_selection_display {
+        Fl_Input code_reader_selection_display {
           label {Selected files}
-          xywh {350 240 870 100} labelfont 1 labelsize 13 textsize 13
+          xywh {350 240 870 100} type Multiline labelfont 1 labelsize 13 textsize 13
         }
         Fl_Check_Button code_reader_include_payload {
           label {For this scan only: include raw decoded contents}
@@ -147,24 +151,24 @@ Function {make_dashboard()} {open
         Fl_Choice code_builder_payload_type {
           label {Payload type}
           xywh {350 184 290 34} labelfont 1 labelsize 13 textsize 14
-        }
+        } {}
         Fl_Choice code_builder_correction {
           label {QR correction}
           xywh {674 184 195 34} labelfont 1 labelsize 13 textsize 14
-        }
+        } {}
         Fl_Choice code_builder_symbology {
           label {Symbology}
           xywh {903 184 317 34} labelfont 1 labelsize 13 textsize 14
-        }
+        } {}
         Fl_Scroll code_builder_form_scroll {
           xywh {350 232 870 326} type VERTICAL
         } {
           Fl_Group code_builder_text_group {
             xywh {350 236 870 318}
           } {
-            Fl_Multiline_Input code_builder_text_value {
+            Fl_Input code_builder_text_value {
               label {Text payload}
-              xywh {350 246 870 252} labelfont 1 labelsize 13 textsize 14
+              xywh {350 246 870 252} type Multiline labelfont 1 labelsize 13 textsize 14
             }
             Fl_Box code_builder_text_help {
               label {Code 128 accepts printable ASCII, up to 80 characters.}
@@ -218,13 +222,13 @@ Function {make_dashboard()} {open
               label {URL}
               xywh {790 378 430 34} labelfont 0 labelsize 12 textsize 13
             }
-            Fl_Multiline_Input code_builder_contact_phones {
+            Fl_Input code_builder_contact_phones {
               label {Phone numbers, one per line (up to 8)}
-              xywh {350 422 420 116} labelfont 0 labelsize 12 textsize 13
+              xywh {350 422 420 116} type Multiline labelfont 0 labelsize 12 textsize 13
             }
-            Fl_Multiline_Input code_builder_contact_emails {
+            Fl_Input code_builder_contact_emails {
               label {Email addresses, one per line (up to 8)}
-              xywh {790 422 430 116} labelfont 0 labelsize 12 textsize 13
+              xywh {790 422 430 116} type Multiline labelfont 0 labelsize 12 textsize 13
             }
           }
           Fl_Group code_builder_wifi_group {
@@ -241,7 +245,7 @@ Function {make_dashboard()} {open
             Fl_Choice code_builder_wifi_authentication {
               label {Authentication}
               xywh {350 348 270 34} labelfont 0 labelsize 13 textsize 14
-            }
+            } {}
             Fl_Check_Button code_builder_wifi_hidden {
               label {Hidden network}
               xywh {654 352 240 28} labelfont 0 labelsize 13
@@ -274,9 +278,9 @@ Function {make_dashboard()} {open
               label {Location}
               xywh {350 446 870 34} labelfont 0 labelsize 12 textsize 13
             }
-            Fl_Multiline_Input code_builder_event_description {
+            Fl_Input code_builder_event_description {
               label {Description}
-              xywh {350 486 870 62} labelfont 0 labelsize 12 textsize 13
+              xywh {350 486 870 62} type Multiline labelfont 0 labelsize 12 textsize 13
             }
           }
           Fl_Group code_builder_product_group {
@@ -296,8 +300,8 @@ Function {make_dashboard()} {open
           label {Printable sheet queue (payload values are hidden)}
           xywh {350 570 870 22} align 148 labelfont 1 labelsize 13
         }
-        Fl_Multiline_Input code_builder_sheet_preview {
-          xywh {350 594 870 52} labelfont 0 labelsize 12 textsize 12
+        Fl_Input code_builder_sheet_preview {
+          xywh {350 594 870 52} type Multiline labelfont 0 labelsize 12 textsize 12
         }
         Fl_Button code_builder_add_to_sheet_button {
           label {Add current to sheet}
@@ -314,11 +318,11 @@ Function {make_dashboard()} {open
         Fl_Choice code_builder_sheet_columns {
           label {Cols}
           xywh {900 654 140 36} labelfont 0 labelsize 12 textsize 13
-        }
+        } {}
         Fl_Choice code_builder_sheet_rows {
           label {Rows}
           xywh {1060 654 160 36} labelfont 0 labelsize 12 textsize 13
-        }
+        } {}
         Fl_Button code_builder_single_button {
           label {Create single-symbol SVG...}
           xywh {350 704 225 38} labelfont 1 labelsize 13
@@ -368,9 +372,9 @@ Function {make_dashboard()} {open
           label {Run another local Nudglet command by entering its arguments as a JSON string array.}
           xywh {350 146 870 30} align 148 labelfont 0 labelsize 14
         }
-        Fl_Multiline_Input command_arguments_input {
+        Fl_Input command_arguments_input {
           label {CLI arguments as JSON array}
-          xywh {350 194 870 132} labelfont 1 labelsize 14 textsize 14
+          xywh {350 194 870 132} type Multiline labelfont 1 labelsize 14 textsize 14
         }
         Fl_Button run_command_button {
           label {Run local CLI operation}
@@ -391,4 +395,90 @@ Function {make_dashboard()} {open
       xywh {28 978 1224 24} align 20 labelfont 0 labelsize 12
     }
   }
+  code {::main_window = main_window;
+::brand_box = brand_box;
+::intro_box = intro_box;
+::command_palette_button = command_palette_button;
+::search_input = search_input;
+::category_choice = category_choice;
+::capability_browser = capability_browser;
+::workspace_tabs = workspace_tabs;
+::detail_category = detail_category;
+::detail_title = detail_title;
+::detail_description = detail_description;
+::detail_state = detail_state;
+::detail_inputs = detail_inputs;
+::detail_outputs = detail_outputs;
+::detail_permissions = detail_permissions;
+::copy_id_button = copy_id_button;
+::code_reader_choose_button = code_reader_choose_button;
+::code_reader_clear_button = code_reader_clear_button;
+::code_reader_screen_capture_button = code_reader_screen_capture_button;
+::code_reader_selection_count = code_reader_selection_count;
+::code_reader_selection_display = code_reader_selection_display;
+::code_reader_include_payload = code_reader_include_payload;
+::code_reader_scan_button = code_reader_scan_button;
+::code_reader_cancel_button = code_reader_cancel_button;
+::code_reader_status = code_reader_status;
+::code_reader_copy_button = code_reader_copy_button;
+::code_reader_export_button = code_reader_export_button;
+::code_reader_include_export_payload = code_reader_include_export_payload;
+::code_reader_result_display = code_reader_result_display;
+::code_builder_intro = code_builder_intro;
+::code_builder_payload_type = code_builder_payload_type;
+::code_builder_correction = code_builder_correction;
+::code_builder_symbology = code_builder_symbology;
+::code_builder_form_scroll = code_builder_form_scroll;
+::code_builder_text_group = code_builder_text_group;
+::code_builder_text_value = code_builder_text_value;
+::code_builder_text_help = code_builder_text_help;
+::code_builder_url_group = code_builder_url_group;
+::code_builder_url_value = code_builder_url_value;
+::code_builder_url_help = code_builder_url_help;
+::code_builder_contact_group = code_builder_contact_group;
+::code_builder_contact_formatted_name = code_builder_contact_formatted_name;
+::code_builder_contact_organization = code_builder_contact_organization;
+::code_builder_contact_family_name = code_builder_contact_family_name;
+::code_builder_contact_given_name = code_builder_contact_given_name;
+::code_builder_contact_additional_name = code_builder_contact_additional_name;
+::code_builder_contact_prefix = code_builder_contact_prefix;
+::code_builder_contact_suffix = code_builder_contact_suffix;
+::code_builder_contact_url = code_builder_contact_url;
+::code_builder_contact_phones = code_builder_contact_phones;
+::code_builder_contact_emails = code_builder_contact_emails;
+::code_builder_wifi_group = code_builder_wifi_group;
+::code_builder_wifi_ssid = code_builder_wifi_ssid;
+::code_builder_wifi_password = code_builder_wifi_password;
+::code_builder_wifi_authentication = code_builder_wifi_authentication;
+::code_builder_wifi_hidden = code_builder_wifi_hidden;
+::code_builder_event_group = code_builder_event_group;
+::code_builder_event_timestamp = code_builder_event_timestamp;
+::code_builder_event_uid = code_builder_event_uid;
+::code_builder_event_start = code_builder_event_start;
+::code_builder_event_end = code_builder_event_end;
+::code_builder_event_summary = code_builder_event_summary;
+::code_builder_event_location = code_builder_event_location;
+::code_builder_event_description = code_builder_event_description;
+::code_builder_product_group = code_builder_product_group;
+::code_builder_product_identifier = code_builder_product_identifier;
+::code_builder_product_help = code_builder_product_help;
+::code_builder_sheet_preview = code_builder_sheet_preview;
+::code_builder_add_to_sheet_button = code_builder_add_to_sheet_button;
+::code_builder_clear_sheet_button = code_builder_clear_sheet_button;
+::code_builder_sheet_count = code_builder_sheet_count;
+::code_builder_sheet_columns = code_builder_sheet_columns;
+::code_builder_sheet_rows = code_builder_sheet_rows;
+::code_builder_single_button = code_builder_single_button;
+::code_builder_sheet_button = code_builder_sheet_button;
+::code_builder_cancel_button = code_builder_cancel_button;
+::code_builder_privacy_note = code_builder_privacy_note;
+::code_builder_status = code_builder_status;
+::code_builder_result_display = code_builder_result_display;
+::code_builder_stderr_display = code_builder_stderr_display;
+::command_arguments_input = command_arguments_input;
+::run_command_button = run_command_button;
+::cancel_command_button = cancel_command_button;
+::command_result_display = command_result_display;
+::status_box = status_box;
+return main_window;} {}
 }
