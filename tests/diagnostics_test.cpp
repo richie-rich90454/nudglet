@@ -187,12 +187,12 @@ TEST_CASE("Capability registry exposes 100 unique lightweight descriptors") {
                     "MP4-family media (.mp4, .m4v, .mov, .3gp, .3g2)") !=
           file_identity->descriptor.supported_input_formats.end());
 
-    const auto unimplemented = nudglet::capabilities::find_capability("nudglet.capability.100");
-    REQUIRE(unimplemented != nullptr);
-    CHECK(unimplemented->descriptor.name == "Batch Action Queue");
-    CHECK(unimplemented->descriptor.implementation_state ==
-          nudglet::capabilities::ImplementationState::not_started);
-    CHECK_FALSE(unimplemented->descriptor.metadata_complete);
+    const auto batch_queue = nudglet::capabilities::find_capability("nudglet.capability.100");
+    REQUIRE(batch_queue != nullptr);
+    CHECK(batch_queue->descriptor.name == "Batch Action Queue");
+    CHECK(batch_queue->descriptor.implementation_state ==
+          nudglet::capabilities::ImplementationState::in_progress);
+    CHECK(batch_queue->descriptor.metadata_complete);
 }
 
 TEST_CASE("Capability registry searches names, keywords, and categories") {
