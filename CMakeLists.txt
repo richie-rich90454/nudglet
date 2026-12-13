@@ -802,6 +802,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/command_palette_workspace_test.cpp
         tests/binary_hex_inspector_workspace_test.cpp
         tests/batch_link_extractor_workspace_test.cpp
+        tests/archive_safety_preflight_workspace_test.cpp
         tests/cross_device_handoff_inbound_provider_test.cpp
         tests/cross_device_handoff_workspace_test.cpp
         tests/json_schema_workbench_workspace_test.cpp
@@ -818,7 +819,9 @@ if(NUDGLET_BUILD_TESTS)
         tests/release_artifact_preflight_workspace_test.cpp
         tests/build_log_root_cause_workspace_test.cpp
         tests/link_rescue_workspace_test.cpp
+        tests/broken_link_checker_workspace_test.cpp
         tests/redirect_chain_auditor_workspace_test.cpp
+        tests/dns_tls_diagnoser_workspace_test.cpp
         tests/domain_homograph_inspector_workspace_test.cpp
         tests/sql_schema_migration_diff_workspace_test.cpp
         tests/email_thread_cleaner_workspace_test.cpp
@@ -875,6 +878,9 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/email_attachment_extractor_workspace.cpp
         app/desktop/workflow_composer_workspace.cpp
         app/desktop/url_query_inspector_workspace.cpp
+        app/desktop/archive_safety_preflight_workspace.cpp
+        app/desktop/broken_link_checker_workspace.cpp
+        app/desktop/dns_tls_diagnoser_workspace.cpp
         app/desktop/har_privacy_sanitizer_workspace.cpp
         app/desktop/har_timeline_explorer_workspace.cpp
         app/desktop/submission_package_validator_workspace.cpp
