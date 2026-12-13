@@ -766,7 +766,7 @@ void make_caption(int x, int y, int width, const char* text) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
     input->maximum_size(static_cast<int>(maximum_bytes));
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
@@ -991,7 +991,7 @@ private:
             ? "Audio/media files\t*.{wav,wave,mp3,m4a,aac,flac,ogg,opus,mp4,mkv,mov,webm}\nAll files\t*"
             : "Video/media files\t*.{mp4,m4v,mov,mkv,webm,avi,ts}\nAll files\t*");
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local media file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local media file picker could not open.");
             return;
         }
         const char* selected_path = chooser.filename();
