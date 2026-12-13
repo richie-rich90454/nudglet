@@ -94,7 +94,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter("Text files\t*.txt\nMarkdown files\t*.md\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -119,7 +119,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter("Text files\t*.txt\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local save picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local save picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -497,7 +497,7 @@ private:
         source_->deactivate();
         set_status("Reading a bounded local UTF-8 text file…");
         const auto cancellation = cancellation_.get_token();
-        worker_ = std::thread([this, path, generation, cancellation] {
+        worker_ = std::jthread([this, path, generation, cancellation] {
             Completion completion;
             completion.generation = generation;
             completion.load = true;
@@ -551,7 +551,7 @@ private:
             .remove_mailing_list_boilerplate = mailing_list_->value() != 0};
         set_status("Analyzing locally. Detected removals require your review.");
         const auto cancellation = cancellation_.get_token();
-        worker_ = std::thread([this, text, options, generation, cancellation] {
+        worker_ = std::jthread([this, text, options, generation, cancellation] {
             Completion completion;
             completion.generation = generation;
             try {
@@ -766,7 +766,7 @@ private:
     std::optional<email::EmailThreadCleanerReport> current_report_;
     std::optional<std::size_t> selected_removal_;
     std::stop_source cancellation_;
-    std::thread worker_;
+    std::jthread worker_;
     std::string current_preview_;
     std::string status_text_;
     std::string summary_text_;
