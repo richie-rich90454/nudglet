@@ -52,6 +52,16 @@
 #include <unistd.h>
 #endif
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
+
 namespace nudglet::desktop {
 namespace {
 
@@ -468,8 +478,8 @@ private:
 
     void set_patch_mode() {
         const bool from_file = patch_mode_->value() == 1;
-        patch_text_->activate(!from_file);
-        choose_patch_button_->activate(from_file);
+        set_active(patch_text_, (!from_file) != 0);
+        set_active(choose_patch_button_, (from_file) != 0);
         invalidate_results();
     }
 
@@ -877,9 +887,9 @@ private:
     void update_controls() {
         if (operation_active_) return;
         analyze_button_->activate();
-        choose_patch_button_->activate(patch_mode_->value() == 1);
-        patch_text_->activate(patch_mode_->value() == 0);
-        add_source_button_->activate(pending_source_path_.has_value());
+        set_active(choose_patch_button_, (patch_mode_->value() == 1) != 0);
+        set_active(patch_text_, (patch_mode_->value() == 0) != 0);
+        set_active(add_source_button_, (pending_source_path_.has_value()) != 0);
         if (sources_to_read_.empty()) remove_source_button_->deactivate();
         else remove_source_button_->activate();
         const bool has_files = report_ && !report_->files.empty();
