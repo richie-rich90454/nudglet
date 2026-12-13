@@ -18,7 +18,8 @@ enum class WorkerFamily {
     pdfium,
     tesseract_ocr,
     opencv_face_detection,
-    podofo_searchable_pdf
+    podofo_searchable_pdf,
+    archive
 };
 
 enum class WorkerOperation {
@@ -29,7 +30,8 @@ enum class WorkerOperation {
     ocr_list_installed_languages,
     ocr_recognize_rgb24,
     face_count_rgb24,
-    searchable_pdf_add_invisible_text
+    searchable_pdf_add_invisible_text,
+    archive_list_entries
 };
 
 struct WorkerRoute {
