@@ -74,11 +74,26 @@ struct AvPacketDeleter {
     const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
     if (encoder == nullptr) return {};
     const auto preferred_format = AV_PIX_FMT_YUVJ420P;
-    bool format_supported = encoder->pix_fmts == nullptr;
+    bool format_supported = false;
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+    const void* supported_formats = nullptr;
+    int supported_format_count = 0;
+    format_supported =
+        avcodec_get_supported_config(nullptr, encoder, AV_CODEC_CONFIG_PIX_FORMAT, 0U, &supported_formats,
+                                    &supported_format_count) != 0 ||
+        supported_formats == nullptr;
+    if (!format_supported) {
+        const auto* formats = static_cast<const AVPixelFormat*>(supported_formats);
+        for (int index = 0; index < supported_format_count; ++index)
+            format_supported = format_supported || formats[index] == preferred_format;
+    }
+#else
+    format_supported = encoder->pix_fmts == nullptr;
     if (encoder->pix_fmts != nullptr) {
         for (const auto* candidate = encoder->pix_fmts; *candidate != AV_PIX_FMT_NONE; ++candidate)
             format_supported = format_supported || *candidate == preferred_format;
     }
+#endif
     if (!format_supported) return {};
 
     std::unique_ptr<AVCodecContext, AvCodecContextDeleter> context(avcodec_alloc_context3(encoder));
