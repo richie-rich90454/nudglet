@@ -103,8 +103,8 @@ ScopedTempDirectory make_temp_directory() {
     return {std::move(path)};
 }
 
-bool is_error(const auto& result, OperationErrorCode code) {
-    const auto* error = std::get_if<OperationError>(&result);
+bool is_error(const auto& result, nudglet::OperationErrorCode code) {
+    const auto* error = std::get_if<nudglet::OperationError>(&result);
     return error != nullptr && error->code == code;
 }
 
@@ -174,22 +174,22 @@ TEST_CASE("qpdf geometry writer preserves vector and image streams while normali
 TEST_CASE("qpdf geometry writer refuses page-relative structures it cannot safely update") {
     PdfFixtureOptions annotated;
     annotated.add_annotation = true;
-    CHECK(is_error(normalize_pdf_geometry_pdf(make_pdf(annotated)), OperationErrorCode::unsupported));
+    CHECK(is_error(normalize_pdf_geometry_pdf(make_pdf(annotated)), nudglet::OperationErrorCode::unsupported));
 
     PdfFixtureOptions named_destination;
     named_destination.catalog = "<< /Type /Catalog /Pages 2 0 R /OpenAction [3 0 R /XYZ 0 0 null] >>";
-    CHECK(is_error(inspect_pdf_geometry_pdf(make_pdf(named_destination)), OperationErrorCode::unsupported));
+    CHECK(is_error(inspect_pdf_geometry_pdf(make_pdf(named_destination)), nudglet::OperationErrorCode::unsupported));
 }
 
 TEST_CASE("qpdf geometry backend honors input bounds and cooperative cancellation") {
     const auto source = make_pdf();
     PdfGeometryQpdfBackendOptions bounded;
     bounded.maximum_input_bytes = source.size() - 1U;
-    CHECK(is_error(inspect_pdf_geometry_pdf(source, bounded), OperationErrorCode::invalid_input));
+    CHECK(is_error(inspect_pdf_geometry_pdf(source, bounded), nudglet::OperationErrorCode::invalid_input));
 
     std::stop_source stop;
     stop.request_stop();
-    CHECK(is_error(normalize_pdf_geometry_pdf(source, {}, {}, stop.get_token()), OperationErrorCode::cancelled));
+    CHECK(is_error(normalize_pdf_geometry_pdf(source, {}, {}, stop.get_token()), nudglet::OperationErrorCode::cancelled));
 }
 
 TEST_CASE("qpdf geometry file workflow atomically saves a verified new copy without overwriting") {
@@ -221,7 +221,7 @@ TEST_CASE("qpdf geometry file workflow atomically saves a verified new copy with
         std::ofstream file(output_path, std::ios::binary | std::ios::trunc);
         file.write(existing.data(), static_cast<std::streamsize>(existing.size()));
     }
-    CHECK(is_error(normalize_pdf_geometry_file(source_path, output_path), OperationErrorCode::io_error));
+    CHECK(is_error(normalize_pdf_geometry_file(source_path, output_path), nudglet::OperationErrorCode::io_error));
     std::ifstream preserved_file(output_path, std::ios::binary);
     const std::string preserved((std::istreambuf_iterator<char>(preserved_file)),
                                 std::istreambuf_iterator<char>());
