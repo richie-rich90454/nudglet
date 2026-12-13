@@ -191,7 +191,7 @@ private:
         chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
         chooser.options(0);
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local folder picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local folder picker could not open.");
             return;
         }
         const char* raw = chooser.filename();
