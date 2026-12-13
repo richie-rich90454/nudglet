@@ -425,7 +425,7 @@ private:
         chooser.options(0);
         if (manifest_input) chooser.filter("JSON manifests\t*.json\nAll files\t*");
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local path chooser could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local path chooser could not open.");
             return;
         }
         const char* selected = chooser.filename();
