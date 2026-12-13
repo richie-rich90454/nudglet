@@ -125,7 +125,7 @@ void append_bounded(std::string& output, std::string_view value) {
     chooser.options(0);
     chooser.filter("Email and text files\t*.{eml,mime,txt,headers}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
