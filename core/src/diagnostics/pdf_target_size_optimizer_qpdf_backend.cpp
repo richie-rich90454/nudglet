@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/diagnostics/pdf_target_size_optimizer_qpdf_backend.h"
 #include "nudglet/diagnostics/ffmpeg_image_decoder.h"
+#include "nudglet/diagnostics/pdf_target_size_optimizer.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -161,7 +162,8 @@ struct ParsedPdf {
 [[nodiscard]] bool add_stream_hash(const QpdfObject& object, DigestHistogram& streams,
                                    std::size_t& count, std::stop_token cancellation) {
     if (cancelled(cancellation)) return false;
-    const auto data = object.getRawStreamData();
+    QPDFObjectHandle stream_object = object;
+    const auto data = stream_object.getRawStreamData();
     if (!data) return false;
     const auto digest = sha256({reinterpret_cast<const std::byte*>(data->getBuffer()), data->getSize()});
     if (!digest) return false;
@@ -223,7 +225,8 @@ struct ImageAccumulator {
                              std::size_t maximum_images) {
     const auto dictionary = object.getDict();
     const auto id = object_id(object);
-    const auto data = object.getRawStreamData();
+    QPDFObjectHandle stream_object = object;
+    const auto data = stream_object.getRawStreamData();
     if (!data || data->getSize() == 0U) return false;
     const auto digest = sha256({reinterpret_cast<const std::byte*>(data->getBuffer()), data->getSize()});
     if (!digest) return false;
@@ -568,7 +571,7 @@ private:
     if (error_code) return true;
     if (absolute_source == absolute_output) return true;
     const bool output_exists = std::filesystem::exists(absolute_output, error_code);
-    if (error_code || !output_exists) return error_code;
+    if (error_code || !output_exists) return false;
     error_code.clear();
     const bool same_file = std::filesystem::equivalent(absolute_source, absolute_output, error_code);
     return error_code || same_file;
@@ -749,6 +752,27 @@ struct SwsDeleter { void operator()(SwsContext* value) const noexcept { sws_free
     const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
     if (encoder == nullptr) return fail(OperationErrorCode::unsupported, "The linked FFmpeg build has no baseline JPEG encoder.");
     AVPixelFormat pixel_format = AV_PIX_FMT_YUVJ444P;
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+    const void* supported_formats = nullptr;
+    int supported_format_count = 0;
+    if (avcodec_get_supported_config(nullptr, encoder, AV_CODEC_CONFIG_PIX_FORMAT, 0U, &supported_formats,
+                                    &supported_format_count) == 0 &&
+        supported_formats != nullptr) {
+        const auto* formats = static_cast<const AVPixelFormat*>(supported_formats);
+        bool supported = false;
+        for (int index = 0; index < supported_format_count; ++index) {
+            if (formats[index] == AV_PIX_FMT_YUVJ444P) { pixel_format = formats[index]; supported = true; break; }
+        }
+        if (!supported) {
+            for (int index = 0; index < supported_format_count; ++index) {
+                if (formats[index] == AV_PIX_FMT_YUVJ422P || formats[index] == AV_PIX_FMT_YUVJ420P) {
+                    pixel_format = formats[index]; supported = true; break;
+                }
+            }
+        }
+        if (!supported) return fail(OperationErrorCode::unsupported, "The linked JPEG encoder has no supported YCbCr pixel format.");
+    }
+#else
     if (encoder->pix_fmts != nullptr) {
         bool supported = false;
         for (const auto* item = encoder->pix_fmts; *item != AV_PIX_FMT_NONE; ++item) {
@@ -763,6 +787,7 @@ struct SwsDeleter { void operator()(SwsContext* value) const noexcept { sws_free
         }
         if (!supported) return fail(OperationErrorCode::unsupported, "The linked JPEG encoder has no supported YCbCr pixel format.");
     }
+#endif
     std::unique_ptr<AVCodecContext, AvCodecDeleter> context(avcodec_alloc_context3(encoder));
     if (!context) return fail(OperationErrorCode::internal_error, "Could not allocate the bounded PDF JPEG encoder.");
     context->width = static_cast<int>(image.width);
@@ -1179,7 +1204,8 @@ OperationResult<PdfTargetQpdfOptimizationResult> optimize_pdf_target_size_file(
                 " remained unchanged because adding its pixels would exceed the total decode bound.");
             continue;
         }
-        const auto raw = image.object.getRawStreamData();
+        QPDFObjectHandle image_object = image.object;
+        const auto raw = image_object.getRawStreamData();
         if (!raw || raw->getSize() == 0U || raw->getSize() > kRasterImageDecoderMaximumInputBytes) {
             if (has_user_selected_quality) {
                 return error(OperationErrorCode::unsupported,
