@@ -26,6 +26,8 @@ constexpr std::array kRoutes{
     WorkerRoute{WorkerOperation::searchable_pdf_add_invisible_text,
                 WorkerFamily::podofo_searchable_pdf, "nudglet-worker-searchable-pdf",
                 "--protocol-stdio-v1"},
+    WorkerRoute{WorkerOperation::archive_list_entries, WorkerFamily::archive,
+                "nudglet-worker-archive", {}},
 };
 
 [[nodiscard]] bool valid_absolute_normalized_path(const std::filesystem::path& path) {
@@ -105,6 +107,7 @@ std::string_view worker_family_name(WorkerFamily family) noexcept {
     case WorkerFamily::tesseract_ocr: return "Tesseract OCR";
     case WorkerFamily::opencv_face_detection: return "OpenCV face-detection";
     case WorkerFamily::podofo_searchable_pdf: return "PoDoFo searchable-PDF";
+    case WorkerFamily::archive: return "libarchive";
     }
     return "unknown";
 }
