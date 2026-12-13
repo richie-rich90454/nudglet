@@ -123,6 +123,8 @@ struct Completion {
     std::optional<LocalSaveCompletion> local_save;
 };
 
+using CompletionFunction = std::function<Completion(std::stop_token)>;
+
 [[nodiscard]] bool path_is_remote_or_unclassified(const std::filesystem::path& path) {
 #if defined(_WIN32)
     const auto native = path.native();
@@ -629,7 +631,7 @@ format_local_pdf_review(const pdf::PdfGeometryQpdfInspection& inspection,
     chooser.options(0);
     chooser.filter("JSON files\t*.json\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -656,7 +658,7 @@ format_local_pdf_review(const pdf::PdfGeometryQpdfInspection& inspection,
     chooser.options(0);
     chooser.filter("PDF files\t*.pdf\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -718,7 +720,7 @@ Fl_Multiline_Output* make_output(int x, int y, int width, int height) {
     auto* output = new Fl_Multiline_Output(x, y, width, height);
     output->textsize(12);
     output->maximum_size(static_cast<int>(kMaximumPaneBytes));
-    output->wrap(Fl_Multiline_Output::WRAP_AT_BOUNDS, 0);
+    output->wrap(1);
     return output;
 }
 
@@ -726,7 +728,7 @@ Fl_Multiline_Input* make_input(int x, int y, int width, int height) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(12);
     input->maximum_size(static_cast<int>(kMaximumManifestBytes));
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
@@ -1337,8 +1339,6 @@ private:
         }
         page_->redraw();
     }
-
-    using CompletionFunction = std::function<Completion(std::stop_token)>;
 
     Fl_Tabs* parent_{};
     Fl_Group* page_{};
