@@ -12,6 +12,7 @@
 #include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Native_File_Chooser.H>
+#include <FL/Fl_Progress.H>
 #include <FL/Fl_Tabs.H>
 
 #include <nlohmann/json.hpp>
@@ -70,6 +71,11 @@ constexpr std::array<std::string_view, 7U> kLayouts{
     "mono", "stereo", "3.0", "3.1", "quad", "5.0", "5.1"};
 constexpr std::array<std::string_view, 6U> kSampleFormats{
     "u8", "s16le", "s24le", "s32le", "f32le", "f64le"};
+// Adapter phases in their documented order; per-item progress is derived from these milestones.
+constexpr std::string_view kPhaseLaunching = "Launching isolated diagnostic";
+constexpr std::string_view kPhaseValidating = "Validating diagnostic report";
+constexpr std::string_view kPhasePublishing = "Publishing per-item report";
+constexpr std::array<std::string_view, 3U> kAdapterPhases{kPhaseLaunching, kPhaseValidating, kPhasePublishing};
 
 struct QueueItem {
     std::string work_id;
@@ -79,7 +85,9 @@ struct QueueItem {
     std::map<std::string, std::string, std::less<>> options;
     std::string state{"queued"};
     std::size_t attempts{};
+    std::size_t phase_step{};
     std::string phase;
+    std::string detail; // Latest bounded progress message or final outcome.
 };
 
 enum class Action { choose_inputs, add_inputs, remove_item, clear_queue, choose_profile,
@@ -119,6 +127,15 @@ struct CallbackContext {
     }
     return result;
 }
+
+[[nodiscard]] constexpr std::size_t adapter_phase_step(std::string_view phase) {
+    for (std::size_t index = 0U; index < kAdapterPhases.size(); ++index)
+        if (phase == kAdapterPhases[index]) return index + 1U;
+    return 0U;
+}
+
+static_assert(adapter_phase_step(kAdapterPhases.back()) == kAdapterPhases.size());
+static_assert(adapter_phase_step("") == 0U);
 
 [[nodiscard]] bool parse_integer(const Fl_Input& input, std::size_t minimum,
                                  std::size_t maximum, std::size_t& result) {
@@ -264,7 +281,7 @@ Fl_Button* button(int x, int y, int width, const char* label, bool primary = fal
         return BatchActionExecutionFailure{*error,
             error->code == nudglet::OperationErrorCode::io_error &&
             !invocation.cancellation.stop_requested()};
-    if (invocation.report_phase) invocation.report_phase("Validating diagnostic report");
+    if (invocation.report_phase) invocation.report_phase(kPhaseValidating);
     const auto& result = std::get<nudglet::platform::ProcessRunResult>(process);
     const auto parsed = nlohmann::json::parse(result.standard_output, nullptr, false);
     if ((result.exit_code != 0 && result.exit_code != 1) || parsed.is_discarded() ||
@@ -291,7 +308,7 @@ Fl_Button* button(int x, int y, int width, const char* label, bool primary = fal
             "The selected result folder is no longer an ordinary directory.");
 
     const auto output_bytes = result.standard_output;
-    if (invocation.report_phase) invocation.report_phase("Publishing per-item report");
+    if (invocation.report_phase) invocation.report_phase(kPhasePublishing);
     if (output_bytes.empty() || output_bytes.size() > kMaximumActionReportBytes ||
         !write_new_file_exclusive(result_path, output_bytes))
         return adapter_failure(nudglet::OperationErrorCode::io_error,
@@ -480,10 +497,16 @@ private:
         retry_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         retry_note->labelsize(11);
 
-        status_detail_ = new Fl_Box(left, y + height - 122, full, 32,
+        const int detail_width = std::max(120, full - 214);
+        status_detail_ = new Fl_Box(left, y + height - 122, detail_width, 32,
             "Select an existing result folder and a new manifest path. Item reports and the final manifest use exclusive no-overwrite publication with read-back validation.");
         status_detail_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         status_detail_->labelsize(12);
+        progress_ = new Fl_Progress(left + detail_width + 8, y + height - 116,
+                                    std::max(80, full - detail_width - 8), 20);
+        progress_->minimum(0.0F);
+        progress_->maximum(100.0F);
+        progress_->value(0.0F);
         run_button_ = button(left, y + height - 82, 190, "Run queued actions", true);
         cancel_button_ = button(left + 198, y + height - 82, 120, "Cancel queue");
         resume_button_ = button(left + 326, y + height - 82, 190, "Load saved queue…");
@@ -816,19 +839,50 @@ private:
         label.append("   —   ").append(safe_label(name));
         label.append("   [").append(item.state);
         if (item.attempts != 0U) label.append(" • attempt ").append(std::to_string(item.attempts));
-        if (!item.phase.empty()) label.append(" • ").append(safe_label(item.phase));
+        if (item.state == "running") {
+            if (item.phase_step != 0U) {
+                label.append(" • phase ").append(std::to_string(item.phase_step)).append("/")
+                    .append(std::to_string(kAdapterPhases.size()));
+            }
+            if (!item.phase.empty()) label.append(" • ").append(item.phase);
+            else if (!item.detail.empty()) label.append(" • ").append(item.detail);
+        } else if (!item.detail.empty()) {
+            label.append(" • ").append(item.detail);
+        }
         label.push_back(']');
         if (item.options.contains("profile")) label.append("   (profile selected)");
         if (item.options.contains("declared_mime")) label.append("   (MIME declared)");
         return label;
     }
 
+    void apply_progress(std::size_t index, const nudglet::diagnostics::BatchActionQueueProgress& event) {
+        if (index >= items_.size()) return;
+        auto& item = items_[index];
+        item.state = std::string(nudglet::diagnostics::to_string(event.state));
+        item.attempts = event.attempt;
+        item.detail = safe_label(event.message);
+        if (event.state == nudglet::diagnostics::BatchActionItemState::running) {
+            item.phase = safe_label(event.phase);
+            item.phase_step = adapter_phase_step(event.phase);
+        } else {
+            item.phase.clear();
+            item.phase_step = 0U;
+        }
+        queue_browser_->text(static_cast<int>(index) + 1, item_label(item, index).c_str());
+    }
+
     void refresh_queue() {
+        const int selected = queue_browser_->value();
+        const int top = queue_browser_->topline();
         queue_browser_->clear();
         for (std::size_t index = 0U; index < items_.size(); ++index) {
             const auto label = item_label(items_[index], index);
             queue_browser_->add(label.c_str());
         }
+        if (selected > 0 && static_cast<std::size_t>(selected) <= items_.size())
+            queue_browser_->value(selected);
+        if (top > 0 && static_cast<std::size_t>(top) <= items_.size())
+            queue_browser_->topline(top);
         update_queue_controls();
     }
 
@@ -1473,7 +1527,7 @@ private:
         {
             std::lock_guard lock(progress_mutex_);
             pending_progress_.clear();
-            pending_queue_progress_.reset();
+            pending_last_progress_.reset();
             queue_result_.reset();
         }
         nudglet::diagnostics::BatchActionQueueOptions queue_options;
@@ -1481,6 +1535,13 @@ private:
         queue_options.maximum_attempts = attempts;
         queue_options.retry_backoff = std::chrono::milliseconds(backoff);
         queue_running_ = true;
+        for (auto& item : items_) {
+            item.phase.clear();
+            item.phase_step = 0U;
+            item.detail.clear();
+        }
+        refresh_queue();
+        progress_->value(0.0F);
         set_execution_controls(true);
         set_status(previous_manifest_.has_value() ? "Resuming saved local queue." : "Running local queue actions.");
         set_status_detail("Starting: 0 of " + std::to_string(work_items.size()) +
@@ -1502,15 +1563,15 @@ private:
                     nudglet::diagnostics::BatchActionExecutor executor;
                     executor.maximum_safe_concurrency = 4U;
                     executor.execute = [&](const nudglet::diagnostics::BatchActionInvocation& invocation) {
-                        if (invocation.report_phase) invocation.report_phase("Launching isolated diagnostic");
+                        if (invocation.report_phase) invocation.report_phase(kPhaseLaunching);
                         return execute_registered_action(invocation, executable, output_directory,
                                                           protected_inputs);
                     };
                     const auto progress = [this](const nudglet::diagnostics::BatchActionQueueProgress& event) {
-                            std::lock_guard lock(progress_mutex_);
-                            if (event.work_id.empty()) pending_queue_progress_ = event;
-                            else pending_progress_[event.work_id] = event;
-                        };
+                        std::lock_guard lock(progress_mutex_);
+                        pending_last_progress_ = event;
+                        if (!event.work_id.empty()) pending_progress_[event.work_id] = event;
+                    };
                     result = previous_manifest
                         ? nudglet::diagnostics::resume_batch_action_queue(work_items, *previous_manifest,
                             executor, queue_options, progress, queue_token)
@@ -1568,13 +1629,13 @@ private:
     void poll_queue() {
         poll_scheduled_ = false;
         std::map<std::string, nudglet::diagnostics::BatchActionQueueProgress, std::less<>> updates;
-        std::optional<nudglet::diagnostics::BatchActionQueueProgress> queue_update;
+        std::optional<nudglet::diagnostics::BatchActionQueueProgress> last_update;
         std::optional<nudglet::OperationResult<nudglet::diagnostics::BatchActionQueueReport>> completion;
         {
             std::lock_guard lock(progress_mutex_);
             updates.swap(pending_progress_);
-            queue_update = std::move(pending_queue_progress_);
-            pending_queue_progress_.reset();
+            last_update = std::move(pending_last_progress_);
+            pending_last_progress_.reset();
             if (queue_result_) {
                 completion = std::move(queue_result_);
                 queue_result_.reset();
@@ -1584,32 +1645,26 @@ private:
             const auto item = std::find_if(items_.begin(), items_.end(), [&](const QueueItem& queued) {
                 return queued.work_id == work_id;
             });
-            if (item != items_.end()) {
-                item->state = std::string(nudglet::diagnostics::to_string(event.state));
-                item->attempts = event.attempt;
-                item->phase = event.phase;
-            }
+            if (item != items_.end())
+                apply_progress(static_cast<std::size_t>(item - items_.begin()), event);
         }
-        if (!updates.empty()) refresh_queue();
-        const auto update_progress_text = [&](const auto& event) {
+        if (last_update) {
+            const auto& event = *last_update;
             const auto percent = event.total_items == 0U ? 0U :
                 event.completed_items * 100U / event.total_items;
-            set_status_detail("Progress " + std::to_string(event.completed_items) + "/" +
+            std::string detail = "Progress " + std::to_string(event.completed_items) + "/" +
                 std::to_string(event.total_items) + " (" + std::to_string(percent) + "%) • " +
                 std::to_string(event.running_items) + " running • " +
                 std::to_string(event.succeeded_items) + " succeeded • " +
                 std::to_string(event.failed_items) + " failed • " +
                 std::to_string(event.cancelled_items) + " cancelled • adapters " +
                 std::to_string(nudglet::batch_action_queue::kRegisteredActions.size()) + "/" +
-                std::to_string(nudglet::batch_action_queue::kRegisteredActions.size()));
-        };
-        auto latest_progress = std::move(queue_update);
-        for (const auto& [work_id, event] : updates) {
-            (void)work_id;
-            if (!latest_progress || event.completed_items >= latest_progress->completed_items)
-                latest_progress = event;
+                std::to_string(nudglet::batch_action_queue::kRegisteredActions.size());
+            if (event.work_id.empty() && !event.message.empty())
+                detail.append(" • ").append(event.message);
+            set_status_detail(detail);
+            progress_->value(static_cast<float>(std::clamp(event.fraction_complete, 0.0, 1.0) * 100.0));
         }
-        if (latest_progress) update_progress_text(*latest_progress);
         if (completion) {
             if (queue_worker_.joinable()) queue_worker_.join();
             queue_running_ = false;
@@ -1619,10 +1674,22 @@ private:
             set_execution_controls(false);
             if (const auto* report = std::get_if<nudglet::diagnostics::BatchActionQueueReport>(&*completion)) {
                 for (std::size_t index = 0U; index < items_.size() && index < report->manifest.items.size(); ++index) {
-                    items_[index].state = std::string(nudglet::diagnostics::to_string(report->manifest.items[index].state));
-                    items_[index].attempts = report->manifest.items[index].attempts;
-                    items_[index].phase.clear();
+                    const auto& saved = report->manifest.items[index];
+                    auto& row = items_[index];
+                    row.state = std::string(nudglet::diagnostics::to_string(saved.state));
+                    row.attempts = saved.attempts;
+                    row.phase.clear();
+                    row.phase_step = 0U;
+                    row.detail.clear();
+                    if (saved.error_code) {
+                        row.detail = std::string(nudglet::to_string(*saved.error_code));
+                        if (!saved.failure_summary.empty())
+                            row.detail.append(": ").append(saved.failure_summary);
+                    } else if (saved.state == nudglet::diagnostics::BatchActionItemState::succeeded) {
+                        row.detail = "completed";
+                    }
                 }
+                progress_->value(100.0F);
                 refresh_queue();
                 set_status("Queue finished: " + std::to_string(report->succeeded_count) + " succeeded, " +
                            std::to_string(report->failed_count) + " failed, " +
@@ -1741,6 +1808,7 @@ private:
     Fl_Input* attempts_input_{};
     Fl_Input* backoff_input_{};
     Fl_Box* status_detail_{};
+    Fl_Progress* progress_{};
     Fl_Button* run_button_{};
     Fl_Button* cancel_button_{};
     Fl_Button* resume_button_{};
@@ -1752,7 +1820,7 @@ private:
     std::vector<CallbackContext*> contexts_;
     std::mutex progress_mutex_;
     std::map<std::string, nudglet::diagnostics::BatchActionQueueProgress, std::less<>> pending_progress_;
-    std::optional<nudglet::diagnostics::BatchActionQueueProgress> pending_queue_progress_;
+    std::optional<nudglet::diagnostics::BatchActionQueueProgress> pending_last_progress_;
     std::optional<nudglet::OperationResult<nudglet::diagnostics::BatchActionQueueReport>> queue_result_;
     std::jthread queue_worker_;
     std::stop_source queue_cancellation_;
