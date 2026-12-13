@@ -2,6 +2,7 @@
 #include "nudglet/diagnostics/terminology_auditor.h"
 
 #include <unicode/uchar.h>
+#include <unicode/locid.h>
 #include <unicode/unistr.h>
 #include <unicode/utf8.h>
 
@@ -46,12 +47,16 @@ struct AcronymMatch {
     return folded;
 }
 
-[[nodiscard]] bool same_unicode_character_count(std::string_view left, std::string_view right) {
+[[nodiscard]] bool same_unicode_case_form(std::string_view left, std::string_view right) {
     const auto left_text =
         icu::UnicodeString::fromUTF8(icu::StringPiece(left.data(), static_cast<int32_t>(left.size())));
     const auto right_text =
         icu::UnicodeString::fromUTF8(icu::StringPiece(right.data(), static_cast<int32_t>(right.size())));
-    return left_text.countChar32() == right_text.countChar32();
+    auto left_upper = left_text;
+    auto right_upper = right_text;
+    left_upper.toUpper(icu::Locale::getRoot());
+    right_upper.toUpper(icu::Locale::getRoot());
+    return left_upper == right_upper;
 }
 
 [[nodiscard]] bool is_valid_utf8(std::string_view text) noexcept {
@@ -394,10 +399,10 @@ OperationResult<TerminologyAuditReport> audit_terminology(std::string_view text,
         }
         const auto preferred_folded = fold_case(entry.preferred_term);
         const auto [owner, inserted] = term_owners.emplace(preferred_folded, entry.preferred_term);
+        (void)owner;
         if (!inserted) {
             return OperationError{OperationErrorCode::invalid_input,
-                                  "The glossary has duplicate or conflicting preferred terms: " +
-                                      owner->second + " and " + entry.preferred_term + "."};
+                                  "The glossary has duplicate or conflicting preferred terms ignoring case."};
         }
         if (is_valid_abbreviation(entry.preferred_term)) {
             known_abbreviations.insert(entry.preferred_term);
@@ -418,17 +423,15 @@ OperationResult<TerminologyAuditReport> audit_terminology(std::string_view text,
             if (variant_folded == preferred_folded) {
                 return OperationError{
                     OperationErrorCode::invalid_input,
-                    "A terminology variant duplicates its preferred term ignoring case: " + variant + "."};
+                    "A terminology variant duplicates its preferred term ignoring case."};
             }
             const auto [variant_owner, variant_inserted] =
                 term_owners.emplace(variant_folded, entry.preferred_term);
+            (void)variant_owner;
             if (!variant_inserted) {
-                const auto conflict =
-                    variant_owner->second == entry.preferred_term
-                        ? "The glossary repeats a term variant: "
-                        : "The glossary assigns the same term to conflicting preferred forms: ";
-                return OperationError{OperationErrorCode::invalid_input,
-                                      std::string(conflict) + variant + "."};
+                return OperationError{
+                    OperationErrorCode::invalid_input,
+                    "The glossary repeats a term variant or assigns it to conflicting preferred forms."};
             }
             if (is_valid_abbreviation(variant)) {
                 known_abbreviations.insert(variant);
@@ -452,8 +455,7 @@ OperationResult<TerminologyAuditReport> audit_terminology(std::string_view text,
         }
         if (!declared_abbreviations.insert(abbreviation.abbreviation).second) {
             return OperationError{
-                OperationErrorCode::invalid_input,
-                "The glossary contains a duplicate abbreviation: " + abbreviation.abbreviation + "."};
+                OperationErrorCode::invalid_input, "The glossary contains a duplicate abbreviation."};
         }
         known_abbreviations.insert(abbreviation.abbreviation);
     }
@@ -465,8 +467,7 @@ OperationResult<TerminologyAuditReport> audit_terminology(std::string_view text,
         }
         if (!declared_abbreviations.insert(abbreviation).second) {
             return OperationError{OperationErrorCode::invalid_input,
-                                  "The glossary contains a duplicate known abbreviation: " + abbreviation +
-                                      "."};
+                                  "The glossary contains a duplicate known abbreviation."};
         }
         known_abbreviations.insert(abbreviation);
     }
@@ -544,7 +545,7 @@ OperationResult<TerminologyAuditReport> audit_terminology(std::string_view text,
             if (conflicting_forms) {
                 kind = TerminologyFindingKind::conflicting_term;
                 explanation = "This document uses multiple forms for the same glossary term.";
-            } else if (match.form_index == 0U && same_unicode_character_count(found, entry.preferred_term)) {
+            } else if (match.form_index == 0U && same_unicode_case_form(found, entry.preferred_term)) {
                 kind = TerminologyFindingKind::capitalization;
                 explanation = "Use the capitalization specified by the preferred glossary term.";
             }
