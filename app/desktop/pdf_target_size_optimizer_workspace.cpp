@@ -49,6 +49,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -380,7 +389,7 @@ private:
     Fl_Multiline_Output* add_output(int x, int y, int width, int height) {
         auto* output = new Fl_Multiline_Output(x, y, width, height);
         output->textsize(11);
-        output->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        output->wrap(1);
         return output;
     }
 
@@ -892,6 +901,16 @@ private:
         return label.str();
     }
 
+    void refresh_local_image_labels() {
+        if (!local_inspection_.has_value()) return;
+        std::vector<int> checked(local_inspection_->images.size(), 0);
+        for (std::size_t index = 0U; index < checked.size(); ++index)
+            checked[index] = local_images_->checked(static_cast<int>(index + 1U));
+        local_images_->clear();
+        for (std::size_t index = 0U; index < local_inspection_->images.size(); ++index)
+            local_images_->add(local_image_row_label(index).c_str(), checked[index]);
+    }
+
     void update_local_quality_choice() {
         if (local_image_quality_ == nullptr) return;
         local_image_quality_->value(0);
@@ -947,7 +966,7 @@ private:
                 local_image_quality_selections_.begin(), local_image_quality_selections_.end(),
                 [&](const auto& selection) { return selection.image_object_id == image.object_id; }),
                 local_image_quality_selections_.end());
-            local_images_->text(row, local_image_row_label(image_index).c_str());
+            refresh_local_image_labels();
             set_status("This image is back under the automatic target search.");
             return;
         }
@@ -969,7 +988,7 @@ private:
         const pdf::PdfTargetQpdfImageQualitySelection selection{image.object_id, quality};
         if (found == local_image_quality_selections_.end()) local_image_quality_selections_.push_back(selection);
         else *found = selection;
-        local_images_->text(row, local_image_row_label(image_index).c_str());
+        refresh_local_image_labels();
         std::ostringstream message;
         message << "JPEG quality " << quality << " selected for object " << image.object_id
                 << "; setting-loss proxy " << std::fixed << std::setprecision(3) << loss_proxy
@@ -1001,8 +1020,7 @@ private:
                 });
             }), local_image_quality_selections_.end());
         if (local_image_quality_selections_.size() == old_size) return false;
-        for (std::size_t index = 0U; index < local_inspection_->images.size(); ++index)
-            local_images_->text(static_cast<int>(index + 1U), local_image_row_label(index).c_str());
+        refresh_local_image_labels();
         return true;
     }
 
@@ -1218,7 +1236,6 @@ private:
                                         if (before_page.page_index != page_index || after_page.page_index != page_index ||
                                             before_page.page_count != after_page.page_count ||
                                             page_number > before_page.page_count ||
-                                            before_page.input_bytes != source_bytes || after_page.input_bytes != output_bytes ||
                                             before_page.width_pixels != after_page.width_pixels ||
                                             before_page.height_pixels != after_page.height_pixels) {
                                             completion.error = make_error(nudglet::OperationErrorCode::invalid_input,
@@ -1301,22 +1318,22 @@ private:
     }
 
     void set_local_controls(bool busy) {
-        if (choose_local_pdf_button_ != nullptr) choose_local_pdf_button_->activate(busy ? 0 : 1);
+        if (choose_local_pdf_button_ != nullptr) set_active(choose_local_pdf_button_, (busy ? 0 : 1) != 0);
         if (inspect_local_pdf_button_ != nullptr) {
             const bool has_source = local_source_path_ != nullptr && local_source_path_->value()[0] != '\0';
-            inspect_local_pdf_button_->activate(!busy && has_source ? 1 : 0);
+            set_active(inspect_local_pdf_button_, (!busy && has_source ? 1 : 0) != 0);
         }
         if (create_local_copy_button_ != nullptr) {
             const bool supported = local_inspection_.has_value() && local_inspection_->copy_writer_supported;
-            create_local_copy_button_->activate(!busy && supported ? 1 : 0);
+            set_active(create_local_copy_button_, (!busy && supported ? 1 : 0) != 0);
         }
-        if (choose_pdfium_worker_button_ != nullptr) choose_pdfium_worker_button_->activate(busy ? 0 : 1);
-        if (local_target_bytes_ != nullptr) local_target_bytes_->activate(busy ? 0 : 1);
-        if (local_maximum_quality_loss_ != nullptr) local_maximum_quality_loss_->activate(busy ? 0 : 1);
-        if (local_minimum_pixels_ != nullptr) local_minimum_pixels_->activate(busy ? 0 : 1);
+        if (choose_pdfium_worker_button_ != nullptr) set_active(choose_pdfium_worker_button_, (busy ? 0 : 1) != 0);
+        if (local_target_bytes_ != nullptr) set_active(local_target_bytes_, (busy ? 0 : 1) != 0);
+        if (local_maximum_quality_loss_ != nullptr) set_active(local_maximum_quality_loss_, (busy ? 0 : 1) != 0);
+        if (local_minimum_pixels_ != nullptr) set_active(local_minimum_pixels_, (busy ? 0 : 1) != 0);
         if (optimize_local_pdf_button_ != nullptr) {
             const bool supported = local_inspection_.has_value() && local_inspection_->copy_writer_supported;
-            optimize_local_pdf_button_->activate(!busy && supported ? 1 : 0);
+            set_active(optimize_local_pdf_button_, (!busy && supported ? 1 : 0) != 0);
         }
         if (preview_selected_page_button_ != nullptr) {
             const bool has_worker = pdfium_worker_path_ != nullptr && pdfium_worker_path_->value()[0] != '\0';
@@ -1326,16 +1343,16 @@ private:
             if (has_output && local_preview_page_ != nullptr && local_preview_page_->value() >= 0)
                 selected_affected = static_cast<std::size_t>(local_preview_page_->value()) <
                                     local_optimization_->affected_page_numbers.size();
-            preview_selected_page_button_->activate(!busy && has_worker && selected_affected ? 1 : 0);
+            set_active(preview_selected_page_button_, (!busy && has_worker && selected_affected ? 1 : 0) != 0);
         }
-        if (local_preview_page_ != nullptr) local_preview_page_->activate(busy ? 0 : 1);
-        if (local_pages_ != nullptr) local_pages_->activate(busy ? 0 : 1);
-        if (local_images_ != nullptr) local_images_->activate(busy ? 0 : 1);
-        if (local_image_quality_ != nullptr) local_image_quality_->activate(busy ? 0 : 1);
+        if (local_preview_page_ != nullptr) set_active(local_preview_page_, (busy ? 0 : 1) != 0);
+        if (local_pages_ != nullptr) set_active(local_pages_, (busy ? 0 : 1) != 0);
+        if (local_images_ != nullptr) set_active(local_images_, (busy ? 0 : 1) != 0);
+        if (local_image_quality_ != nullptr) set_active(local_image_quality_, (busy ? 0 : 1) != 0);
         if (set_local_image_quality_button_ != nullptr) {
             const bool has_selection = local_inspection_.has_value() && local_images_ != nullptr &&
                                        local_images_->value() > 0;
-            set_local_image_quality_button_->activate(!busy && has_selection ? 1 : 0);
+            set_active(set_local_image_quality_button_, (!busy && has_selection ? 1 : 0) != 0);
         }
         update_local_quality_choice();
     }
@@ -1962,18 +1979,18 @@ private:
     }
 
     void set_controls(bool busy) {
-        plan_button_->activate(busy ? 0 : 1);
-        cancel_button_->activate(busy ? 1 : 0);
-        source_bytes_->activate(busy ? 0 : 1);
-        target_bytes_->activate(busy ? 0 : 1);
-        shared_fixed_bytes_->activate(busy ? 0 : 1);
-        maximum_quality_loss_->activate(busy ? 0 : 1);
-        minimum_pixels_->activate(busy ? 0 : 1);
-        coverage_check_->activate(busy ? 0 : 1);
-        unsupported_check_->activate(busy ? 0 : 1);
-        page_list_->activate(busy ? 0 : 1);
-        asset_list_->activate(busy ? 0 : 1);
-        page_choice_->activate(busy ? 0 : 1);
+        set_active(plan_button_, (busy ? 0 : 1) != 0);
+        set_active(cancel_button_, (busy ? 1 : 0) != 0);
+        set_active(source_bytes_, (busy ? 0 : 1) != 0);
+        set_active(target_bytes_, (busy ? 0 : 1) != 0);
+        set_active(shared_fixed_bytes_, (busy ? 0 : 1) != 0);
+        set_active(maximum_quality_loss_, (busy ? 0 : 1) != 0);
+        set_active(minimum_pixels_, (busy ? 0 : 1) != 0);
+        set_active(coverage_check_, (busy ? 0 : 1) != 0);
+        set_active(unsupported_check_, (busy ? 0 : 1) != 0);
+        set_active(page_list_, (busy ? 0 : 1) != 0);
+        set_active(asset_list_, (busy ? 0 : 1) != 0);
+        set_active(page_choice_, (busy ? 0 : 1) != 0);
         if (busy) tabs_->deactivate();
         else tabs_->activate();
         set_local_controls(busy);
@@ -1992,8 +2009,8 @@ private:
         const bool can_add = !protected_content && editing_asset_->options.size() < kMaximumQualityCandidatesPerImage;
         // Candidate controls are owned through the current page widget group and remain disabled for
         // protected content; the stored candidate measurements are retained for later review.
-        add_candidate_button_->activate(can_add ? 1 : 0);
-        remove_candidate_button_->activate(candidate_list_->value() > 0 ? 1 : 0);
+        set_active(add_candidate_button_, (can_add ? 1 : 0) != 0);
+        set_active(remove_candidate_button_, (candidate_list_->value() > 0 ? 1 : 0) != 0);
         candidate_note_->copy_label(protected_content
             ? "Protected page/image: candidates are excluded and retained measurements remain unused."
             : "Candidates above the document loss ceiling are omitted; the planner uses measured options only.");
