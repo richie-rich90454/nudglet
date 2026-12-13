@@ -722,18 +722,31 @@ void make_caption(int x, int y, int width, const char* label) {
     return std::filesystem::u8path(chooser.filename());
 }
 
+// One explicit snapshot of the system clipboard on the UI thread. No clipboard state is kept
+// and nothing is watched between calls.
+[[nodiscard]] std::optional<std::string> read_clipboard_text() {
+    Fl_Input scratch(0, 0, 0, 0);
+    Fl::paste(scratch, 0);
+    const char* value = scratch.value();
+    if (value == nullptr || *value == '\0') return std::nullopt;
+    return std::string(value);
+}
+
 } // namespace
 
 class CrossDeviceHandoffWorkspace::Impl final {
 public:
     Impl(Fl_Tabs& parent, nudglet::diagnostics::CrossDeviceHandoffTransportAdapter* outbound,
          CrossDeviceHandoffInboundProvider* inbound,
-         CrossDeviceHandoffWorkspace::LatestDashboardResult latest_dashboard_result)
+         CrossDeviceHandoffWorkspace::LatestDashboardResult latest_dashboard_result,
+         CrossDeviceHandoffWorkspace::ClipboardText clipboard_text,
+         CrossDeviceHandoffWorkspace::InboundProviderFactory inbound_provider_factory)
         : parent_(&parent), state_(std::make_shared<SharedState>()), outbound_(outbound), inbound_(inbound),
-          latest_dashboard_result_(std::move(latest_dashboard_result)) {
-        if (inbound_ == nullptr) {
-            owned_inbound_ = make_native_cross_device_handoff_inbound_provider();
-            inbound_ = owned_inbound_.get();
+          inbound_provider_factory_(std::move(inbound_provider_factory)),
+          latest_dashboard_result_(std::move(latest_dashboard_result)),
+          clipboard_text_(std::move(clipboard_text)) {
+        if (inbound_ == nullptr && !inbound_provider_factory_) {
+            inbound_provider_factory_ = [] { return make_native_cross_device_handoff_inbound_provider(); };
         }
         build_page();
         refresh_drafts();
@@ -768,7 +781,7 @@ public:
 private:
     enum class Action { add_item, add_file, add_image, remove_item, clear_items, scan_invitation, send, receive,
                         choose_directory, cancel, accept, decline, select_item, change_kind, paste_content,
-                        add_dashboard_result };
+                        add_dashboard_result, add_clipboard_text };
     struct ActionContext { Impl* owner{}; Action action{}; };
 
     static void poll_callback(void* raw) {
@@ -806,7 +819,7 @@ private:
         page_ = new Fl_Group(x, y, width, height, "Cross-Device Handoff");
         page_->begin();
         auto* intro = new Fl_Box(x + margin, y + 10, full, 42,
-            "Review and send selected files, text, links, images, or operation-result JSON between paired desktops. Clipboard paste targets the typed-content editor; the latest dashboard result can be added as a JSON draft. The receiver must confirm the exact offer before bytes are accepted.");
+            "Review and send selected files, text, links, images, or operation-result JSON between paired desktops. Clipboard text can be pasted into the typed-content editor or captured directly into review; the latest dashboard result can be added as a JSON draft. The receiver must confirm the exact offer before bytes are accepted.");
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         intro->labelsize(12);
 
@@ -884,8 +897,10 @@ private:
         add_dashboard_result_ = make_button(left + 202, source_y, 260,
             "Add latest dashboard result to review");
         bind(add_dashboard_result_, Action::add_dashboard_result, 15U);
+        add_clipboard_text_ = make_button(left, source_y + 36, 192, "Add clipboard text to review");
+        bind(add_clipboard_text_, Action::add_clipboard_text, 16U);
 
-        const int list_y = source_y + 36;
+        const int list_y = source_y + 72;
         const int list_h = std::max(48, height - (list_y - y) - 214);
         drafts_browser_ = new Fl_Hold_Browser(left, list_y, inner, list_h, "Selected items");
         drafts_browser_->callback(action_callback, &contexts_[6]);
@@ -936,8 +951,8 @@ private:
         qr_view_ = new Fl_Box(x + margin + 180, y + 136, std::max(120, std::min(220, inner - 190)), std::max(150, height - 160));
         qr_view_->box(FL_DOWN_BOX);
         qr_view_->label("QR invitation appears here");
-        if (!inbound_) receive_->deactivate();
-        const char* receive_note = inbound_
+        if (!has_inbound()) receive_->deactivate();
+        const char* receive_note = has_inbound()
             ? "The QR is a one-use bearer invitation. Share it only with the intended desktop. It expires automatically and is erased when the session ends. Firewall policy may block direct LAN connections."
             : "The native direct local-network transport is unavailable in this build.";
         auto* note = new Fl_Box(x + margin + 410, y + 140, std::max(120, inner - 420), std::max(120, height - 164), receive_note);
@@ -974,6 +989,7 @@ private:
         case Action::add_item: add_typed_item(); break;
         case Action::paste_content: paste_typed_content(); break;
         case Action::add_dashboard_result: add_latest_dashboard_result(); break;
+        case Action::add_clipboard_text: add_clipboard_text(); break;
         case Action::add_file: choose_files(false); break;
         case Action::add_image: choose_files(true); break;
         case Action::remove_item: remove_selected(); break;
@@ -990,6 +1006,10 @@ private:
     [[nodiscard]] bool is_busy() const {
         std::lock_guard lock(state_->mutex);
         return state_->busy;
+    }
+
+    [[nodiscard]] bool has_inbound() const noexcept {
+        return inbound_ != nullptr || inbound_provider_factory_ != nullptr;
     }
 
     [[nodiscard]] CrossDeviceHandoffPrivacy selected_privacy() const {
@@ -1063,6 +1083,53 @@ private:
             set_status("Captured the latest dashboard result as JSON, but its restricted privacy class prevents sending. The review draft remains local.");
         else
             set_status("Captured the latest dashboard result as a bounded JSON operation-result draft. Review the item; sending still requires explicit consent.");
+    }
+
+    void add_clipboard_text() {
+        if (drafts_.size() >= kMaximumDrafts) {
+            set_status("The desktop queue is limited to 32 items. Remove an item before adding clipboard text.");
+            return;
+        }
+        std::optional<std::string> captured;
+        if (clipboard_text_) {
+            try {
+                captured = clipboard_text_();
+            } catch (...) {
+                captured.reset();
+            }
+        } else {
+            captured = read_clipboard_text();
+        }
+        if (!captured || captured->empty()) {
+            set_status("The clipboard contains no text to capture. Nothing was added.");
+            return;
+        }
+        StringWiper captured_wiper{*captured};
+        if (captured->size() > kMaximumTextBytes) {
+            set_status("Clipboard text exceeds the 64 KiB text limit. Nothing was added.");
+            return;
+        }
+        if (!valid_utf8(*captured)) {
+            set_status("Clipboard text is not valid UTF-8. Nothing was added.");
+            return;
+        }
+
+        Draft draft;
+        draft.id = "item-" + std::to_string(next_item_id_++);
+        draft.source = Draft::Source::text;
+        draft.display_name = "Text";
+        draft.media_type = "text/plain";
+        draft.privacy = selected_privacy();
+        draft.displayed_bytes = captured->size();
+        draft.body = std::move(*captured);
+        drafts_.push_back(std::move(draft));
+        consent_->value(0);
+        sensitive_->value(0);
+        refresh_drafts();
+        if (drafts_.back().privacy == CrossDeviceHandoffPrivacy::restricted)
+            set_status("Captured clipboard text, but its restricted privacy class prevents sending. The review draft remains local.");
+        else
+            set_status("Captured clipboard text as one reviewed text draft. Sending still requires explicit consent.");
     }
 
     void add_typed_item() {
@@ -1389,7 +1456,7 @@ private:
     }
 
     void start_receive() {
-        if (is_busy() || !inbound_) return;
+        if (is_busy() || !has_inbound()) return;
         const std::string address = interface_address_->value() ? interface_address_->value() : "";
         const std::string path = destination_->value() ? destination_->value() : "";
         if (address.empty()) { set_status("Enter the numeric private LAN address for this device's receiving interface."); return; }
@@ -1399,10 +1466,26 @@ private:
         if (!std::filesystem::is_directory(directory, error) || error) {
             set_status("The receive destination must be an existing local folder."); return;
         }
+        std::shared_ptr<CrossDeviceHandoffInboundProvider> session_provider;
+        CrossDeviceHandoffInboundProvider* provider = inbound_;
+        if (provider == nullptr) {
+            std::unique_ptr<CrossDeviceHandoffInboundProvider> provisioned;
+            try {
+                provisioned = inbound_provider_factory_();
+            } catch (...) {
+                provisioned.reset();
+            }
+            if (!provisioned) {
+                set_status("The native direct local-network transport is unavailable in this build.");
+                return;
+            }
+            session_provider = std::shared_ptr<CrossDeviceHandoffInboundProvider>(std::move(provisioned));
+            provider = session_provider.get();
+        }
         auto state = state_;
-        auto* provider = inbound_;
         start_worker("Starting a short-lived receive invitation. The QR and peer safety code are shown locally.",
-            [state, provider, directory, address](std::stop_token cancellation) {
+            [state, provider, session_provider, directory, address](std::stop_token cancellation) {
+                (void)session_provider; // Keeps the one-use provider alive for this session only.
                 const auto invitation_ready = [state](std::string_view invitation,
                     std::chrono::system_clock::time_point expiry) -> bool {
                     std::string error;
@@ -1584,12 +1667,13 @@ private:
         if (busy) {
             cancel_->activate(); add_->deactivate(); add_file_->deactivate(); add_image_->deactivate();
             remove_->deactivate(); clear_->deactivate(); paste_content_->deactivate();
-            add_dashboard_result_->deactivate(); receive_->deactivate(); send_->deactivate();
+            add_dashboard_result_->deactivate(); add_clipboard_text_->deactivate();
+            receive_->deactivate(); send_->deactivate();
         } else {
             cancel_->deactivate(); add_->activate(); add_file_->activate(); add_image_->activate();
             remove_->activate(); clear_->activate(); paste_content_->activate();
-            add_dashboard_result_->activate();
-            if (inbound_) receive_->activate(); else receive_->deactivate();
+            add_dashboard_result_->activate(); add_clipboard_text_->activate();
+            if (inbound_ || inbound_provider_factory_) receive_->activate(); else receive_->deactivate();
             refresh_send_button();
         }
     }
@@ -1605,8 +1689,8 @@ private:
     Fl_Tabs* parent_{};
     std::shared_ptr<SharedState> state_;
     nudglet::diagnostics::CrossDeviceHandoffTransportAdapter* outbound_{};
-    std::unique_ptr<CrossDeviceHandoffInboundProvider> owned_inbound_;
     CrossDeviceHandoffInboundProvider* inbound_{};
+    CrossDeviceHandoffWorkspace::InboundProviderFactory inbound_provider_factory_;
     Fl_Group* page_{};
     Fl_Tabs* tabs_{};
     Fl_Group* send_page_{};
@@ -1633,15 +1717,17 @@ private:
     Fl_Button* clear_{};
     Fl_Button* paste_content_{};
     Fl_Button* add_dashboard_result_{};
+    Fl_Button* add_clipboard_text_{};
     Fl_Button* send_{};
     Fl_Input* interface_address_{};
     Fl_Input* destination_{};
     Fl_Button* receive_{};
     Fl_Box* qr_view_{};
     CrossDeviceHandoffWorkspace::LatestDashboardResult latest_dashboard_result_;
+    CrossDeviceHandoffWorkspace::ClipboardText clipboard_text_;
     std::vector<Draft> drafts_;
     std::uint64_t next_item_id_{1U};
-    std::array<ActionContext, 16U> contexts_{};
+    std::array<ActionContext, 17U> contexts_{};
     std::jthread worker_;
     std::unique_ptr<Fl_RGB_Image> qr_image_;
     std::shared_ptr<InvitationQr> displayed_qr_;
@@ -1652,9 +1738,12 @@ private:
 CrossDeviceHandoffWorkspace::CrossDeviceHandoffWorkspace(
     Fl_Tabs& parent_tabs, diagnostics::CrossDeviceHandoffTransportAdapter* outbound_transport,
     CrossDeviceHandoffInboundProvider* inbound_provider,
-    CrossDeviceHandoffWorkspace::LatestDashboardResult latest_dashboard_result)
+    CrossDeviceHandoffWorkspace::LatestDashboardResult latest_dashboard_result,
+    CrossDeviceHandoffWorkspace::ClipboardText clipboard_text,
+    CrossDeviceHandoffWorkspace::InboundProviderFactory inbound_provider_factory)
     : impl_(std::make_unique<Impl>(parent_tabs, outbound_transport, inbound_provider,
-                                   std::move(latest_dashboard_result))) {}
+                                   std::move(latest_dashboard_result), std::move(clipboard_text),
+                                   std::move(inbound_provider_factory))) {}
 
 CrossDeviceHandoffWorkspace::~CrossDeviceHandoffWorkspace() = default;
 
