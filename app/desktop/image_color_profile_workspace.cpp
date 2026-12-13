@@ -302,7 +302,7 @@ read_bounded_local_file(const std::filesystem::path& path, std::size_t maximum_b
     chooser.options(0);
     chooser.filter(filter);
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -332,7 +332,7 @@ read_bounded_local_file(const std::filesystem::path& path, std::size_t maximum_b
     chooser.options(0);
     chooser.filter("Raw RGB24 output\t*.rgb24\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The output file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The output file picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -367,7 +367,7 @@ read_bounded_local_file(const std::filesystem::path& path, std::size_t maximum_b
     chooser.options(0);
     chooser.filter("ICC profile output\t*.icc\nICM profile output\t*.icm");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The ICC output file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The ICC output file picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
