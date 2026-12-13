@@ -64,6 +64,14 @@ namespace {
 
 namespace audio = nudglet::diagnostics;
 
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+
 constexpr double kPollIntervalSeconds = 0.10;
 constexpr std::size_t kMaximumSelectedPathBytes = 16U << 10U;
 constexpr std::size_t kMaximumJsonReportBytes = 4U << 20U;
@@ -170,7 +178,7 @@ void make_caption(int x, int y, int width, const char* text) {
     chooser.options(0);
     chooser.filter("Audio and media\t*.{wav,wave,rf64,mp3,flac,m4a,m4b,aac,ogg,oga,opus,mp4,mov,mkv,webm,wma,aiff,aif,caf}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local audio file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local audio file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -203,7 +211,7 @@ void make_caption(int x, int y, int width, const char* text) {
     chooser.filter(report ? "JSON report\t*.json\nAll files\t*"
                           : "WAVE audio\t*.{wav,wave}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local output file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local output file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -836,20 +844,20 @@ private:
         const bool has_source = !source_bytes_.empty();
         const bool has_report = report_.has_value();
         const bool has_trim = has_report && report_->trim_preview.has_value() && report_->trim_output_supported;
-        choose_button_->activate(busy_ ? 0 : 1);
-        clear_button_->activate(!busy_ && has_source ? 1 : 0);
-        for (auto* input : option_inputs_) input->activate(busy_ ? 0 : 1);
-        trim_checkbox_->activate(busy_ ? 0 : 1);
-        analyze_button_->activate(!busy_ && has_source ? 1 : 0);
-        cancel_button_->activate(busy_ ? 1 : 0);
-        export_trim_button_->activate(!busy_ && has_trim ? 1 : 0);
-        export_report_button_->activate(!busy_ && has_report ? 1 : 0);
-        findings_previous_->activate(!busy_ && findings_page_ > 0U ? 1 : 0);
-        findings_next_->activate(!busy_ && has_report &&
-            (findings_page_ + 1U) * kFindingsPerPage < report_->findings.size() ? 1 : 0);
-        repeats_previous_->activate(!busy_ && repeats_page_ > 0U ? 1 : 0);
-        repeats_next_->activate(!busy_ && has_report &&
-            (repeats_page_ + 1U) * kRepeatedGroupsPerPage < report_->repeated_segments.size() ? 1 : 0);
+        set_active(choose_button_, (busy_ ? 0 : 1) != 0);
+        set_active(clear_button_, (!busy_ && has_source ? 1 : 0) != 0);
+        for (auto* input : option_inputs_) set_active(input, (busy_ ? 0 : 1) != 0);
+        set_active(trim_checkbox_, (busy_ ? 0 : 1) != 0);
+        set_active(analyze_button_, (!busy_ && has_source ? 1 : 0) != 0);
+        set_active(cancel_button_, (busy_ ? 1 : 0) != 0);
+        set_active(export_trim_button_, (!busy_ && has_trim ? 1 : 0) != 0);
+        set_active(export_report_button_, (!busy_ && has_report ? 1 : 0) != 0);
+        set_active(findings_previous_, (!busy_ && findings_page_ > 0U ? 1 : 0) != 0);
+        set_active(findings_next_, (!busy_ && has_report &&
+            (findings_page_ + 1U) * kFindingsPerPage < report_->findings.size() ? 1 : 0) != 0);
+        set_active(repeats_previous_, (!busy_ && repeats_page_ > 0U ? 1 : 0) != 0);
+        set_active(repeats_next_, (!busy_ && has_report &&
+            (repeats_page_ + 1U) * kRepeatedGroupsPerPage < report_->repeated_segments.size() ? 1 : 0) != 0);
     }
 
     using Job = std::function<Completion(std::stop_token)>;
