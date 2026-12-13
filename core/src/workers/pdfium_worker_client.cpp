@@ -287,9 +287,10 @@ PdfiumWorkerClient::extract_page_text(const std::filesystem::path& input_pdf, st
     }
     auto text = worker_call.result.at("text_utf8").get<std::string>();
     if (text.size() > options_.maximum_text_bytes) return invalid("PDF worker exceeded the configured text bound.");
+    const auto character_count_value = std::get<std::uint64_t>(character_count);
     return PdfiumPageText{page_index, page_count,
-                          character_count <= std::numeric_limits<std::size_t>::max()
-                              ? static_cast<std::size_t>(character_count)
+                          character_count_value <= std::numeric_limits<std::size_t>::max()
+                              ? static_cast<std::size_t>(character_count_value)
                               : options_.maximum_text_bytes + 1U,
                           std::move(text), worker_call.result.at("text_truncated").get<bool>(),
                           worker_call.input_bytes};
