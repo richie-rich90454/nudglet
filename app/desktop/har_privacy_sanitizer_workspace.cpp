@@ -273,7 +273,7 @@ validate_input_path(const std::filesystem::path& path, std::string& error) {
     chooser.options(0);
     chooser.filter("HAR files\t*.har\nJSON files\t*.json\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -359,7 +359,7 @@ choose_output_file(const std::filesystem::path& source_path, std::string& error)
     chooser.filter("HAR files\t*.har\nAll files\t*");
     chooser.preset_file("sanitized-copy.har");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native save picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native save picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -575,7 +575,7 @@ void make_caption(int x, int y, int width, const char* text) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
     input->maximum_size(static_cast<int>(kMaximumPreviewTextBytes + 256U));
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     input->readonly(1);
     return input;
 }
