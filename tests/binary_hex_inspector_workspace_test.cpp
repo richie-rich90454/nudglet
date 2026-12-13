@@ -244,7 +244,7 @@ TEST_CASE("Binary inspector workspace inspects selected input without exposing i
     std::atomic<bool> read_limit_was_bounded{};
     nudglet::desktop::BinaryHexInspectorWorkspaceServices services;
     services.choose_input = [selected](bool choose_primary) -> std::optional<std::filesystem::path> {
-        return choose_primary ? selected : std::nullopt;
+        return choose_primary ? std::optional<std::filesystem::path>(selected) : std::nullopt;
     };
     services.read_file = [&](const std::filesystem::path&, std::size_t maximum_bytes,
                              std::stop_token cancellation, std::string&) -> std::optional<std::string> {
