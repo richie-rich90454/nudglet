@@ -133,7 +133,7 @@ struct NetworkTarget {
     chooser.options(0);
     chooser.filter("Text files\t*.txt\nMarkdown files\t*.md\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
