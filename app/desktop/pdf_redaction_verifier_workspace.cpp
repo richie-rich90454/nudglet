@@ -1134,7 +1134,7 @@ private:
         chooser.type(Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
         chooser.options(0);
         chooser.filter("JSON report\t*.json");
-        chooser.preset("redaction-evidence-report.json");
+        chooser.preset_file("redaction-evidence-report.json");
         const int result = chooser.show();
         if (result != 0) {
             if (result < 0) set_status("The native report-save picker could not open.");
