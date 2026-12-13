@@ -555,7 +555,7 @@ private:
         chooser.options(0);
         chooser.filter("Media files\t*.{wav,wave,mp3,m4a,aac,flac,ogg,opus,mp4,mkv,mov,webm,pcm,raw}\nAll files\t*");
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local file picker could not open.");
             return;
         }
         const char* filename = chooser.filename();
