@@ -3121,6 +3121,9 @@ int main(int argc, char** argv) {
         "near-duplicates", "Find substantially similar documents without changing their contents.");
     std::vector<std::string> near_duplicate_file_arguments;
     std::string near_duplicate_pdfium_worker;
+    std::string near_duplicate_ocr_worker;
+    std::string near_duplicate_tessdata;
+    std::string near_duplicate_ocr_languages;
     nudglet::diagnostics::NearDuplicateDocumentOptions near_duplicate_options;
     near_duplicate_command
         ->add_option("files", near_duplicate_file_arguments,
@@ -3190,10 +3193,75 @@ int main(int argc, char** argv) {
     near_duplicate_command->add_option(
         "--pdfium-worker", near_duplicate_pdfium_worker,
         "Optional explicit path to the isolated local PDFium worker for embedded PDF text extraction.");
+    near_duplicate_command->add_option(
+        "--ocr-worker", near_duplicate_ocr_worker,
+        "Optional explicit path to the isolated local Tesseract worker for raster or PDF-page OCR (PDF OCR also needs --pdfium-worker).");
+    near_duplicate_command->add_option(
+        "--tessdata", near_duplicate_tessdata,
+        "Explicit local Tesseract language-data directory; required with --ocr-worker and --ocr-languages.");
+    near_duplicate_command->add_option(
+        "--ocr-languages", near_duplicate_ocr_languages,
+        "Comma-separated installed local Tesseract language IDs (maximum 16); explicitly enables OCR.");
     bool near_duplicate_json = false;
     near_duplicate_command->add_flag("--json", near_duplicate_json, "Write a structured JSON report.");
     near_duplicate_command->callback([&]() {
         using namespace nudglet::diagnostics;
+        const bool any_ocr_option = !near_duplicate_ocr_worker.empty() || !near_duplicate_tessdata.empty() ||
+                                    !near_duplicate_ocr_languages.empty();
+        std::vector<std::string> selected_ocr_languages;
+        if (any_ocr_option) {
+            if (near_duplicate_ocr_worker.empty() || near_duplicate_tessdata.empty() ||
+                near_duplicate_ocr_languages.empty()) {
+                print_error(nudglet::OperationError{
+                    nudglet::OperationErrorCode::invalid_input,
+                    "Local OCR requires --ocr-worker, --tessdata, and --ocr-languages together."}, near_duplicate_json);
+                operation_exit_code = 2;
+                return;
+            }
+            std::size_t start = 0U;
+            while (start <= near_duplicate_ocr_languages.size()) {
+                const auto comma = near_duplicate_ocr_languages.find(',', start);
+                const auto end = comma == std::string::npos ? near_duplicate_ocr_languages.size() : comma;
+                std::size_t first = start;
+                std::size_t last = end;
+                while (first < last && (near_duplicate_ocr_languages[first] == ' ' ||
+                                        near_duplicate_ocr_languages[first] == '\t')) ++first;
+                while (last > first && (near_duplicate_ocr_languages[last - 1U] == ' ' ||
+                                        near_duplicate_ocr_languages[last - 1U] == '\t')) --last;
+                if (first == last ||
+                    selected_ocr_languages.size() >= nudglet::workers::kTesseractOcrWorkerMaximumLanguages) {
+                    print_error(nudglet::OperationError{
+                        nudglet::OperationErrorCode::invalid_input,
+                        "OCR language IDs must be non-empty and contain at most 16 entries."}, near_duplicate_json);
+                    operation_exit_code = 2;
+                    return;
+                }
+                selected_ocr_languages.push_back(near_duplicate_ocr_languages.substr(first, last - first));
+                if (comma == std::string::npos) break;
+                start = comma + 1U;
+            }
+            nudglet::workers::TesseractOcrWorkerClientOptions ocr_worker_options;
+            ocr_worker_options.executable = path_from_utf8(near_duplicate_ocr_worker);
+            nudglet::workers::PdfiumWorkerClientOptions pdfium_options;
+            if (!near_duplicate_pdfium_worker.empty()) {
+                pdfium_options.executable = path_from_utf8(near_duplicate_pdfium_worker);
+                pdfium_options.maximum_input_bytes = std::min(
+                    near_duplicate_options.maximum_file_bytes,
+                    nudglet::workers::kPdfiumWorkerMaximumInputBytes);
+            }
+            near_duplicate_options.local_ocr_extractor =
+                nudglet::desktop::make_near_duplicate_tesseract_ocr_extractor(
+                    std::move(ocr_worker_options), path_from_utf8(near_duplicate_tessdata),
+                    selected_ocr_languages, std::move(pdfium_options));
+            if (!near_duplicate_options.local_ocr_extractor) {
+                print_error(nudglet::OperationError{
+                    nudglet::OperationErrorCode::unsupported,
+                    "The selected OCR worker, tessdata directory, or language list is unavailable."}, near_duplicate_json);
+                operation_exit_code = 2;
+                return;
+            }
+            near_duplicate_options.enable_local_ocr = true;
+        }
         if (!near_duplicate_pdfium_worker.empty()) {
             nudglet::workers::PdfiumWorkerClientOptions worker_options;
             worker_options.executable = path_from_utf8(near_duplicate_pdfium_worker);
@@ -3205,6 +3273,30 @@ int main(int argc, char** argv) {
                 nudglet::workers::kPdfiumWorkerMaximumTextBytes);
             near_duplicate_options.pdf_text_extractor =
                 nudglet::desktop::make_near_duplicate_pdfium_text_extractor(std::move(worker_options));
+            if (any_ocr_option) {
+                nudglet::workers::PdfiumWorkerClientOptions combined_pdfium_options;
+                combined_pdfium_options.executable = path_from_utf8(near_duplicate_pdfium_worker);
+                combined_pdfium_options.maximum_input_bytes = std::min(
+                    near_duplicate_options.maximum_file_bytes,
+                    nudglet::workers::kPdfiumWorkerMaximumInputBytes);
+                combined_pdfium_options.maximum_text_bytes = std::min(
+                    near_duplicate_options.maximum_extracted_text_bytes_per_document,
+                    nudglet::workers::kPdfiumWorkerMaximumTextBytes);
+                nudglet::workers::TesseractOcrWorkerClientOptions ocr_worker_options;
+                ocr_worker_options.executable = path_from_utf8(near_duplicate_ocr_worker);
+                near_duplicate_options.pdf_document_extractor =
+                    nudglet::desktop::make_near_duplicate_pdfium_tesseract_document_extractor(
+                        std::move(combined_pdfium_options), std::move(ocr_worker_options),
+                        path_from_utf8(near_duplicate_tessdata), selected_ocr_languages);
+                if (!near_duplicate_options.pdf_document_extractor) {
+                    print_error(nudglet::OperationError{
+                        nudglet::OperationErrorCode::unsupported,
+                        "The selected PDFium and local OCR workers could not be configured for page-level PDF extraction."},
+                        near_duplicate_json);
+                    operation_exit_code = 2;
+                    return;
+                }
+            }
         }
         std::vector<std::filesystem::path> paths;
         paths.reserve(near_duplicate_file_arguments.size());
