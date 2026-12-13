@@ -579,7 +579,7 @@ class OpenApiContractDiffWorkspace::Impl final {
         chooser.options(0);
         chooser.filter("OpenAPI and API specifications\t*.{json,yaml,yml}\nAll files\t*");
         if (chooser.show() != 0 || chooser.filename() == nullptr) {
-            if (chooser.error() != 0) set_status("The local file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local file picker could not open.");
             return;
         }
         const std::string selected(chooser.filename());
