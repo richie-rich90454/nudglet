@@ -303,7 +303,7 @@ private:
         detail_view_->readonly(1);
         detail_view_->textsize(12);
         detail_view_->maximum_size(static_cast<int>(kMaximumDisplayBytes));
-        detail_view_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        detail_view_->wrap(1);
         detail_view_->value("Select a finding to see its relative path, line, column, classification, and redacted snippet. The core does not retain raw matched values, so they cannot be revealed.");
 
         make_caption(left, y + 741, full, "Skipped paths and reasons");
@@ -311,7 +311,7 @@ private:
         skipped_view_->readonly(1);
         skipped_view_->textsize(11);
         skipped_view_->maximum_size(static_cast<int>(kMaximumDisplayBytes));
-        skipped_view_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        skipped_view_->wrap(1);
         skipped_view_->value("Unsupported, binary, inaccessible, invalid-encoding, and excluded entries are summarized here after scanning.");
 
         bind(browse_button_, Action::choose_directory, 0U);
@@ -395,7 +395,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The native folder picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The native folder picker could not open.");
             return;
         }
         const char* selected = chooser.filename();
