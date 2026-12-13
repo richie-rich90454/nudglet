@@ -11,9 +11,9 @@
 #include <vector>
 
 #if defined(_WIN32)
-#include <KnownFolders.h>
-#include <ShlObj.h>
 #include <Windows.h>
+#include <ShlObj.h>
+#include <KnownFolders.h>
 #include <aclapi.h>
 #include <objbase.h>
 #include <sddl.h>
