@@ -18,6 +18,8 @@ class TextCompareWorkspace final {
 public:
     // Appends Text Compare & Merge to the dashboard tabs. Keep this object
     // alive while the parent dashboard tabs are visible.
+    // An empty chooser uses the native local save picker. Injected choosers run
+    // on the UI thread and let hosts control the reviewed output destination.
     explicit TextCompareWorkspace(Fl_Tabs& parent_tabs,
                                   TextCompareOutputPathChooser output_path_chooser = {});
     ~TextCompareWorkspace();
