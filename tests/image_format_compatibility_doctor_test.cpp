@@ -12,6 +12,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -554,6 +555,24 @@ TEST_CASE("Image format doctor optionally decodes bounded raster payloads and re
     CHECK(unsupported.payload_decode_status == nudglet::diagnostics::ImagePayloadDecodeStatus::unavailable);
     CHECK_FALSE(unsupported.payload_decoded);
     CHECK(contains_finding(unsupported, ImageCompatibilityFindingCode::payload_decode_unavailable));
+}
+
+TEST_CASE("Image format doctor attempts bounded HEIF and AVIF first-frame decoding after brand detection") {
+    ImageFormatCompatibilityOptions options;
+    options.decode_payload = true;
+    const std::array samples{
+        std::pair{ImageFormatKind::heif, make_heif_brand()},
+        std::pair{ImageFormatKind::avif, make_avif_brand()},
+    };
+    for (const auto& [format, bytes] : samples) {
+        const auto report = report_of(inspect_image_format_compatibility(bytes, options));
+        CHECK(report.container == format);
+        CHECK(report.payload_decode_status != nudglet::diagnostics::ImagePayloadDecodeStatus::not_requested);
+        CHECK_FALSE(report.payload_decoded);
+        CHECK_FALSE(contains_finding(report, ImageCompatibilityFindingCode::payload_not_decoded));
+        CHECK(contains_finding(report, ImageCompatibilityFindingCode::payload_decode_unavailable) ||
+              contains_finding(report, ImageCompatibilityFindingCode::payload_decode_failed));
+    }
 }
 
 TEST_CASE("Image format doctor rejects malformed bounds and honors cancellation") {
