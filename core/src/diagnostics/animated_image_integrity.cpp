@@ -637,7 +637,6 @@ enum class GifBlocksResult { complete, truncated, limit };
     bool seen_anmf = false;
     bool extension_alpha_flag = false;
     bool any_frame_alpha_payload = false;
-    bool extension_alpha_flag = false;
     DuplicateBuckets encoded_frames;
     while (cursor < end) {
         if (cancellation.stop_requested()) return cancelled();
