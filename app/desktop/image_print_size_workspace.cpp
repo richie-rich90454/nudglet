@@ -84,7 +84,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter("Still images\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local image picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local image picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -454,7 +454,7 @@ private:
         schedule_poll();
 
         try {
-            worker_ = std::jthread([this, path, request, token](std::stop_token thread_stop) {
+            worker_ = std::jthread([this, path, request, token](std::stop_token thread_stop) mutable {
                 Completion completion;
                 try {
                     auto decoded = print::decode_raster_image_file(path, {}, token);
