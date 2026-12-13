@@ -665,6 +665,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/local_network_drop_handoff_receiver_test.cpp
         tests/local_drop_transport_test.cpp
         tests/private_file_local_drop_staging_sink_test.cpp
+        tests/cross_device_handoff_test.cpp
         tests/worker_protocol_test.cpp
         tests/worker_exchange_test.cpp
         tests/worker_router_test.cpp
@@ -778,6 +779,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/tesseract_ocr_worker_client_test.cpp
         tests/opencv_face_detection_worker_protocol_test.cpp
         tests/opencv_face_detection_worker_client_test.cpp
+        tests/podofo_searchable_pdf_worker_protocol_test.cpp
     )
     target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_core_tests PROPERTIES CXX_EXTENSIONS OFF)
