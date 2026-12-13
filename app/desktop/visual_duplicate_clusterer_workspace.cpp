@@ -394,7 +394,7 @@ private:
     Fl_Multiline_Output* add_output(int x, int y, int width, int height) {
         auto* output = new Fl_Multiline_Output(x, y, width, height);
         output->textsize(11);
-        output->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        output->wrap(1);
         return output;
     }
 
@@ -584,7 +584,7 @@ private:
         chooser.filter("Raster images\t*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp\nAll files\t*");
         const int status = chooser.show();
         if (status != 0) {
-            if (chooser.error() != 0) set_status("The native image picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The native image picker could not open.");
             return;
         }
         const int count = chooser.count();
