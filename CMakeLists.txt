@@ -514,6 +514,11 @@ add_executable(nudglet
     app/cli/image_color_profile_command.cpp
     app/cli/exif_timestamp_corrector_command.cpp
 )
+# Windows filesystems are case-insensitive, so the CLI "nudglet" and the desktop
+# "Nudglet" cannot coexist in one directory. Keep both executables distinct there.
+if(WIN32)
+    set_target_properties(nudglet PROPERTIES OUTPUT_NAME "nudglet-cli")
+endif()
 target_compile_features(nudglet PRIVATE cxx_std_20)
 set_target_properties(nudglet PROPERTIES CXX_EXTENSIONS OFF)
 target_include_directories(nudglet PRIVATE ${FFMPEG_INCLUDE_DIRS})
