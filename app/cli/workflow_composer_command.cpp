@@ -397,6 +397,39 @@ constexpr std::size_t kMaximumInputBytes = 1U << 20U;
     return std::get<WorkflowBoolean>(found->second).value;
 }
 
+[[nodiscard]] std::optional<std::string> optional_path_argument(const WorkflowValueMap& inputs,
+                                                                std::string_view name) {
+    const auto found = inputs.find(name);
+    if (found == inputs.end()) return std::nullopt;
+    if (!std::holds_alternative<WorkflowFilePath>(found->second))
+        invalid("A registered workflow operation received a non-file_path configuration input.");
+    return nudglet::utility::to_utf8(std::get<WorkflowFilePath>(found->second).value.u8string());
+}
+
+[[nodiscard]] bool is_csv_delimiter(std::string_view value) noexcept {
+    if (value == "auto" || value == "comma" || value == "semicolon" || value == "tab" || value == "pipe")
+        return true;
+    return value.size() == 1U && static_cast<unsigned char>(value.front()) >= 0x20U &&
+           static_cast<unsigned char>(value.front()) <= 0x7eU;
+}
+
+[[nodiscard]] bool is_csv_locale(std::string_view value, bool allow_auto) noexcept {
+    if (allow_auto && value == "auto") return true;
+    return value == "en-US" || value == "en-GB" || value == "de-DE" || value == "fr-FR" ||
+           value == "es-ES" || value == "it-IT" || value == "pt-PT" || value == "nl-NL";
+}
+
+[[nodiscard]] bool is_encoding_name(std::string_view value) noexcept {
+    return value == "auto" || value == "utf-8" || value == "utf-16le" || value == "utf-16be" ||
+           value == "utf-32le" || value == "utf-32be" || value == "windows-1250" ||
+           value == "windows-1251" || value == "windows-1252" || value == "iso-8859-1" ||
+           value == "iso-8859-2" || value == "shift-jis" || value == "gb18030" || value == "big5";
+}
+
+[[nodiscard]] bool is_line_ending_style(std::string_view value) noexcept {
+    return value == "preserve" || value == "lf" || value == "crlf" || value == "cr";
+}
+
 [[nodiscard]] bool has_only_operation_inputs(const WorkflowValueMap& inputs,
                                              std::initializer_list<std::string_view> names) {
     return std::all_of(inputs.begin(), inputs.end(), [&](const auto& item) {
@@ -615,6 +648,180 @@ constexpr std::size_t kMaximumInputBytes = 1U << 20U;
                     invalid("Email authentication analysis accepts only the required file input.");
                 arguments = {"project", "email-auth", "--file", file, "--max-input-bytes", "65536",
                              "--max-headers", "256", "--max-results", "256", "--max-findings", "256", "--json"};
+            }
+            else if (invocation.operation_id == "nudglet.capability.031") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file"}))
+                    invalid("Unicode Detective accepts only its required text file.");
+                arguments = {"text", "unicode-detect", "--file", file, "--json"};
+            }
+            else if (invocation.operation_id == "nudglet.capability.032") {
+                if (!has_only_operation_inputs(invocation.inputs,
+                        {"file", "quotes", "keep_copy_artifacts", "keep_duplicate_lines", "no_join_wrapped_lines"}))
+                    invalid("Text Cleanup received an unsupported configuration input.");
+                arguments = {"text", "cleanup", "--file", file, "--json"};
+                if (const auto quotes = optional_text_argument(invocation.inputs, "quotes")) {
+                    if (*quotes != "straight" && *quotes != "preserve")
+                        invalid("Text Cleanup quotes must be straight or preserve.");
+                    arguments.insert(arguments.end(), {"--quotes", *quotes});
+                }
+                if (optional_boolean_argument(invocation.inputs, "keep_copy_artifacts").value_or(false))
+                    arguments.emplace_back("--keep-copy-artifacts");
+                if (optional_boolean_argument(invocation.inputs, "keep_duplicate_lines").value_or(false))
+                    arguments.emplace_back("--keep-duplicate-lines");
+                if (optional_boolean_argument(invocation.inputs, "no_join_wrapped_lines").value_or(false))
+                    arguments.emplace_back("--no-join-wrapped-lines");
+            }
+            else if (invocation.operation_id == "nudglet.capability.039") {
+                if (!has_only_operation_inputs(invocation.inputs,
+                        {"file", "keep_quoted_history", "keep_signatures", "keep_forwarding_headers",
+                         "keep_duplicate_footers", "keep_mailing_list_boilerplate", "reveal_removed_text"}))
+                    invalid("Email Thread Cleaner received an unsupported configuration input.");
+                arguments = {"text", "email-clean", "--file", file, "--json"};
+                if (optional_boolean_argument(invocation.inputs, "keep_quoted_history").value_or(false))
+                    arguments.emplace_back("--keep-quoted-history");
+                if (optional_boolean_argument(invocation.inputs, "keep_signatures").value_or(false))
+                    arguments.emplace_back("--keep-signatures");
+                if (optional_boolean_argument(invocation.inputs, "keep_forwarding_headers").value_or(false))
+                    arguments.emplace_back("--keep-forwarding-headers");
+                if (optional_boolean_argument(invocation.inputs, "keep_duplicate_footers").value_or(false))
+                    arguments.emplace_back("--keep-duplicate-footers");
+                if (optional_boolean_argument(invocation.inputs, "keep_mailing_list_boilerplate").value_or(false))
+                    arguments.emplace_back("--keep-mailing-list-boilerplate");
+                if (optional_boolean_argument(invocation.inputs, "reveal_removed_text").value_or(false))
+                    arguments.emplace_back("--reveal-removed-text");
+            }
+            else if (invocation.operation_id == "nudglet.capability.041") {
+                if (!has_only_operation_inputs(invocation.inputs, {"format", "file", "compare_file"}))
+                    invalid("Structured Data Workbench accepts only a format, file, and optional comparison file.");
+                const auto format = optional_text_argument(invocation.inputs, "format");
+                if (!format || (*format != "json" && *format != "yaml" && *format != "toml" &&
+                                *format != "xml" && *format != "ini"))
+                    invalid("Structured Data Workbench format must be json, yaml, toml, xml, or ini.");
+                arguments = {"data", "workbench", *format, "--file", file, "--json"};
+                if (const auto compare_file = optional_path_argument(invocation.inputs, "compare_file"))
+                    arguments.insert(arguments.end(), {"--compare-file", *compare_file});
+            }
+            else if (invocation.operation_id == "nudglet.capability.042") {
+                if (!has_only_operation_inputs(invocation.inputs,
+                        {"file", "delimiter", "no_header", "keep_bom", "hide_embedded_newlines"}))
+                    invalid("CSV Repair accepts only a file and optional delimiter or review flags.");
+                arguments = {"data", "csv-repair", "--file", file, "--json"};
+                if (const auto delimiter = optional_text_argument(invocation.inputs, "delimiter")) {
+                    if (!is_csv_delimiter(*delimiter))
+                        invalid("CSV Repair delimiter must be auto, comma, semicolon, tab, pipe, or one printable ASCII character.");
+                    arguments.insert(arguments.end(), {"--delimiter", *delimiter});
+                }
+                if (optional_boolean_argument(invocation.inputs, "no_header").value_or(false))
+                    arguments.emplace_back("--no-header");
+                if (optional_boolean_argument(invocation.inputs, "keep_bom").value_or(false))
+                    arguments.emplace_back("--keep-bom");
+                if (optional_boolean_argument(invocation.inputs, "hide_embedded_newlines").value_or(false))
+                    arguments.emplace_back("--hide-embedded-newlines");
+            }
+            else if (invocation.operation_id == "nudglet.capability.043") {
+                if (!has_only_operation_inputs(invocation.inputs,
+                        {"file", "delimiter", "source_locale", "target_locale", "date_format",
+                         "boolean_format", "no_header"}))
+                    invalid("CSV Locale Normalizer received an unsupported configuration input.");
+                arguments = {"data", "csv-normalize", "--file", file, "--json"};
+                if (const auto delimiter = optional_text_argument(invocation.inputs, "delimiter")) {
+                    if (!is_csv_delimiter(*delimiter))
+                        invalid("CSV Locale Normalizer delimiter must be auto, comma, semicolon, tab, pipe, or one printable ASCII character.");
+                    arguments.insert(arguments.end(), {"--delimiter", *delimiter});
+                }
+                if (const auto source_locale = optional_text_argument(invocation.inputs, "source_locale")) {
+                    if (!is_csv_locale(*source_locale, true))
+                        invalid("CSV Locale Normalizer source_locale is not a supported locale.");
+                    arguments.insert(arguments.end(), {"--source-locale", *source_locale});
+                }
+                if (const auto target_locale = optional_text_argument(invocation.inputs, "target_locale")) {
+                    if (!is_csv_locale(*target_locale, false))
+                        invalid("CSV Locale Normalizer target_locale is not a supported locale.");
+                    arguments.insert(arguments.end(), {"--target-locale", *target_locale});
+                }
+                if (const auto date_format = optional_text_argument(invocation.inputs, "date_format")) {
+                    if (*date_format != "iso" && *date_format != "dmy-slash" && *date_format != "mdy-slash" &&
+                        *date_format != "ymd-dash" && *date_format != "dmy-dot")
+                        invalid("CSV Locale Normalizer date_format must be iso, dmy-slash, mdy-slash, ymd-dash, or dmy-dot.");
+                    arguments.insert(arguments.end(), {"--date-format", *date_format});
+                }
+                if (const auto boolean_format = optional_text_argument(invocation.inputs, "boolean_format")) {
+                    if (*boolean_format != "localized" && *boolean_format != "lowercase" &&
+                        *boolean_format != "title" && *boolean_format != "uppercase")
+                        invalid("CSV Locale Normalizer boolean_format must be localized, lowercase, title, or uppercase.");
+                    arguments.insert(arguments.end(), {"--boolean-format", *boolean_format});
+                }
+                if (optional_boolean_argument(invocation.inputs, "no_header").value_or(false))
+                    arguments.emplace_back("--no-header");
+            }
+            else if (invocation.operation_id == "nudglet.capability.044") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file"}))
+                    invalid("JSONL Repair accepts only its required JSONL file.");
+                arguments = {"data", "jsonl-repair", "--file", file, "--json"};
+            }
+            else if (invocation.operation_id == "nudglet.capability.045") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file", "schema_file"}))
+                    invalid("JSON Schema Validator accepts only an instance file and a schema file.");
+                arguments = {"data", "schema-validate", "--file", file, "--schema-file",
+                             path_argument(invocation.inputs, "schema_file"), "--json"};
+            }
+            else if (invocation.operation_id == "nudglet.capability.046") {
+                if (!has_only_operation_inputs(invocation.inputs,
+                        {"pattern", "file", "replacement", "ignore_case", "dot_matches_newline", "max_matches"}))
+                    invalid("Regex Workbench received an unsupported configuration input.");
+                const auto pattern = optional_text_argument(invocation.inputs, "pattern");
+                if (!pattern || pattern->empty()) invalid("Regex Workbench requires a nonempty pattern.");
+                arguments = {"data", "regex-workbench", *pattern, "--file", file, "--json"};
+                if (const auto replacement = optional_text_argument(invocation.inputs, "replacement"))
+                    arguments.insert(arguments.end(), {"--replacement", *replacement});
+                if (optional_boolean_argument(invocation.inputs, "ignore_case").value_or(false))
+                    arguments.emplace_back("--ignore-case");
+                if (optional_boolean_argument(invocation.inputs, "dot_matches_newline").value_or(false))
+                    arguments.emplace_back("--dot-matches-newline");
+                if (const auto max_matches = optional_number_argument(invocation.inputs, "max_matches")) {
+                    if (!std::isfinite(*max_matches) || std::floor(*max_matches) != *max_matches ||
+                        *max_matches < 1.0 || *max_matches > 10000.0)
+                        invalid("Regex Workbench max_matches must be an integer from 1 to 10000.");
+                    arguments.insert(arguments.end(), {"--max-matches",
+                        std::to_string(static_cast<std::size_t>(*max_matches))});
+                }
+            }
+            else if (invocation.operation_id == "nudglet.capability.047") {
+                if (!has_only_operation_inputs(invocation.inputs,
+                        {"file", "source_encoding", "line_endings", "minimum_confidence",
+                         "replace_invalid_sequences", "preserve_bom", "no_mojibake_repair"}))
+                    invalid("Encoding Doctor received an unsupported configuration input.");
+                arguments = {"data", "encoding-doctor", "--file", file, "--json"};
+                if (const auto source_encoding = optional_text_argument(invocation.inputs, "source_encoding")) {
+                    if (!is_encoding_name(*source_encoding))
+                        invalid("Encoding Doctor source_encoding is not a supported encoding.");
+                    arguments.insert(arguments.end(), {"--source-encoding", *source_encoding});
+                }
+                if (const auto line_endings = optional_text_argument(invocation.inputs, "line_endings")) {
+                    if (!is_line_ending_style(*line_endings))
+                        invalid("Encoding Doctor line_endings must be preserve, lf, crlf, or cr.");
+                    arguments.insert(arguments.end(), {"--line-endings", *line_endings});
+                }
+                if (const auto confidence = optional_number_argument(invocation.inputs, "minimum_confidence")) {
+                    if (!std::isfinite(*confidence) || std::floor(*confidence) != *confidence ||
+                        *confidence < 0.0 || *confidence > 100.0)
+                        invalid("Encoding Doctor minimum_confidence must be an integer from 0 to 100.");
+                    arguments.insert(arguments.end(), {"--minimum-confidence",
+                        std::to_string(static_cast<int>(*confidence))});
+                }
+                if (optional_boolean_argument(invocation.inputs, "replace_invalid_sequences").value_or(false))
+                    arguments.emplace_back("--replace-invalid-sequences");
+                if (optional_boolean_argument(invocation.inputs, "preserve_bom").value_or(false))
+                    arguments.emplace_back("--preserve-bom");
+                if (optional_boolean_argument(invocation.inputs, "no_mojibake_repair").value_or(false))
+                    arguments.emplace_back("--no-mojibake-repair");
+            }
+            else if (invocation.operation_id == "nudglet.capability.048") {
+                if (!has_only_operation_inputs(invocation.inputs, {"file", "reveal_values"}))
+                    invalid("JWT Inspector accepts only a token file and optional value-reveal selection.");
+                arguments = {"data", "jwt-inspect", "--file", file, "--json"};
+                if (optional_boolean_argument(invocation.inputs, "reveal_values").value_or(false))
+                    arguments.emplace_back("--reveal-values");
             }
             else
                 return nudglet::OperationError{nudglet::OperationErrorCode::unsupported,
