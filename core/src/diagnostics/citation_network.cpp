@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/diagnostics/citation_auditor.h"
+#include "nudglet/diagnostics/public_http_hop.h"
 
 #include <curl/curl.h>
 #include <unicode/uidna.h>
@@ -74,6 +75,13 @@ struct HttpResult {
 struct OpenSocketContext {
     bool blocked_address{};
 };
+
+[[nodiscard]] bool initialize_http_client() {
+    static std::once_flag initialization;
+    static CURLcode initialization_result = CURLE_FAILED_INIT;
+    std::call_once(initialization, [] { initialization_result = curl_global_init(CURL_GLOBAL_DEFAULT); });
+    return initialization_result == CURLE_OK;
+}
 
 [[nodiscard]] bool parse_ip_address(std::string_view host, std::array<unsigned char, 16>& bytes, int& family);
 
@@ -394,7 +402,9 @@ struct OpenSocketContext {
     if (!set_option(CURLOPT_URL, owned_url.c_str()) || !set_option(CURLOPT_NOSIGNAL, 1L) ||
         !set_option(CURLOPT_FOLLOWLOCATION, 0L) || !set_option(CURLOPT_PROTOCOLS_STR, "http,https") ||
         !set_option(CURLOPT_REDIR_PROTOCOLS_STR, "http,https") || !set_option(CURLOPT_PROXY, "") ||
-        !set_option(CURLOPT_NOPROXY, "*") || !set_option(CURLOPT_SSL_VERIFYPEER, 1L) ||
+        !set_option(CURLOPT_NOPROXY, "*") || !set_option(CURLOPT_NETRC, CURL_NETRC_IGNORED) ||
+        !set_option(CURLOPT_HTTPAUTH, CURLAUTH_NONE) || !set_option(CURLOPT_UNRESTRICTED_AUTH, 0L) ||
+        !set_option(CURLOPT_SSL_VERIFYPEER, 1L) ||
         !set_option(CURLOPT_SSL_VERIFYHOST, 2L) ||
         !set_option(CURLOPT_CONNECTTIMEOUT_MS, std::min(kMaximumConnectTimeoutMs, timeout_ms)) ||
         !set_option(CURLOPT_TIMEOUT_MS, timeout_ms) || !set_option(CURLOPT_MAXREDIRS, 0L) ||
@@ -615,6 +625,60 @@ struct OpenSocketContext {
 
 } // namespace
 
+OperationResult<PublicHttpHopResponse>
+perform_public_http_hop(std::string_view url, bool user_confirmed_network_access,
+                        std::chrono::milliseconds timeout,
+                        std::stop_token cancellation) {
+    if (!user_confirmed_network_access) {
+        return OperationError{OperationErrorCode::permission_denied,
+                              "A public HTTP request requires explicit user confirmation."};
+    }
+    if (cancellation.stop_requested()) {
+        return OperationError{OperationErrorCode::cancelled, "The HTTP request was cancelled."};
+    }
+    if (timeout <= std::chrono::milliseconds::zero() || timeout > kMaximumRequestDuration) {
+        return OperationError{OperationErrorCode::invalid_input,
+                              "A one-hop HTTP timeout must be between 1 millisecond and 15 seconds."};
+    }
+    if (!initialize_http_client()) {
+        return OperationError{OperationErrorCode::internal_error, "The HTTP client could not be initialized."};
+    }
+    const auto parsed_result = parse_network_url(url);
+    if (const auto* error = std::get_if<OperationError>(&parsed_result)) {
+        return *error;
+    }
+    const auto& parsed = std::get<ParsedUrl>(parsed_result);
+    if (has_blocked_host_name(parsed)) {
+        return OperationError{OperationErrorCode::permission_denied,
+                              "The HTTP destination is local, private, or outside the supported public-host format."};
+    }
+    const auto timeout_ms = static_cast<long>(timeout.count());
+    auto response = perform_request(parsed.canonical_url, false, timeout_ms, cancellation);
+    if ((response.status == 405L || response.status == 501L) && response.curl_code == CURLE_OK) {
+        response = perform_request(parsed.canonical_url, true, timeout_ms, cancellation);
+    }
+    if (cancellation.stop_requested() || response.curl_code == CURLE_ABORTED_BY_CALLBACK) {
+        return OperationError{OperationErrorCode::cancelled, "The HTTP request was cancelled."};
+    }
+    if (response.blocked_address) {
+        return OperationError{OperationErrorCode::permission_denied,
+                              "The resolved HTTP destination was nonpublic and the connection was blocked."};
+    }
+    const bool status_received = response.status >= 100L && response.status <= 599L;
+    const bool bounded_body_abort = response.body_limit_exceeded && status_received;
+    if (response.header_limit_exceeded || (response.curl_code != CURLE_OK && !bounded_body_abort)) {
+        return OperationError{OperationErrorCode::io_error,
+                              response.header_limit_exceeded
+                                  ? "The HTTP response exceeded the 16 KiB header limit."
+                                  : "The public HTTP request could not be completed within its time and connection limits."};
+    }
+    std::optional<std::string> location;
+    if (!response.location.empty()) {
+        location = std::move(response.location);
+    }
+    return PublicHttpHopResponse{static_cast<int>(response.status), std::move(location)};
+}
+
 OperationResult<std::vector<CitationNetworkCheck>>
 check_citation_network_targets(std::span<const std::string> dois, std::span<const std::string> urls,
                                const CitationNetworkOptions& options, std::stop_token cancellation) {
@@ -661,10 +725,7 @@ check_citation_network_targets(std::span<const std::string> dois, std::span<cons
         return OperationError{OperationErrorCode::cancelled, "The citation network checks were cancelled."};
     }
 
-    static std::once_flag initialization;
-    static CURLcode initialization_result = CURLE_FAILED_INIT;
-    std::call_once(initialization, [] { initialization_result = curl_global_init(CURL_GLOBAL_DEFAULT); });
-    if (initialization_result != CURLE_OK) {
+    if (!initialize_http_client()) {
         return OperationError{OperationErrorCode::internal_error,
                               "The HTTP client could not be initialized."};
     }
