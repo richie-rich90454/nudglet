@@ -91,7 +91,7 @@ public:
         }
         target_name_ = destination.filename().string();
         for (std::size_t attempt = 0U; attempt < 16U; ++attempt) {
-            temporary_name_ = ::temporary_name();
+            temporary_name_ = temporary_name();
             file_ = ::openat(directory_, temporary_name_.c_str(),
                              O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
             if (file_ >= 0) break;
