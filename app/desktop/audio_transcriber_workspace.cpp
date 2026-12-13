@@ -1005,7 +1005,7 @@ private:
         chooser.filter(model ? "Whisper model files\t*.{bin,gguf}\nAll files\t*"
                             : "Audio recordings\t*.{wav,wave,mp3,ogg,opus,flac,aac,m4a,mp4,webm}\nAll files\t*");
         if (chooser.show() != 0 || chooser.filename() == nullptr) {
-            if (chooser.error() != 0) set_status("The local file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local file picker could not open.");
             return;
         }
         const std::string selected(chooser.filename());
@@ -1216,7 +1216,7 @@ private:
         const std::string filter = "Transcript output\t*" + std::string(extension) + "\nAll files\t*";
         chooser.filter(filter.c_str());
         if (chooser.show() != 0 || chooser.filename() == nullptr) {
-            if (chooser.error() != 0) set_status("The output file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The output file picker could not open.");
             return;
         }
         std::filesystem::path selected;
