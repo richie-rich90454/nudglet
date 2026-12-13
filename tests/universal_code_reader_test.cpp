@@ -17,7 +17,7 @@ using nudglet::OperationError;
 using nudglet::OperationErrorCode;
 using nudglet::OperationResult;
 using nudglet::diagnostics::CodeImagePixelFormat;
-using nudglet::diagnostics::CodePayloadKind;
+using nudglet::diagnostics::DecodedPayloadKind;
 using nudglet::diagnostics::UniversalCodeReaderOptions;
 using nudglet::diagnostics::UniversalCodeReaderReport;
 using nudglet::diagnostics::decode_universal_codes;
@@ -35,7 +35,7 @@ OperationError error_of(const OperationResult<UniversalCodeReaderReport>& result
 
 TEST_CASE("Universal code reader interprets Wi-Fi payloads with escaped delimiters") {
     const auto parsed = interpret_code_payload(R"(WIFI:T:WPA2;S:Lab\;Guest;P:pa\;ss;H:true;;)");
-    REQUIRE(parsed.kind == CodePayloadKind::wifi_network);
+    REQUIRE(parsed.kind == DecodedPayloadKind::wifi_network);
     REQUIRE(parsed.wifi.has_value());
     CHECK(parsed.wifi->ssid == "Lab;Guest");
     CHECK(parsed.wifi->authentication == "WPA2");
@@ -46,20 +46,20 @@ TEST_CASE("Universal code reader interprets Wi-Fi payloads with escaped delimite
 
 TEST_CASE("Universal code reader recognizes URI payloads without opening them") {
     const auto web = interpret_code_payload("https://example.test/path?q=code");
-    REQUIRE(web.kind == CodePayloadKind::url);
+    REQUIRE(web.kind == DecodedPayloadKind::url);
     REQUIRE(web.url.has_value());
     CHECK(*web.url == "https://example.test/path?q=code");
 
-    CHECK(interpret_code_payload("https://").kind == CodePayloadKind::text);
-    CHECK(interpret_code_payload("http:// bad.example").kind == CodePayloadKind::text);
-    CHECK(interpret_code_payload("javascript:alert(1)").kind == CodePayloadKind::text);
+    CHECK(interpret_code_payload("https://").kind == DecodedPayloadKind::text);
+    CHECK(interpret_code_payload("http:// bad.example").kind == DecodedPayloadKind::text);
+    CHECK(interpret_code_payload("javascript:alert(1)").kind == DecodedPayloadKind::text);
 }
 
 TEST_CASE("Universal code reader extracts vCard and MECARD contact fields") {
     const auto vcard = interpret_code_payload("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jane Doe\r\n"
                                               "TEL;TYPE=CELL:+1-555-0100\r\nEMAIL:jane@example.test\r\n"
                                               "ORG:Example Lab\r\nEND:VCARD\r\n");
-    REQUIRE(vcard.kind == CodePayloadKind::contact);
+    REQUIRE(vcard.kind == DecodedPayloadKind::contact);
     REQUIRE(vcard.contact.has_value());
     REQUIRE(vcard.contact->names.size() == 1U);
     CHECK(vcard.contact->names[0] == "Jane Doe");
@@ -71,7 +71,7 @@ TEST_CASE("Universal code reader extracts vCard and MECARD contact fields") {
     CHECK(vcard.contact->organizations[0] == "Example Lab");
 
     const auto mecard = interpret_code_payload(R"(MECARD:N:Doe,Jane;TEL:+1-555-0100;EMAIL:jane@example.test;;)");
-    REQUIRE(mecard.kind == CodePayloadKind::contact);
+    REQUIRE(mecard.kind == DecodedPayloadKind::contact);
     REQUIRE(mecard.contact.has_value());
     CHECK(mecard.contact->names[0] == "Doe,Jane");
     CHECK(mecard.contact->phone_numbers[0] == "+1-555-0100");
@@ -79,13 +79,13 @@ TEST_CASE("Universal code reader extracts vCard and MECARD contact fields") {
 
 TEST_CASE("Universal code reader preserves GS1 classification and rejects invalid UTF-8 interpretation") {
     const auto gs1 = interpret_code_payload("010950110153000310ABC123", true);
-    CHECK(gs1.kind == CodePayloadKind::gs1);
+    CHECK(gs1.kind == DecodedPayloadKind::gs1);
     CHECK(gs1.gs1);
     CHECK(gs1.text == "010950110153000310ABC123");
 
     const std::string invalid_utf8{"\xFF\xFE", 2U};
     const auto binary = interpret_code_payload(invalid_utf8);
-    CHECK(binary.kind == CodePayloadKind::binary);
+    CHECK(binary.kind == DecodedPayloadKind::binary);
     CHECK(binary.text.empty());
 }
 
