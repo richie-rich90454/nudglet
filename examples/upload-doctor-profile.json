@@ -1,0 +1,51 @@
+{
+  "profile": {
+    "profile_id": "example-portal",
+    "allowed_extensions": [".pdf"],
+    "allowed_signatures": ["pdf"],
+    "minimum_file_size_bytes": 1,
+    "maximum_file_size_bytes": 104857600,
+    "minimum_page_count": 1,
+    "maximum_page_count": 100,
+    "page_dimension_bounds": {
+      "minimum_width_points": 100,
+      "maximum_width_points": 1000,
+      "minimum_height_points": 100,
+      "maximum_height_points": 1400
+    },
+    "allowed_pdf_versions": ["1.4", "1.5", "1.6", "1.7"],
+    "encryption_policy": "require_unencrypted",
+    "maximum_unembedded_fonts": 0,
+    "maximum_unmapped_fonts": 0,
+    "minimum_digital_signatures": 0,
+    "require_all_signatures_valid": true,
+    "maximum_metadata_fields": 80,
+    "maximum_sensitive_metadata_fields": 0,
+    "require_structurally_valid": true
+  },
+  "facts": {
+    "extension": {"state": "observed", "value": ".pdf"},
+    "signature": {"state": "observed", "value": "pdf"},
+    "file_size_bytes": {"state": "observed", "value": 840000},
+    "page_count": {"state": "observed", "value": 5},
+    "page_dimensions": {
+      "state": "observed",
+      "value": [
+        {"width_points": 612, "height_points": 792},
+        {"width_points": 612, "height_points": 792},
+        {"width_points": 612, "height_points": 792},
+        {"width_points": 612, "height_points": 792},
+        {"width_points": 612, "height_points": 792}
+      ]
+    },
+    "pdf_version": {"state": "observed", "value": "1.7"},
+    "encrypted": {"state": "observed", "value": false},
+    "unembedded_font_count": {"state": "observed", "value": 0},
+    "unmapped_font_count": {"state": "observed", "value": 0},
+    "digital_signature_count": {"state": "observed", "value": 0},
+    "invalid_digital_signature_count": {"state": "observed", "value": 0},
+    "metadata_field_count": {"state": "observed", "value": 12},
+    "sensitive_metadata_field_count": {"state": "observed", "value": 0},
+    "structural_validity": {"state": "observed", "value": "valid"}
+  }
+}
