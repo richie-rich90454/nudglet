@@ -3,10 +3,50 @@
   "version-string": "0.1.0",
   "dependencies": [
     "catch2",
+    "c-ares",
     "cli11",
-    "curl",
+    { "name": "dbus", "platform": "linux" },
+    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "avformat", "swresample", "swscale"] },
+    { "name": "fltk", "default-features": false },
+    "sqlite3",
+    "nu-book-zxing-cpp",
+    {
+      "name": "curl",
+      "default-features": false,
+      "features": ["openssl"]
+    },
     "icu",
+    "libarchive",
     "nlohmann-json",
-    "spdlog"
-  ]
+    "openssl",
+    "pugixml",
+    "qpdf",
+    "re2",
+    "spdlog",
+    { "name": "pipewire", "platform": "linux" },
+    "tomlplusplus",
+    "yaml-cpp",
+    "zlib"
+  ],
+  "features": {
+    "local-ocr": {
+      "description": "Build the optional local Tesseract OCR worker. Language data remains separately managed and is never downloaded automatically.",
+      "dependencies": [
+        "tesseract"
+      ]
+    },
+    "searchable-pdf": {
+      "description": "Build the optional isolated PoDoFo searchable-PDF writer and local Tesseract OCR worker. OCR language data remains separately managed.",
+      "dependencies": [
+        "podofo",
+        "tesseract"
+      ]
+    },
+    "local-face-detection": {
+      "description": "Build an isolated local OpenCV Haar face-count worker. OpenCV stays out of the desktop process; cascade models are caller-selected local files and are never downloaded.",
+      "dependencies": [
+        "opencv4"
+      ]
+    }
+  }
 }
