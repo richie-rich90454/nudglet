@@ -415,7 +415,7 @@ void set_label(Fl_Widget* widget, std::string_view text) {
     chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
     chooser.filter("PDF and images\t*.pdf\n*.png\n*.jpg\n*.jpeg\n*.bmp\n*.tif\n*.tiff\n*.webp\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local source picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local source picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -944,7 +944,7 @@ private:
         details_ = new Fl_Multiline_Input(right_x, y + 112, right_width,
                                            std::max(172, height / 3));
         details_->readonly(1);
-        details_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        details_->wrap(1);
         details_->textsize(11);
 
         auto* status_title = new Fl_Box(right_x, y + 90 + std::max(172, height / 3) + 24,
@@ -1002,7 +1002,7 @@ private:
         export_preview_ = new Fl_Multiline_Input(right_x, action_y + 230, right_width,
             std::max(80, height - (action_y - y) - 250));
         export_preview_->readonly(1);
-        export_preview_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        export_preview_->wrap(1);
         export_preview_->textsize(11);
 
         page_->end();
@@ -1853,7 +1853,7 @@ private:
         const std::string filter = std::string("Table export\t*.") + extension;
         chooser.filter(filter.c_str());
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local save dialog could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local save dialog could not open.");
             return;
         }
         const char* selected = chooser.filename();
