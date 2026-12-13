@@ -69,4 +69,22 @@ if(delimiter_status EQUAL 0)
     message(FATAL_ERROR "CSV Repair accepted an invalid multi-character delimiter: ${delimiter_error}; ${delimiter_output}")
 endif()
 
+string(ASCII 255 invalid_byte)
+set(invalid_path "${TEST_DIRECTORY}/invalid-utf8.csv")
+file(WRITE "${invalid_path}" "${invalid_byte}")
+execute_process(
+    COMMAND "${NUDGLET_CLI}" data csv-repair --file "${invalid_path}" --json
+    RESULT_VARIABLE invalid_status
+    OUTPUT_VARIABLE invalid_output
+    ERROR_VARIABLE invalid_error
+)
+if(NOT invalid_status EQUAL 1)
+    message(FATAL_ERROR "CSV Repair should serialize invalid source bytes safely: ${invalid_error}; ${invalid_output}")
+endif()
+string(JSON preview_type TYPE "${invalid_output}" preview_text)
+string(JSON preview_base64 GET "${invalid_output}" preview_text_base64)
+if(NOT preview_type STREQUAL "NULL" OR NOT preview_base64 STREQUAL "/w==")
+    message(FATAL_ERROR "CSV Repair did not preserve malformed bytes losslessly in JSON: ${invalid_output}")
+endif()
+
 file(REMOVE_RECURSE "${TEST_DIRECTORY}")
