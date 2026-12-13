@@ -73,7 +73,7 @@ void set_label(Fl_Box* box, std::string_view text) {
     input->align(FL_ALIGN_TOP_LEFT);
     input->textsize(12);
     input->maximum_size(static_cast<int>(maximum_bytes));
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
