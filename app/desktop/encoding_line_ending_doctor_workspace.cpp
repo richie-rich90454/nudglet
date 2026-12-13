@@ -381,7 +381,7 @@ public:
         source_input_->align(FL_ALIGN_TOP_LEFT);
         source_input_->textsize(12);
         source_input_->maximum_size(static_cast<int>(encoding::kEncodingDoctorMaximumInputBytes));
-        source_input_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        source_input_->wrap(1);
         source_input_->tooltip("Paste UTF-8 text here, or open a local file to preserve exact bytes including UTF-16 NULs and malformed sequences.");
         bind(source_input_, Action::source_changed);
 
@@ -585,7 +585,7 @@ private:
             chooser.options(0);
             chooser.filter("Text files\t*.txt\nCSV files\t*.csv\nAll files\t*");
             if (chooser.show() != 0 || chooser.filename() == nullptr || chooser.filename()[0] == '\0') {
-                if (chooser.error() != 0) set_status("The local file picker could not open.");
+                if (chooser.errmsg() != nullptr) set_status("The local file picker could not open.");
                 return;
             }
             std::filesystem::path path;
