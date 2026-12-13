@@ -1,0 +1,33 @@
+{
+  "candidates": [
+    {
+      "source_reference": "example-report-page-1",
+      "page_number": 1,
+      "source_kind": "pdf_document",
+      "expected_column_count": 2,
+      "header_row_hint": 1,
+      "extraction_confidence": 0.96,
+      "numeric_convention": "decimal_point_no_grouping",
+      "row_boundaries": [
+        {"position": 0, "confidence": 0.92},
+        {"position": 24, "confidence": 0.95},
+        {"position": 48, "confidence": 0.93}
+      ],
+      "column_boundaries": [
+        {"position": 0, "confidence": 0.94},
+        {"position": 120, "confidence": 0.91},
+        {"position": 240, "confidence": 0.93}
+      ],
+      "rows": [
+        [
+          {"text": "Item", "confidence": 0.99, "bounds": {"x": 0, "y": 0, "width": 120, "height": 24}},
+          {"text": "Price", "confidence": 0.98, "bounds": {"x": 120, "y": 0, "width": 120, "height": 24}}
+        ],
+        [
+          {"text": "Widget", "confidence": 0.97, "bounds": {"x": 0, "y": 24, "width": 120, "height": 24}},
+          {"text": "12.50", "confidence": 0.95, "bounds": {"x": 120, "y": 24, "width": 120, "height": 24}}
+        ]
+      ]
+    }
+  ]
+}
