@@ -1,0 +1,23 @@
+{
+  "source_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "pages": [
+    {
+      "page_number": 1,
+      "media_box": [0, 0, 612, 792],
+      "crop_box": [0, 0, 612, 792],
+      "rotation_degrees": 0,
+      "user_unit": 1
+    },
+    {
+      "page_number": 2,
+      "media_box": [18, 24, 630, 816],
+      "crop_box": [18, 24, 630, 816],
+      "rotation_degrees": 90,
+      "user_unit": 1
+    }
+  ],
+  "options": {
+    "canvas_policy": "preserve_displayed_page_sizes",
+    "allow_upscaling": false
+  }
+}
