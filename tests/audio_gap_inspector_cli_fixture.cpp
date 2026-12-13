@@ -127,10 +127,23 @@ struct PacketDeleter {
 
 [[nodiscard]] FlacWriteResult write_flac(const std::filesystem::path& path) {
     const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_FLAC);
-    if (encoder == nullptr || encoder->sample_fmts == nullptr) return FlacWriteResult::unavailable;
+    if (encoder == nullptr) return FlacWriteResult::unavailable;
     bool supports_s16 = false;
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+    const void* supported_sample_formats = nullptr;
+    int supported_sample_format_count = 0;
+    if (avcodec_get_supported_config(nullptr, encoder, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0U,
+                                    &supported_sample_formats, &supported_sample_format_count) == 0 &&
+        supported_sample_formats != nullptr) {
+        const auto* formats = static_cast<const AVSampleFormat*>(supported_sample_formats);
+        for (int index = 0; index < supported_sample_format_count; ++index)
+            supports_s16 = supports_s16 || formats[index] == AV_SAMPLE_FMT_S16;
+    }
+#else
+    if (encoder->sample_fmts == nullptr) return FlacWriteResult::unavailable;
     for (const auto* format = encoder->sample_fmts; *format != AV_SAMPLE_FMT_NONE; ++format)
         supports_s16 = supports_s16 || *format == AV_SAMPLE_FMT_S16;
+#endif
     if (!supports_s16) return FlacWriteResult::unavailable;
 
     AVFormatContext* raw_format{};
