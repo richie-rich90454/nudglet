@@ -1225,7 +1225,13 @@ read_bounded_binary_file(const std::filesystem::path& file_path, std::size_t max
 [[nodiscard]] nudglet::OperationResult<std::size_t>
 write_new_output_file(const std::vector<std::filesystem::path>& protected_input_paths,
                       const std::filesystem::path& output_path, std::string_view bytes,
-                      bool verify_readback_before_publish = false) {
+                      bool verify_readback_before_publish = false,
+                      std::stop_token cancellation = {}) {
+    const auto cancellation_error = [] {
+        return nudglet::OperationError{nudglet::OperationErrorCode::cancelled,
+                                       "Output generation was cancelled before publication."};
+    };
+    if (cancellation.stop_requested()) return cancellation_error();
     std::error_code filesystem_error;
     for (const auto& input_path : protected_input_paths) {
         filesystem_error.clear();
@@ -1306,8 +1312,17 @@ write_new_output_file(const std::vector<std::filesystem::path>& protected_input_
             return nudglet::OperationError{nudglet::OperationErrorCode::io_error,
                                            "Could not create a temporary output file."};
         }
-        if (!bytes.empty()) {
-            output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        constexpr std::size_t output_chunk_bytes = 64U << 10U;
+        for (std::size_t offset = 0U; offset < bytes.size();) {
+            if (cancellation.stop_requested()) {
+                output.close();
+                (void)remove_temporary_artifacts();
+                return cancellation_error();
+            }
+            const auto count = std::min(output_chunk_bytes, bytes.size() - offset);
+            output.write(bytes.data() + offset, static_cast<std::streamsize>(count));
+            if (!output) break;
+            offset += count;
         }
         output.flush();
         if (!output) {
@@ -1320,14 +1335,26 @@ write_new_output_file(const std::vector<std::filesystem::path>& protected_input_
 
     if (verify_readback_before_publish) {
         std::ifstream input(temporary_path, std::ios::binary | std::ios::in);
-        std::string readback(bytes.size(), '\0');
-        if (input && !readback.empty()) {
-            input.read(readback.data(), static_cast<std::streamsize>(readback.size()));
+        std::array<char, 64U << 10U> readback{};
+        std::size_t offset = 0U;
+        bool exact_bytes = static_cast<bool>(input);
+        while (exact_bytes && offset < bytes.size()) {
+            if (cancellation.stop_requested()) {
+                input.close();
+                (void)remove_temporary_artifacts();
+                return cancellation_error();
+            }
+            const auto count = std::min(readback.size(), bytes.size() - offset);
+            input.read(readback.data(), static_cast<std::streamsize>(count));
+            if (!input || input.gcount() != static_cast<std::streamsize>(count) ||
+                !std::equal(readback.begin(), readback.begin() + static_cast<std::ptrdiff_t>(count),
+                            bytes.begin() + static_cast<std::ptrdiff_t>(offset))) {
+                exact_bytes = false;
+                break;
+            }
+            offset += count;
         }
-        const bool complete_read = input &&
-            (readback.empty() || input.gcount() == static_cast<std::streamsize>(readback.size()));
-        const bool exact_bytes = complete_read && readback == bytes &&
-            input.peek() == std::char_traits<char>::eof();
+        exact_bytes = exact_bytes && input.peek() == std::char_traits<char>::eof();
         if (!exact_bytes) {
             (void)remove_temporary_artifacts();
             return nudglet::OperationError{nudglet::OperationErrorCode::io_error,
@@ -1335,6 +1362,10 @@ write_new_output_file(const std::vector<std::filesystem::path>& protected_input_
         }
     }
 
+    if (cancellation.stop_requested()) {
+        (void)remove_temporary_artifacts();
+        return cancellation_error();
+    }
     filesystem_error.clear();
     std::filesystem::create_hard_link(temporary_path, output_path, filesystem_error);
     const auto cleanup_error = remove_temporary_artifacts();
@@ -6410,13 +6441,21 @@ int main(int argc, char** argv) {
                         return;
                     }
                     for (std::size_t column = 0U; column < page.output_width; ++column) {
+                        if ((column & 0x0fffU) == 0U && cancellation.stop_requested()) {
+                            print_error({nudglet::OperationErrorCode::cancelled,
+                                         "Scan deskew export was cancelled while converting PPM pixels."},
+                                        scan_deskew_json);
+                            operation_exit_code = 2;
+                            return;
+                        }
                         const auto offset = row * row_bytes + column * 4U;
                         ppm.push_back(static_cast<char>(page.preview_rgba[offset]));
                         ppm.push_back(static_cast<char>(page.preview_rgba[offset + 1U]));
                         ppm.push_back(static_cast<char>(page.preview_rgba[offset + 2U]));
                     }
                 }
-                const auto written = write_new_output_file(protected_inputs, output_paths[index], ppm);
+                const auto written = write_new_output_file(
+                    protected_inputs, output_paths[index], ppm, false, cancellation);
                 if (const auto* error = std::get_if<nudglet::OperationError>(&written)) {
                     print_error(*error, scan_deskew_json);
                     operation_exit_code = 2;
@@ -6446,7 +6485,8 @@ int main(int argc, char** argv) {
                 return;
             }
             const auto pdf_bytes = std::string_view(reinterpret_cast<const char*>(encoded_pdf->data()), encoded_pdf->size());
-            const auto written = write_new_output_file(protected_inputs, *pdf_output_path, pdf_bytes);
+            const auto written = write_new_output_file(
+                protected_inputs, *pdf_output_path, pdf_bytes, false, cancellation);
             if (const auto* error = std::get_if<nudglet::OperationError>(&written)) {
                 print_error(*error, scan_deskew_json);
                 operation_exit_code = 2;
