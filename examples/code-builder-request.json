@@ -1,0 +1,18 @@
+{
+  "error_correction": "M",
+  "items": [
+    {
+      "type": "text",
+      "text": "Nudglet offline code builder example"
+    },
+    {
+      "type": "url",
+      "url": "https://example.org/docs"
+    },
+    {
+      "type": "product",
+      "identifier": "036000291452",
+      "symbology": "upca"
+    }
+  ]
+}
