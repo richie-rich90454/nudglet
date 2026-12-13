@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "work_id": "inspect-structure",
+      "operation_id": "nudglet.capability.014",
+      "inputs": [{ "reference": "document-a", "path": "./document.pdf" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "audit-fonts",
+      "operation_id": "nudglet.capability.018",
+      "inputs": [{ "reference": "document-a", "path": "./document.pdf" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "inspect-forms",
+      "operation_id": "nudglet.capability.019",
+      "inputs": [{ "reference": "document-a", "path": "./document.pdf" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "submission-check",
+      "operation_id": "nudglet.capability.020",
+      "inputs": [{ "reference": "document-a", "path": "./document.pdf" }],
+      "options": { "profile": "./submission-profile.json" },
+      "resource_keys": []
+    },
+    {
+      "work_id": "identify-audio",
+      "operation_id": "nudglet.capability.071",
+      "inputs": [{ "reference": "audio-a", "path": "./audio.wav" }],
+      "options": { "declared_mime": "audio/wav" },
+      "resource_keys": []
+    },
+    {
+      "work_id": "audit-loudness",
+      "operation_id": "nudglet.capability.085",
+      "inputs": [{ "reference": "audio-a", "path": "./audio.wav" }],
+      "options": { "layout": "stereo", "source": "wave" },
+      "resource_keys": []
+    },
+    {
+      "work_id": "check-compatibility",
+      "operation_id": "nudglet.capability.086",
+      "inputs": [{ "reference": "video-a", "path": "./video.mp4" }],
+      "options": { "target": "mp4" },
+      "resource_keys": []
+    },
+    {
+      "work_id": "inspect-provenance",
+      "operation_id": "nudglet.capability.024",
+      "inputs": [{ "reference": "image-a", "path": "./image.png" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "inspect-unicode",
+      "operation_id": "nudglet.capability.031",
+      "inputs": [{ "reference": "text-a", "path": "./notes.txt" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "inspect-har-timeline",
+      "operation_id": "nudglet.capability.067",
+      "inputs": [{ "reference": "har-a", "path": "./capture.har" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "preflight-archive",
+      "operation_id": "nudglet.capability.074",
+      "inputs": [{ "reference": "archive-a", "path": "./bundle.zip" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "inspect-audio-gaps",
+      "operation_id": "nudglet.capability.084",
+      "inputs": [{ "reference": "audio-a", "path": "./audio.wav" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "triage-video",
+      "operation_id": "nudglet.capability.089",
+      "inputs": [{ "reference": "video-a", "path": "./video.mp4" }],
+      "options": {},
+      "resource_keys": []
+    },
+    {
+      "work_id": "inspect-email-auth",
+      "operation_id": "nudglet.capability.096",
+      "inputs": [{ "reference": "email-a", "path": "./message.eml" }],
+      "options": {},
+      "resource_keys": []
+    }
+  ]
+}
