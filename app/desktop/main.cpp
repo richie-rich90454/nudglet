@@ -2254,6 +2254,7 @@ int main() {
     nudglet::desktop::TableRescueWorkspaceProviders table_rescue_providers;
     table_rescue_providers.pdf_evidence = std::move(table_rescue_pdfium.evidence);
     table_rescue_providers.pdf_coverage_notes = std::move(table_rescue_pdfium.coverage_notes);
+    table_rescue_providers.engine_manager = &engine_manager;
     nudglet::desktop::TableRescueWorkspace table_rescue(*workspace_tabs,
                                                          std::move(table_rescue_providers));
     nudglet::desktop::ScanBatchDeskewerWorkspace scan_batch_deskewer(*workspace_tabs);
