@@ -25,6 +25,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -258,7 +267,7 @@ private:
             std::max(120, height - 270), "Signature and structure findings");
         report_->align(FL_ALIGN_TOP_LEFT);
         report_->readonly(1);
-        report_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        report_->wrap(1);
         page_->end();
         parent_->end();
         refresh_buttons();
@@ -273,7 +282,7 @@ private:
         choose_->activate();
         if (path_.empty() || busy_) inspect_->deactivate();
         else inspect_->activate();
-        cancel_->activate(busy_ ? 1 : 0);
+        set_active(cancel_, (busy_ ? 1 : 0) != 0);
         clear_->activate();
         mime_->activate();
     }
