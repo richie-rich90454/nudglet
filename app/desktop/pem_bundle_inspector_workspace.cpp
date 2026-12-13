@@ -581,7 +581,7 @@ class PemBundleInspectorWorkspace::Impl final {
         chooser.options(0);
         chooser.filter("PEM and certificate files\t*.{pem,crt,cer,cert,key,pub,chain}\nAll files\t*");
         if (chooser.show() != 0 || chooser.count() <= 0) {
-            if (chooser.error() != 0) set_status("The local file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local file picker could not open.");
             return;
         }
         std::size_t added = 0U;
