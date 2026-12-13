@@ -8971,7 +8971,9 @@ int main(int argc, char** argv) {
                 {"substitution_risk", to_string(font.substitution_risk)},
                 {"unicode_map_status", to_string(font.unicode_map_status)},
                 {"glyph_coverage", to_string(font.glyph_coverage)},
-                {"text_extraction", to_string(font.text_extraction)}, {"resource_path", font.resource_path}});
+                {"text_extraction", to_string(font.text_extraction)},
+                {"attributed_extracted_characters", font.attributed_extracted_characters},
+                {"resource_path", font.resource_path}});
         }
         json findings = json::array();
         for (const auto& finding : report.findings) {
@@ -8989,7 +8991,20 @@ int main(int argc, char** argv) {
             {"font_use_list_truncated", report.font_use_list_truncated}, {"findings_truncated", report.findings_truncated},
             {"messages_truncated", report.messages_truncated},
             {"resource_names_truncated", report.resource_names_truncated},
-            {"character_extraction_performed", false},
+            {"text_extraction_available", report.text_extraction_available},
+            {"text_extraction_complete", report.text_extraction_complete},
+            {"text_evidence_truncated", report.text_evidence_truncated},
+            {"character_extraction_performed", report.character_extraction_performed},
+            {"text_pages_attempted", report.text_pages_attempted},
+            {"text_pages_with_extractable_text", report.text_pages_with_extractable_text},
+            {"text_pages_without_extractable_text", report.text_pages_without_extractable_text},
+            {"text_pages_failed", report.text_pages_failed},
+            {"text_pages_skipped_due_to_limit", report.text_pages_skipped_due_to_limit},
+            {"extracted_character_count", report.extracted_character_count},
+            {"font_uses_with_attributed_text", report.font_uses_with_attributed_text},
+            {"font_uses_with_unattributed_text", report.font_uses_with_unattributed_text},
+            {"font_uses_without_extractable_text", report.font_uses_without_extractable_text},
+            {"font_uses_with_failed_text_extraction", report.font_uses_with_failed_text_extraction},
             {"unsupported_glyph_detection_performed", false}, {"unicode_map_contents_validated", false},
             {"fonts", std::move(fonts)}, {"findings", std::move(findings)}}.dump(2) << '\n';
         if (!report.parsing_completed || !report.page_tree_complete || !report.resource_traversal_complete ||
