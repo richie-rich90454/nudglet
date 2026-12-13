@@ -140,6 +140,7 @@ add_library(nudglet_core
     core/src/workers/tesseract_ocr_worker_protocol.cpp
     core/src/workers/opencv_face_detection_worker_protocol.cpp
     core/src/workers/podofo_searchable_pdf_worker_protocol.cpp
+    core/src/workers/archive_worker_protocol.cpp
     core/src/engines/engine_manager.cpp
     core/src/engines/engine_catalog.cpp
     core/src/engines/local_archive_engine_store.cpp
@@ -306,6 +307,7 @@ target_link_libraries(nudglet_platform PUBLIC nudglet_core Threads::Threads)
 target_sources(nudglet_platform PRIVATE core/src/workers/pdfium_worker_client.cpp)
 target_sources(nudglet_platform PRIVATE core/src/workers/tesseract_ocr_worker_client.cpp)
 target_sources(nudglet_platform PRIVATE core/src/workers/opencv_face_detection_worker_client.cpp)
+target_sources(nudglet_platform PRIVATE core/src/workers/archive_worker_client.cpp)
 target_sources(nudglet_platform PRIVATE
     core/src/workers/podofo_searchable_pdf_worker_client.cpp
     core/src/diagnostics/pdf_redaction_pdf_backend.cpp
@@ -405,6 +407,18 @@ if(NUDGLET_TESSERACT_TARGET)
     message(STATUS "Optional local Tesseract OCR worker enabled")
 else()
     message(STATUS "Tesseract is not installed or disabled; local OCR operations report the provider unavailable")
+endif()
+
+add_executable(nudglet-worker-archive app/worker/archive_worker.cpp)
+target_include_directories(nudglet-worker-archive PRIVATE core/include)
+target_compile_features(nudglet-worker-archive PRIVATE cxx_std_20)
+set_target_properties(nudglet-worker-archive PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(nudglet-worker-archive PRIVATE
+    nudglet_worker_protocol ${NUDGLET_JSON_TARGET} LibArchive::LibArchive)
+if(MSVC)
+    target_compile_options(nudglet-worker-archive PRIVATE /W4 /permissive- /EHsc)
+else()
+    target_compile_options(nudglet-worker-archive PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 endif()
 
 set(NUDGLET_PDFIUM_SDK_ROOT "" CACHE PATH
@@ -781,6 +795,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/opencv_face_detection_worker_protocol_test.cpp
         tests/opencv_face_detection_worker_client_test.cpp
         tests/podofo_searchable_pdf_worker_protocol_test.cpp
+        tests/archive_worker_protocol_test.cpp
     )
     target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_core_tests PROPERTIES CXX_EXTENSIONS OFF)
@@ -1766,6 +1781,19 @@ if(TARGET nudglet-worker-ocr)
         )
     else()
         install(TARGETS nudglet-worker-ocr
+            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    endif()
+endif()
+if(TARGET nudglet-worker-archive)
+    if(APPLE)
+        install(TARGETS nudglet-worker-archive
+            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME DESTINATION Nudglet.app/Contents/MacOS
+        )
+    else()
+        install(TARGETS nudglet-worker-archive
             RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
