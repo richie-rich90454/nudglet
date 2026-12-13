@@ -32,9 +32,15 @@ struct EmailThreadCleanerOptions {
 
 struct EmailThreadRemoval {
     EmailThreadRemovalKind kind{};
+    // Original source line numbers are one-based and inclusive.
     std::size_t first_line{};
     std::size_t last_line{};
     std::size_t removed_lines{};
+    // Original source byte offsets are zero-based and half-open.
+    std::size_t original_byte_start{};
+    std::size_t original_byte_end{};
+    // Exact removed source bytes, including their original line endings.
+    std::string original_text;
 };
 
 struct EmailThreadCleanerReport {
