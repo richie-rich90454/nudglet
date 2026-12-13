@@ -8343,12 +8343,13 @@ int main(int argc, char** argv) {
     });
 
     auto* pdf_target_optimize_command = pdf_command->add_subcommand(
-        "optimize-target-size", "Create a verified PDF copy within an exact byte target by bounded JPEG recompression.");
+        "optimize-target-size", "Create a verified PDF copy at or below a maximum byte target by bounded JPEG recompression.");
     std::string pdf_target_optimize_input;
     std::string pdf_target_optimize_output;
     std::size_t pdf_target_optimize_target_bytes = 0U;
     std::vector<std::size_t> pdf_target_optimize_protected_pages;
     std::vector<std::string> pdf_target_optimize_protected_images;
+    std::vector<std::string> pdf_target_optimize_image_quality_specs;
     std::size_t pdf_target_optimize_minimum_pixels = 0U;
     double pdf_target_optimize_maximum_loss = 0.50;
     std::vector<unsigned> pdf_target_optimize_quality_steps;
@@ -8363,7 +8364,7 @@ int main(int argc, char** argv) {
     pdf_target_optimize_command->add_option("--output", pdf_target_optimize_output,
         "New output path. Existing files are never replaced.")->required();
     pdf_target_optimize_command->add_option("--target-bytes", pdf_target_optimize_target_bytes,
-        "Maximum exact output size in bytes.")->required()
+        "Maximum output size in bytes; the exact measured result is reported.")->required()
         ->check(CLI::Range(std::size_t{1U},
                            nudglet::diagnostics::kPdfTargetOptimizerQpdfMaximumOutputBytes));
     pdf_target_optimize_command->add_option("--protect-page", pdf_target_optimize_protected_pages,
@@ -8373,11 +8374,14 @@ int main(int argc, char** argv) {
     pdf_target_optimize_command->add_option("--protect-image", pdf_target_optimize_protected_images,
         "Exact qpdf image object ID to keep unchanged; repeat for multiple images.")
         ->expected(1, static_cast<int>(nudglet::diagnostics::kPdfTargetOptimizerQpdfMaximumImages));
+    pdf_target_optimize_command->add_option("--image-quality", pdf_target_optimize_image_quality_specs,
+        "Apply one exact JPEG setting to an image as OBJECT_ID=QUALITY; repeat for selected images.")
+        ->expected(1, static_cast<int>(nudglet::diagnostics::kPdfTargetOptimizerQpdfMaximumImages));
     pdf_target_optimize_command->add_option("--minimum-image-pixels", pdf_target_optimize_minimum_pixels,
         "Do not recompress images below this pixel count; zero disables this additional threshold.")
         ->check(CLI::Range(std::size_t{0U}, nudglet::diagnostics::kPdfTargetOptimizerQpdfMaximumDecodedPixels));
     pdf_target_optimize_command->add_option("--maximum-quality-loss", pdf_target_optimize_maximum_loss,
-        "Maximum normalized JPEG codec-setting loss proxy from 0 to 1; this is not perceptual scoring.")
+        "Maximum normalized FFmpeg qscale setting proxy from 0 to 1 (quality 20=1, 95=0); not perceptual scoring.")
         ->check(CLI::Range(0.0, 1.0));
     pdf_target_optimize_command->add_option("--jpeg-quality-step", pdf_target_optimize_quality_steps,
         "JPEG quality level from 20 to 95; repeat to set the bounded descending search sequence.")
@@ -8407,6 +8411,30 @@ int main(int argc, char** argv) {
             operation_exit_code = 2;
             return;
         }
+        std::vector<nudglet::diagnostics::PdfTargetQpdfImageQualitySelection> image_quality_selections;
+        std::set<std::string> selected_image_ids;
+        for (const auto& specification : pdf_target_optimize_image_quality_specs) {
+            const auto separator = specification.rfind('=');
+            if (separator == std::string::npos || separator == 0U || separator + 1U >= specification.size()) {
+                print_error({nudglet::OperationErrorCode::invalid_input,
+                             "Each --image-quality value must use OBJECT_ID=QUALITY."}, true);
+                operation_exit_code = 2;
+                return;
+            }
+            unsigned quality{};
+            const auto quality_text = std::string_view(specification).substr(separator + 1U);
+            const auto [quality_end, quality_error] = std::from_chars(
+                quality_text.data(), quality_text.data() + quality_text.size(), quality);
+            const auto object_id = specification.substr(0U, separator);
+            if (quality_error != std::errc{} || quality_end != quality_text.data() + quality_text.size() ||
+                quality < 20U || quality > 95U || !selected_image_ids.insert(object_id).second) {
+                print_error({nudglet::OperationErrorCode::invalid_input,
+                             "Image quality selections need unique inspected object IDs and integer qualities from 20 through 95."}, true);
+                operation_exit_code = 2;
+                return;
+            }
+            image_quality_selections.push_back({object_id, quality});
+        }
         if (!pdf_target_optimize_quality_steps.empty()) {
             if (has_duplicates(pdf_target_optimize_quality_steps) ||
                 !std::is_sorted(pdf_target_optimize_quality_steps.begin(),
@@ -8422,6 +8450,7 @@ int main(int argc, char** argv) {
         options.target_bytes = pdf_target_optimize_target_bytes;
         options.protected_page_numbers = pdf_target_optimize_protected_pages;
         options.protected_image_object_ids = pdf_target_optimize_protected_images;
+        options.image_quality_selections = std::move(image_quality_selections);
         options.minimum_image_pixels = pdf_target_optimize_minimum_pixels;
         options.maximum_normalized_quality_loss = pdf_target_optimize_maximum_loss;
         if (!pdf_target_optimize_quality_steps.empty())
@@ -8454,8 +8483,16 @@ int main(int argc, char** argv) {
                 {"output_encoded_bytes", change.output_encoded_bytes},
                 {"width", change.width}, {"height", change.height},
                 {"jpeg_quality", change.jpeg_quality},
-                {"normalized_quality_loss_proxy", change.normalized_quality_loss},
+                {"normalized_jpeg_quality_setting_loss_proxy", change.normalized_quality_loss},
+                {"user_selected_quality", change.user_selected_quality},
                 {"shared_across_pages", change.shared_across_pages}});
+        }
+        json requested_quality_selections = json::array();
+        for (const auto& selection : report.requested_image_quality_selections) {
+            requested_quality_selections.push_back({{"object_id", selection.image_object_id},
+                {"jpeg_quality", selection.jpeg_quality},
+                {"normalized_jpeg_quality_setting_loss_proxy",
+                 pdf_target_jpeg_quality_setting_loss_proxy(selection.jpeg_quality)}});
         }
         std::cout << json{{"schema_version", 1},
             {"operation", "pdf.optimize-target-size"},
@@ -8479,6 +8516,7 @@ int main(int argc, char** argv) {
             {"all_non_candidate_streams_preserved", report.all_non_candidate_streams_preserved},
             {"protected_page_count", report.protected_page_count},
             {"protected_image_count", report.protected_image_count},
+            {"requested_image_quality_selections", std::move(requested_quality_selections)},
             {"image_changes", std::move(image_changes)},
             {"affected_page_numbers", report.affected_page_numbers},
             {"limitations", report.limitations}}.dump(2) << '\n';
