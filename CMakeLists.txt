@@ -810,6 +810,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/archive_safety_preflight_workspace_test.cpp
         tests/cross_device_handoff_inbound_provider_test.cpp
         tests/cross_device_handoff_workspace_test.cpp
+        tests/cross_device_handoff_content_sources_test.cpp
         tests/json_schema_workbench_workspace_test.cpp
         tests/quick_capture_shelf_workspace_test.cpp
         tests/scan_batch_deskewer_output_test.cpp
