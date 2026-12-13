@@ -453,7 +453,7 @@ private:
                                                  std::max(90, content_height - 277));
         pasted_report_->maximum_size(static_cast<int>(traces::kStackTraceOrganizerMaximumReportBytes));
         pasted_report_->textsize(11);
-        pasted_report_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        pasted_report_->wrap(1);
         pasted_report_->when(FL_WHEN_CHANGED);
         pasted_report_->callback(input_changed_callback, this);
 
@@ -564,7 +564,7 @@ private:
         chooser.filter("Crash reports and logs\t*.{txt,log,crash,trace,out}\nAll files\t*");
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The native file picker could not be opened.");
+            if (chooser.errmsg() != nullptr) set_status("The native file picker could not be opened.");
             return;
         }
         const int count = chooser.count();
