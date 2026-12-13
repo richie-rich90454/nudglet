@@ -1599,14 +1599,14 @@ private:
 
     void update_controls() {
         if (busy_) {
-            for (Fl_Widget* widget : {static_cast<Fl_Widget*>(source_button_), load_canvas_button_, output_button_, preview_button_,
+            for (Fl_Widget* widget : std::initializer_list<Fl_Widget*>{source_button_, load_canvas_button_, output_button_, preview_button_,
                                       reconstruct_button_, clear_button_, clear_mask_button_, edit_mask_button_, method_, dilation_, patch_, search_, iterations_, brush_radius_, authorization_})
                 widget->deactivate();
             save_button_->deactivate(); cancel_button_->activate();
             mask_canvas_->set_editable(false);
             return;
         }
-        for (Fl_Widget* widget : {static_cast<Fl_Widget*>(source_button_), load_canvas_button_, output_button_, preview_button_,
+        for (Fl_Widget* widget : std::initializer_list<Fl_Widget*>{source_button_, load_canvas_button_, output_button_, preview_button_,
                                   reconstruct_button_, clear_button_, clear_mask_button_, edit_mask_button_, method_, dilation_, patch_, search_, iterations_, brush_radius_, authorization_})
             widget->activate();
         cancel_button_->deactivate();
