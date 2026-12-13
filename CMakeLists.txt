@@ -812,6 +812,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/scan_batch_deskewer_output_test.cpp
         tests/scan_batch_deskewer_workspace_test.cpp
         tests/document_photo_rectifier_workspace_test.cpp
+        tests/screen_to_table_engine_pack_test.cpp
         tests/scroll_capture_stitcher_workspace_test.cpp
         tests/loudness_clipping_auditor_workspace_test.cpp
         tests/audio_video_sync_diagnoser_workspace_test.cpp
