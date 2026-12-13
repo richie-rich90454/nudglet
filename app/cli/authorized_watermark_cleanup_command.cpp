@@ -316,9 +316,9 @@ struct PngChunks {
                                           result.color_type == 3U || result.color_type == 4U ||
                                           result.color_type == 6U;
             if (result.width == 0U || result.height == 0U ||
-                result.width > kAuthorizedWatermarkCleanupMaximumDimension ||
-                result.height > kAuthorizedWatermarkCleanupMaximumDimension ||
-                result.width > kAuthorizedWatermarkCleanupMaximumPixels / result.height ||
+                result.width > nudglet::diagnostics::kAuthorizedWatermarkCleanupMaximumDimension ||
+                result.height > nudglet::diagnostics::kAuthorizedWatermarkCleanupMaximumDimension ||
+                result.width > nudglet::diagnostics::kAuthorizedWatermarkCleanupMaximumPixels / result.height ||
                 result.bit_depth != 8U || !valid_color_type || compression_method != 0U ||
                 filter_method != 0U || interlace_method > 1U) {
                 return fail(OperationErrorCode::unsupported,
