@@ -1021,6 +1021,80 @@ parse_inline_destination(std::string_view line, std::size_t open, std::stop_toke
     return lowercase_ascii(std::string(text));
 }
 
+[[nodiscard]] std::vector<std::string> parse_srcset_candidates(std::string_view srcset,
+                                                               std::size_t maximum_candidates,
+                                                               std::stop_token cancellation,
+                                                               bool& references_truncated,
+                                                               bool& cancelled) {
+    std::vector<std::string> candidates;
+    std::size_t cursor = 0U;
+    while (cursor < srcset.size()) {
+        if ((cursor & 0xFFFU) == 0U && cancellation.stop_requested()) {
+            cancelled = true;
+            return candidates;
+        }
+        while (cursor < srcset.size() &&
+               (std::isspace(static_cast<unsigned char>(srcset[cursor])) != 0 || srcset[cursor] == ',')) {
+            if ((cursor & 0xFFFU) == 0U && cancellation.stop_requested()) {
+                cancelled = true;
+                return candidates;
+            }
+            ++cursor;
+        }
+        if (cursor == srcset.size()) {
+            break;
+        }
+
+        const auto url_start = cursor;
+        while (cursor < srcset.size() && std::isspace(static_cast<unsigned char>(srcset[cursor])) == 0) {
+            if ((cursor & 0xFFFU) == 0U && cancellation.stop_requested()) {
+                cancelled = true;
+                return candidates;
+            }
+            ++cursor;
+        }
+        auto url_end = cursor;
+        while (url_end > url_start && srcset[url_end - 1U] == ',') {
+            if ((url_end & 0xFFFU) == 0U && cancellation.stop_requested()) {
+                cancelled = true;
+                return candidates;
+            }
+            --url_end;
+        }
+        if (url_end > url_start) {
+            if (candidates.size() >= maximum_candidates) {
+                references_truncated = true;
+                return candidates;
+            }
+            candidates.emplace_back(srcset.substr(url_start, url_end - url_start));
+        }
+
+        // A trailing comma on a URL already separates this candidate. Commas inside
+        // the URL itself (for example in a data URL) remain part of the candidate.
+        if (url_end != cursor) {
+            continue;
+        }
+        while (cursor < srcset.size() && std::isspace(static_cast<unsigned char>(srcset[cursor])) != 0) {
+            if ((cursor & 0xFFFU) == 0U && cancellation.stop_requested()) {
+                cancelled = true;
+                return candidates;
+            }
+            ++cursor;
+        }
+        while (cursor < srcset.size() && srcset[cursor] != ',') {
+            if ((cursor & 0xFFFU) == 0U && cancellation.stop_requested()) {
+                cancelled = true;
+                return candidates;
+            }
+            ++cursor;
+        }
+        if (cursor < srcset.size()) {
+            ++cursor;
+        }
+    }
+    return candidates;
+}
+
 [[nodiscard]] std::vector<LinkReference>
 parse_html_references(MarkdownDocument& document, const JoinedMarkdown& joined,
                       std::size_t& remaining_references, bool& references_truncated,
@@ -1071,6 +1145,9 @@ parse_html_references(MarkdownDocument& document, const JoinedMarkdown& joined,
             const auto tag_name = lowercase_ascii_view(tag.substr(0, cursor));
             std::string href;
             std::string src;
+            std::string srcset;
+            std::string poster;
+            std::string object_data;
             while (cursor < tag.size()) {
                 if ((cursor & 0xFFFU) == 0U && cancellation.stop_requested()) {
                     cancelled = true;
@@ -1120,17 +1197,44 @@ parse_html_references(MarkdownDocument& document, const JoinedMarkdown& joined,
                 }
                 if (name == "id" || (tag_name == "a" && name == "name")) {
                     add_anchor(document, std::move(value));
-                } else if (name == "href" && tag_name == "a") {
+                } else if (name == "href" && (tag_name == "a" || tag_name == "area" || tag_name == "link")) {
                     href = std::move(value);
-                } else if (name == "src" && tag_name == "img") {
+                } else if (name == "src" &&
+                           (tag_name == "img" || tag_name == "script" || tag_name == "iframe" ||
+                            tag_name == "frame" || tag_name == "audio" || tag_name == "video" ||
+                            tag_name == "track" || tag_name == "source" || tag_name == "embed" ||
+                            tag_name == "input")) {
                     src = std::move(value);
+                } else if ((name == "srcset" && (tag_name == "img" || tag_name == "source")) ||
+                           (name == "imagesrcset" && tag_name == "link")) {
+                    srcset = std::move(value);
+                } else if (name == "poster" && tag_name == "video") {
+                    poster = std::move(value);
+                } else if (name == "data" && tag_name == "object") {
+                    object_data = std::move(value);
                 }
             }
             if (!href.empty()) {
                 add_link(std::move(href), source_line_number, false);
             }
             if (!src.empty()) {
-                add_link(std::move(src), source_line_number, true);
+                add_link(std::move(src), source_line_number, tag_name == "img");
+            }
+            if (!srcset.empty()) {
+                auto candidates = parse_srcset_candidates(srcset, remaining_references, cancellation,
+                                                           references_truncated, cancelled);
+                if (cancelled) {
+                    return links;
+                }
+                for (auto& candidate : candidates) {
+                    add_link(std::move(candidate), source_line_number, true);
+                }
+            }
+            if (!poster.empty()) {
+                add_link(std::move(poster), source_line_number, true);
+            }
+            if (!object_data.empty()) {
+                add_link(std::move(object_data), source_line_number, false);
             }
         }
         index = end + 1U;
