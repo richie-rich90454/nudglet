@@ -36,6 +36,7 @@ TEST_CASE("worker operation routes map only to implemented executable families")
     expect(WorkerOperation::searchable_pdf_add_invisible_text, WorkerFamily::podofo_searchable_pdf,
            "nudglet-worker-searchable-pdf", "--protocol-stdio-v1");
     expect(WorkerOperation::archive_list_entries, WorkerFamily::archive, "nudglet-worker-archive", {});
+    expect(WorkerOperation::network_public_http_hop, WorkerFamily::network, "nudglet-worker-network", {});
 
     CHECK_FALSE(route_worker_operation(static_cast<WorkerOperation>(255)).has_value());
 }
@@ -92,6 +93,24 @@ TEST_CASE("worker launch resolution preserves direct argv and reports missing wo
     REQUIRE(std::holds_alternative<OperationError>(archive_absent));
     CHECK(std::get<OperationError>(archive_absent).code == OperationErrorCode::unsupported);
     CHECK(std::get<OperationError>(archive_absent).message.find("libarchive") != std::string::npos);
+
+    const auto network_probe = [](const std::filesystem::path& path) {
+        const auto filename = path.filename().string();
+        return filename == "nudglet-worker-network" || filename == "nudglet-worker-network.exe";
+    };
+    const auto network_installed =
+        resolve_worker_launch_target(WorkerOperation::network_public_http_hop, application, {}, network_probe);
+    REQUIRE(std::holds_alternative<WorkerLaunchTarget>(network_installed));
+    const auto& network_launch = std::get<WorkerLaunchTarget>(network_installed);
+    CHECK(network_launch.family == WorkerFamily::network);
+    CHECK(network_launch.arguments.empty());
+    CHECK(network_launch.executable.parent_path() == application.parent_path());
+
+    const auto network_absent = resolve_worker_launch_target(
+        WorkerOperation::network_public_http_hop, application, {}, [](const auto&) { return false; });
+    REQUIRE(std::holds_alternative<OperationError>(network_absent));
+    CHECK(std::get<OperationError>(network_absent).code == OperationErrorCode::unsupported);
+    CHECK(std::get<OperationError>(network_absent).message.find("libcurl") != std::string::npos);
 }
 
 TEST_CASE("worker families without a request flag retain an empty argument vector") {
