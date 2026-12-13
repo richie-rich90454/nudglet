@@ -89,7 +89,13 @@ using Json = nlohmann::json;
 }
 
 int worker_mode(int argc, char** argv) {
-    if (argc != 2 || std::string_view(argv[1]) != "--protocol-stdio-v1") return -1;
+    const bool pdfium_mode = argc == 2 && std::string_view(argv[1]) == "--protocol-stdio-v1";
+    const bool tesseract_mode = argc == 1;
+    if (!pdfium_mode && !tesseract_mode) return -1;
+    if (tesseract_mode && std::cin.peek() == std::char_traits<char>::eof()) {
+        std::cin.clear();
+        return -1;
+    }
     WorkerFrameDecoder decoder;
     std::vector<WorkerMessage> messages;
     std::array<std::uint8_t, 8U << 10U> buffer{};
@@ -117,6 +123,31 @@ int worker_mode(int argc, char** argv) {
     const auto& operation = request.at("operation").get_ref<const std::string&>();
     if (!write_frame(WorkerMessageType::hello, messages[1].request_id, Json::object())) return 45;
 
+    if (tesseract_mode) {
+        if (operation == "list_languages") {
+            return write_frame(WorkerMessageType::result, messages[1].request_id,
+                               Json{{"protocol_version", kTesseractOcrWorkerProtocolVersion},
+                                    {"tessdata_directory_available", true},
+                                    {"tesseract_version", "5.5.0"},
+                                    {"installed_languages", Json::array({"eng"})}}) ? 0 : 50;
+        }
+        if (operation == "recognize_rgb24") {
+            const auto width = request.at("width").get<std::uint32_t>();
+            const auto height = request.at("height").get<std::uint32_t>();
+            const auto language = request.at("languages").at(0).get<std::string>();
+            return write_frame(WorkerMessageType::result, messages[1].request_id,
+                               Json{{"protocol_version", kTesseractOcrWorkerProtocolVersion},
+                                    {"width", width}, {"height", height}, {"status", "complete"},
+                                    {"blocks", Json::array({Json{{"text", "Local OCR fixture"},
+                                        {"left", 0U}, {"top", 0U}, {"right", width},
+                                        {"bottom", height}, {"order", 0U}, {"confidence", 0.92},
+                                        {"language", language}}})}}) ? 0 : 51;
+        }
+        return write_frame(WorkerMessageType::error, messages[1].request_id,
+                           Json{{"protocol_version", kTesseractOcrWorkerProtocolVersion},
+                                {"code", "unsupported"}, {"message", "Unsupported test operation."}}) ? 0 : 52;
+    }
+
     const auto input_path = request.at("input_path").get<std::string>();
     if (path_from_utf8(input_path).filename() == std::filesystem::path("encrypted.pdf")) {
         return write_frame(WorkerMessageType::error, messages[1].request_id,
@@ -127,10 +158,11 @@ int worker_mode(int argc, char** argv) {
         response["pages"] = Json::array({Json{{"page_index", 0U}, {"width_points", 612.0}, {"height_points", 792.0}},
                                           Json{{"page_index", 1U}, {"width_points", 420.0}, {"height_points", 595.0}}});
     } else if (operation == "extract_text") {
+        const bool hybrid_scanned_page = messages[1].request_id == "near-duplicate-hybrid-pdf-text-1";
         response["page_index"] = request.at("page_index");
-        response["page_character_count"] = 14U;
+        response["page_character_count"] = hybrid_scanned_page ? 0U : 14U;
         response["text_truncated"] = false;
-        response["text_utf8"] = "Fixture — text";
+        response["text_utf8"] = hybrid_scanned_page ? "" : "Fixture — text";
     } else if (operation == "extract_text_layout") {
         response["page_index"] = request.at("page_index");
         response["page_width_points"] = 612.0;
@@ -273,6 +305,73 @@ int client_tests() {
     const auto absent_worker = nudglet::desktop::make_near_duplicate_pdfium_text_extractor(
         PdfiumWorkerClientOptions{}, root / "near-duplicate-no-worker-cache");
     if (!check(!absent_worker, "leave PDF extraction unconfigured when the optional worker is absent")) return 19;
+
+    const auto tessdata = root / "tessdata";
+    std::filesystem::create_directory(tessdata, filesystem_error);
+    if (!check(!filesystem_error, "create an explicit local tessdata directory for the OCR fixture")) return 20;
+    {
+        std::ofstream model(tessdata / "eng.traineddata", std::ios::binary | std::ios::out | std::ios::trunc);
+        model << "fixture";
+        if (!check(static_cast<bool>(model), "create the selected local language model fixture")) return 21;
+    }
+    TesseractOcrWorkerClientOptions ocr_options;
+    ocr_options.executable = std::get<std::filesystem::path>(executable);
+    ocr_options.timeout = std::chrono::seconds{10};
+    PdfiumWorkerClientOptions pdf_ocr_options = options;
+    auto ocr_extractor = nudglet::desktop::make_near_duplicate_tesseract_ocr_extractor(
+        ocr_options, tessdata, {"eng"}, pdf_ocr_options, root / "near-duplicate-ocr-cache");
+    if (!check(static_cast<bool>(ocr_extractor), "configure the isolated local OCR provider")) return 22;
+
+    std::vector<std::uint8_t> bmp(62U, 0U);
+    bmp[0U] = 'B'; bmp[1U] = 'M';
+    const auto store_u16 = [&](std::size_t offset, std::uint16_t value) {
+        bmp[offset] = static_cast<std::uint8_t>(value & 0xffU);
+        bmp[offset + 1U] = static_cast<std::uint8_t>((value >> 8U) & 0xffU);
+    };
+    const auto store_u32 = [&](std::size_t offset, std::uint32_t value) {
+        for (std::size_t byte = 0U; byte < 4U; ++byte) {
+            bmp[offset + byte] = static_cast<std::uint8_t>((value >> (byte * 8U)) & 0xffU);
+        }
+    };
+    store_u32(2U, 62U); store_u32(10U, 54U); store_u32(14U, 40U);
+    store_u32(18U, 2U); store_u32(22U, 1U); store_u16(26U, 1U); store_u16(28U, 24U);
+    store_u32(34U, 8U); store_u32(38U, 2'835U); store_u32(42U, 2'835U);
+    const auto image_bytes = std::span<const std::byte>{reinterpret_cast<const std::byte*>(bmp.data()), bmp.size()};
+    const auto image_text = ocr_extractor(image_bytes, 4'096U, {});
+    const auto* recognized_image = std::get_if<std::string>(&image_text);
+    if (!check(recognized_image != nullptr && *recognized_image == "Local OCR fixture",
+               "decode a bounded local raster and pass its private RGB24 artifact through isolated Tesseract")) return 23;
+    if (!check(std::filesystem::exists(root / "near-duplicate-ocr-cache") &&
+                   std::filesystem::directory_iterator(root / "near-duplicate-ocr-cache") ==
+                       std::filesystem::directory_iterator(),
+               "remove local OCR image staging artifacts after recognition")) return 24;
+
+    const auto pdf_ocr_text = ocr_extractor(staged_pdf_bytes, 4'096U, {});
+    const auto* recognized_pdf = std::get_if<std::string>(&pdf_ocr_text);
+    if (!check(recognized_pdf != nullptr && *recognized_pdf == "Local OCR fixture\nLocal OCR fixture",
+               "render every scanned PDF page through isolated PDFium and recognize with local Tesseract")) return 25;
+    if (!check(std::filesystem::directory_iterator(root / "near-duplicate-ocr-cache") ==
+                   std::filesystem::directory_iterator(),
+               "remove all PDF and OCR render artifacts after local OCR")) return 26;
+
+    PdfiumWorkerClientOptions hybrid_pdfium_options = options;
+    TesseractOcrWorkerClientOptions hybrid_ocr_options = ocr_options;
+    const auto hybrid_extractor =
+        nudglet::desktop::make_near_duplicate_pdfium_tesseract_document_extractor(
+            hybrid_pdfium_options, hybrid_ocr_options, tessdata, {"eng"},
+            root / "near-duplicate-hybrid-cache");
+    if (!check(static_cast<bool>(hybrid_extractor),
+               "configure the combined local PDF text and OCR provider")) return 27;
+    const auto hybrid_result = hybrid_extractor(staged_pdf_bytes, 4'096U, {});
+    const auto* hybrid_evidence = std::get_if<nudglet::diagnostics::NearDuplicateLocalDocumentExtraction>(
+        &hybrid_result);
+    if (!check(hybrid_evidence != nullptr &&
+                   hybrid_evidence->text == "Fixture — text\nLocal OCR fixture" && hybrid_evidence->ocr_used,
+               "preserve searchable PDF page text and OCR only the scanned page")) return 28;
+    if (!check(std::filesystem::exists(root / "near-duplicate-hybrid-cache") &&
+                   std::filesystem::directory_iterator(root / "near-duplicate-hybrid-cache") ==
+                       std::filesystem::directory_iterator(),
+               "remove private PDF and RGB24 work artifacts after mixed-page extraction")) return 29;
 
     const auto artifact = root / "render.rgb24";
     const auto rendered = client.render_page_rgb24(input, 0U, 144U, artifact, "pdfium-render-1");
