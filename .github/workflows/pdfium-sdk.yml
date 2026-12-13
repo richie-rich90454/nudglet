@@ -1,0 +1,94 @@
+name: Build PDFium source SDK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "pdfium-sdk-r589fed6554c"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdfium-sdk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build PDFium SDK (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-2025
+            platform: windows
+            arch: x64
+          - target: macos-arm64
+            runner: macos-15
+            platform: macos
+            arch: arm64
+          - target: macos-x64
+            runner: macos-15-intel
+            platform: macos
+            arch: x64
+          - target: linux-x64
+            runner: ubuntu-24.04
+            platform: linux
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out the Nudglet build recipe
+        uses: actions/checkout@v4
+
+      - name: Install the pinned Python packaging runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.12.10
+          architecture: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
+
+      - name: Build and package pinned PDFium from source
+        run: python scripts/pdfium/build_sdk.py --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
+
+      - name: Upload the SDK archive and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfium-sdk-${{ matrix.target }}
+          path: build/pdfium-sdk/artifacts/${{ matrix.target }}/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-versioned-sdk:
+    name: Publish the versioned internal SDK release
+    if: github.event_name == 'push' && github.ref == 'refs/tags/pdfium-sdk-r589fed6554c'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download all platform SDK archives and checksums
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pdfium-sdk-*
+          path: sdk-artifacts
+          merge-multiple: true
+
+      - name: Publish all platform SDKs to the versioned GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          assets=(sdk-artifacts/*.zip sdk-artifacts/*.zip.sha256)
+          if [[ "${#assets[@]}" -ne 8 ]]; then
+            printf 'Expected four SDK archives and four checksum files; found %s files.\n' "${#assets[@]}" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "PDFium SDKs built from official PDFium source revision 589fed6554c785b8521e23162e071210ccdbe268. Each archive contains the public API headers, complete static library, collected upstream notices, exact build metadata, resolved dependency revisions, and SHA-256 manifests."
