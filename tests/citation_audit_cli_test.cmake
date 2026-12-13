@@ -20,6 +20,19 @@ if(NOT valid_output MATCHES "\"doi_count\": 1")
     message(FATAL_ERROR "Citation audit did not count the DOI.\n${valid_output}")
 endif()
 
+execute_process(
+    COMMAND "${NUDGLET_CLI}" text citation-audit --file "${valid_document}" --resolve-dois --json
+    RESULT_VARIABLE doi_consent_result
+    OUTPUT_VARIABLE doi_consent_output
+    ERROR_VARIABLE doi_consent_error
+)
+if(NOT doi_consent_result EQUAL 2)
+    message(FATAL_ERROR "DOI resolution without confirmation returned ${doi_consent_result}.\n${doi_consent_output}\n${doi_consent_error}")
+endif()
+if(NOT doi_consent_output MATCHES "--confirm-network" AND NOT doi_consent_error MATCHES "--confirm-network")
+    message(FATAL_ERROR "The command did not explain the DOI network consent requirement.\n${doi_consent_error}")
+endif()
+
 file(WRITE "${invalid_document}"
     "A missing numeric reference [4].\n\nBibliography\n[1] Example, A. (2021). A title. Journal.\n")
 execute_process(
