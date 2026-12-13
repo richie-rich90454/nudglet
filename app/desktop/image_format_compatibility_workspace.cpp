@@ -15,6 +15,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
 #include <libavutil/pixdesc.h>
 }
 
@@ -437,6 +438,52 @@ void collect_codec_depths(const AVCodec* codec, std::vector<std::uint16_t>& dept
     supports_alpha = alpha;
 }
 
+[[nodiscard]] bool has_comma_list_value(const char* values, std::string_view expected) noexcept {
+    if (values == nullptr || expected.empty()) return false;
+    const std::string_view list(values);
+    std::size_t offset = 0U;
+    while (offset <= list.size()) {
+        const auto separator = list.find(',', offset);
+        const auto end = separator == std::string_view::npos ? list.size() : separator;
+        if (list.substr(offset, end - offset) == expected) return true;
+        if (separator == std::string_view::npos) break;
+        offset = separator + 1U;
+    }
+    return false;
+}
+
+[[nodiscard]] compatibility::ImageFormatEngineAvailability query_iso_bmff_still_image_engine(
+    compatibility::ImageFormatKind format) {
+    compatibility::ImageFormatEngineAvailability engine;
+    engine.format = format;
+    engine.engine_name = "FFmpeg ISO BMFF still-image reader";
+    engine.encoder = compatibility::ImageEngineStatus::unavailable;
+    const AVInputFormat* demuxer = av_find_input_format("mov");
+    const bool container_available = demuxer != nullptr &&
+        has_comma_list_value(demuxer->name, "mov") &&
+        (format == compatibility::ImageFormatKind::avif
+             ? has_comma_list_value(demuxer->extensions, "avif")
+             : (has_comma_list_value(demuxer->extensions, "heic") ||
+                has_comma_list_value(demuxer->extensions, "heif")));
+    bool codec_available = false;
+    if (format == compatibility::ImageFormatKind::avif) {
+        codec_available = avcodec_find_decoder(AV_CODEC_ID_AV1) != nullptr;
+    } else {
+        constexpr std::array candidate_codecs{AV_CODEC_ID_HEVC, AV_CODEC_ID_AV1,
+                                              AV_CODEC_ID_VP9, AV_CODEC_ID_H264};
+        codec_available = std::any_of(candidate_codecs.begin(), candidate_codecs.end(), [](AVCodecID codec) {
+            return avcodec_find_decoder(codec) != nullptr;
+        });
+    }
+    engine.decoder = container_available && codec_available
+        ? compatibility::ImageEngineStatus::available : compatibility::ImageEngineStatus::unavailable;
+    engine.decoder_preserves_color_profiles = false;
+    engine.explanation = container_available && codec_available
+        ? "FFmpeg exposes the matching still-image brand and at least one compatible codec. Actual first-frame decoding is attempted for this input; listed codecs do not prove every file is supported. No conversion or encoding is provided."
+        : "The linked FFmpeg build is missing the matching HEIF/AVIF still-image demuxer extension or a compatible codec; payload pixels cannot be decoded here.";
+    return engine;
+}
+
 [[nodiscard]] compatibility::ImageFormatEngineAvailability query_engine(const FormatProbe& probe) {
     compatibility::ImageFormatEngineAvailability engine;
     engine.format = probe.format;
@@ -464,10 +511,10 @@ void collect_codec_depths(const AVCodec* codec, std::vector<std::uint16_t>& dept
 
 [[nodiscard]] compatibility::ImageFormatCompatibilityOptions make_options() {
     compatibility::ImageFormatCompatibilityOptions options;
-    options.engines.reserve(kProbes.size());
+    options.engines.reserve(kProbes.size() + 2U);
     for (const auto& probe : kProbes) options.engines.push_back(query_engine(probe));
-    // HEIF/HEIC and AVIF require an image-container integration in addition to a codec. No
-    // optional container engine is configured here, so their support remains unknown.
+    options.engines.push_back(query_iso_bmff_still_image_engine(compatibility::ImageFormatKind::heif));
+    options.engines.push_back(query_iso_bmff_still_image_engine(compatibility::ImageFormatKind::avif));
     return options;
 }
 
@@ -559,8 +606,9 @@ void collect_codec_depths(const AVCodec* codec, std::vector<std::uint16_t>& dept
     if (report.container == compatibility::ImageFormatKind::heif ||
         report.container == compatibility::ImageFormatKind::avif) {
         output << "\nOptional image-payload decoder: " << compatibility::to_string(report.engine.decoder)
-               << "; primary-item metadata properties were inspected, but coded HEIF/AVIF payloads remain undecoded."
-               << " A generic HEVC or AV1 codec does not establish still-image decoding support.";
+               << "; first-frame pixel decoding is attempted only when FFmpeg reports the matching still-image brand and a compatible codec."
+               << " The reported decode result applies to this file, and no conversion or encoding is provided.";
+        if (!report.engine.explanation.empty()) output << "\n" << report.engine.explanation;
     } else if (!report.engine.explanation.empty()) {
         output << "\n" << report.engine.explanation;
     }
@@ -686,7 +734,7 @@ private:
         summary_->readonly(1);
         summary_->wrap(1);
         summary_->textsize(12);
-        summary_->value("Supported headers include JPEG, PNG, WebP, TIFF, GIF, SVG, HEIF/HEIC, and AVIF. JPEG, PNG, WebP, TIFF, and GIF payloads are checked by bounded first-frame decoding when supported by the linked software decoder. HEIF/AVIF primary-item properties are inspected, while runtime payload decoder availability remains unknown unless supplied by an integration. SVG declarations are reported as metadata; SVG is never evaluated.");
+        summary_->value("Supported headers include JPEG, PNG, WebP, TIFF, GIF, SVG, HEIF/HEIC, and AVIF. Raster payloads receive bounded first-frame decoding when the linked FFmpeg build supports their container and codec. HEIF/AVIF payload decoding requires the matching still-image brand support and a compatible codec. SVG declarations are reported as metadata; SVG is never evaluated.");
 
         const int content_y = y + 410;
         const int footer_y = y + height - 56;
