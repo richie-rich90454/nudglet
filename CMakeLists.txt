@@ -801,6 +801,7 @@ if(NUDGLET_BUILD_TESTS)
     add_executable(nudglet_desktop_workspace_tests
         tests/command_palette_workspace_test.cpp
         tests/binary_hex_inspector_workspace_test.cpp
+        tests/batch_link_extractor_workspace_test.cpp
         tests/cross_device_handoff_inbound_provider_test.cpp
         tests/cross_device_handoff_workspace_test.cpp
         tests/json_schema_workbench_workspace_test.cpp
@@ -860,6 +861,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/local_camera_bgra_conversion_test.cpp
         tests/email_attachment_extractor_workspace_test.cpp
         tests/workflow_composer_workspace_test.cpp
+        tests/url_query_inspector_workspace_test.cpp
         tests/har_privacy_sanitizer_workspace_test.cpp
         tests/har_timeline_explorer_workspace_test.cpp
         app/desktop/email_thread_cleaner_workspace.cpp
@@ -872,6 +874,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/local_network_drop_address_discovery.cpp
         app/desktop/email_attachment_extractor_workspace.cpp
         app/desktop/workflow_composer_workspace.cpp
+        app/desktop/url_query_inspector_workspace.cpp
         app/desktop/har_privacy_sanitizer_workspace.cpp
         app/desktop/har_timeline_explorer_workspace.cpp
         app/desktop/submission_package_validator_workspace.cpp
@@ -879,6 +882,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/text_compare_workspace.cpp
         app/desktop/command_palette_workspace.cpp
         app/desktop/binary_hex_inspector_workspace.cpp
+        app/desktop/batch_link_extractor_workspace.cpp
         app/desktop/binary_region_export.cpp
         app/desktop/cross_device_handoff_workspace.cpp
         app/desktop/cross_device_handoff_inbound_provider.cpp
