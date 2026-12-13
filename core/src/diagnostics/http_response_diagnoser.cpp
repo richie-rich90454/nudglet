@@ -666,7 +666,7 @@ void inspect_content_type(const ParsedMessage& response,
         !is_token(std::string_view(media_type).substr(0U, slash)) ||
         !is_token(std::string_view(media_type).substr(slash + 1U))) {
         add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "Content-Type does not contain a valid media type token pair.", "content-type");
         return;
     }
@@ -713,23 +713,23 @@ void inspect_content_encoding(const ParsedMessage& response,
             return coding.empty() || !is_token(coding);
         })) {
         add_finding(report, HttpResponseFindingKind::content_encoding_inconsistent,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "Content-Encoding contains an empty or malformed coding token.", "content-encoding");
         return;
     }
     if (codings.back() == "gzip" && (response.body.empty() || signature != BodySignature::gzip)) {
         add_finding(report, HttpResponseFindingKind::content_encoding_inconsistent,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The final gzip content coding is not supported by the supplied body signature.",
                     "content-encoding");
     } else if (codings.back() == "deflate" && (response.body.empty() || signature != BodySignature::zlib_deflate)) {
         add_finding(report, HttpResponseFindingKind::content_encoding_inconsistent,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The final deflate content coding is not supported by a conservative zlib body signature.",
                     "content-encoding");
     } else if (codings.back() == "zstd" && (response.body.empty() || signature != BodySignature::zstd)) {
         add_finding(report, HttpResponseFindingKind::content_encoding_inconsistent,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The final zstd content coding is not supported by the supplied body signature.",
                     "content-encoding");
     } else if ((codings.back() == "identity" &&
@@ -739,7 +739,7 @@ void inspect_content_encoding(const ParsedMessage& response,
                (signature == BodySignature::zlib_deflate && codings.back() != "deflate") ||
                (signature == BodySignature::zstd && codings.back() != "zstd")) {
         add_finding(report, HttpResponseFindingKind::content_encoding_inconsistent,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The supplied content coding conflicts with a gzip body signature.", "content-encoding");
     }
 }
@@ -753,7 +753,7 @@ void inspect_redirect(const ParsedMessage& response,
     const auto location = single_header(headers, "location");
     if (redirect && !location.has_value()) {
         add_finding(report, HttpResponseFindingKind::redirect_missing_location,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "A redirect status has no usable single Location header.", "location");
         return;
     }
@@ -762,7 +762,7 @@ void inspect_redirect(const ParsedMessage& response,
     }
     const auto summary = summarize_location(*location);
     if (!summary.has_value()) {
-        add_finding(report, HttpResponseFindingKind::invalid_location, HttpResponseFindingSeverity.warning,
+        add_finding(report, HttpResponseFindingKind::invalid_location, HttpResponseFindingSeverity::warning,
                     "Location is not a safe, valid URI reference and was not retained.", "location");
         return;
     }
@@ -915,14 +915,14 @@ void inspect_cors(const ParsedMessage* request,
     const auto normalized_request_origin = normalize_origin(context.origin);
     if (!normalized_request_origin.has_value()) {
         add_finding(report, HttpResponseFindingKind::cors_origin_mismatch,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The supplied CORS Origin context is malformed and was not echoed.", "access-control-allow-origin");
         return;
     }
     const auto allow_origin = single_header(response_headers, "access-control-allow-origin");
     if (!allow_origin.has_value()) {
         add_finding(report, HttpResponseFindingKind::cors_origin_missing,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The response does not contain one unambiguous Access-Control-Allow-Origin value.",
                     "access-control-allow-origin");
     }
@@ -932,7 +932,7 @@ void inspect_cors(const ParsedMessage* request,
     if (allow_origin.has_value() && !wildcard &&
         (!normalized_allow_origin.has_value() || *normalized_allow_origin != *normalized_request_origin)) {
         add_finding(report, HttpResponseFindingKind::cors_origin_mismatch,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "Access-Control-Allow-Origin does not match the supplied request Origin.",
                     "access-control-allow-origin");
     }
@@ -942,13 +942,13 @@ void inspect_cors(const ParsedMessage* request,
         credentials = trim_ows(*allow_credentials) == "true";
         if (!credentials && trim_ows(*allow_credentials) != "false") {
             add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                        HttpResponseFindingSeverity.warning,
+                        HttpResponseFindingSeverity::warning,
                         "Access-Control-Allow-Credentials must be the token true or false.",
                         "access-control-allow-credentials");
         }
         if (wildcard && credentials) {
             add_finding(report, HttpResponseFindingKind::cors_credentials_wildcard,
-                        HttpResponseFindingSeverity.error,
+                        HttpResponseFindingSeverity::error,
                         "A wildcard allowed origin cannot be used for a credentialed CORS response.",
                         "access-control-allow-origin");
         }
@@ -975,7 +975,7 @@ void inspect_cors(const ParsedMessage* request,
         const auto requested_method = upper_ascii(*context.method);
         if (!is_token(requested_method)) {
             add_finding(report, HttpResponseFindingKind::cors_method_mismatch,
-                        HttpResponseFindingSeverity.warning,
+                        HttpResponseFindingSeverity::warning,
                         "The supplied CORS method is malformed and was not echoed.",
                         "access-control-allow-methods");
         } else if (const auto allow_methods = combined_values(response_headers, "access-control-allow-methods");
@@ -986,13 +986,13 @@ void inspect_cors(const ParsedMessage* request,
                                         (!credentials && std::find(tokens.begin(), tokens.end(), "*") != tokens.end());
             if (!method_allowed) {
                 add_finding(report, HttpResponseFindingKind::cors_method_mismatch,
-                            HttpResponseFindingSeverity.warning,
+                            HttpResponseFindingSeverity::warning,
                             "Access-Control-Allow-Methods does not include the requested preflight method.",
                             "access-control-allow-methods");
             }
         } else {
             add_finding(report, HttpResponseFindingKind::cors_method_mismatch,
-                        HttpResponseFindingSeverity.warning,
+                        HttpResponseFindingSeverity::warning,
                         "The preflight response has no Access-Control-Allow-Methods value.",
                         "access-control-allow-methods");
         }
@@ -1016,7 +1016,7 @@ void inspect_cors(const ParsedMessage* request,
         });
         if (requested_not_allowed) {
             add_finding(report, HttpResponseFindingKind::cors_header_mismatch,
-                        HttpResponseFindingSeverity.warning,
+                        HttpResponseFindingSeverity::warning,
                         "Access-Control-Allow-Headers does not cover all requested header names.",
                         "access-control-allow-headers");
         }
@@ -1034,14 +1034,14 @@ void inspect_content_length(const ParsedMessage& message,
     }
     if (transfer != headers.end()) {
         add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                    HttpResponseFindingSeverity.error,
+                    HttpResponseFindingSeverity::error,
                     "Content-Length and Transfer-Encoding are both present; the byte boundary is ambiguous.",
                     "content-length");
         return;
     }
     if (length_forbidden) {
         add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                    HttpResponseFindingSeverity.error,
+                    HttpResponseFindingSeverity::error,
                     "Content-Length is not permitted for this response status.", "content-length");
         return;
     }
@@ -1052,7 +1052,7 @@ void inspect_content_length(const ParsedMessage& message,
             std::size_t parsed = 0U;
             if (!parse_decimal_size(token, parsed)) {
                 add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                            HttpResponseFindingSeverity.error,
+                            HttpResponseFindingSeverity::error,
                             "Content-Length is not a valid non-negative decimal byte count.",
                             "content-length");
                 return;
@@ -1065,7 +1065,7 @@ void inspect_content_length(const ParsedMessage& message,
     }
     if (conflicting_values) {
         add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                    HttpResponseFindingSeverity.error,
+                    HttpResponseFindingSeverity::error,
                     "Content-Length contains conflicting byte counts.", "content-length");
         return;
     }
@@ -1075,8 +1075,8 @@ void inspect_content_length(const ParsedMessage& message,
     HttpResponseFinding finding;
     finding.kind = message.body.size() < *expected ? HttpResponseFindingKind::payload_truncated
                                                    : HttpResponseFindingKind::content_length_mismatch;
-    finding.severity = message.body.size() < *expected ? HttpResponseFindingSeverity.error
-                                                       : HttpResponseFindingSeverity.warning;
+    finding.severity = message.body.size() < *expected ? HttpResponseFindingSeverity::error
+                                                       : HttpResponseFindingSeverity::warning;
     finding.header_name = "content-length";
     finding.expected_bytes = *expected;
     finding.observed_bytes = message.body.size();
@@ -1093,11 +1093,11 @@ void inspect_request_requirements(const ParsedMessage& request,
         const auto host = headers.find("host");
         if (host == headers.end()) {
             add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                        HttpResponseFindingSeverity.error,
+                        HttpResponseFindingSeverity::error,
                         "An HTTP/1.1 request must contain one Host header.", "host");
         } else if (host->second.size() == 1U && trim_ows(host->second.front()).empty()) {
             add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                        HttpResponseFindingSeverity.error,
+                        HttpResponseFindingSeverity::error,
                         "The HTTP/1.1 request Host value is empty.", "host");
         }
     }
@@ -1113,7 +1113,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
     }
     if (transfer_forbidden) {
         add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                    HttpResponseFindingSeverity.error,
+                    HttpResponseFindingSeverity::error,
                     "Transfer-Encoding is not permitted for this response status.", "transfer-encoding");
         return;
     }
@@ -1127,7 +1127,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
     }
     if (!valid) {
         add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                    HttpResponseFindingSeverity.error,
+                    HttpResponseFindingSeverity::error,
                     "Transfer-Encoding has invalid or incorrectly ordered coding tokens.", "transfer-encoding");
         return;
     }
@@ -1136,7 +1136,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
     }
     if (codings.back() != "chunked") {
         add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                    HttpResponseFindingSeverity.warning,
+                    HttpResponseFindingSeverity::warning,
                     "The supplied Transfer-Encoding does not end with chunked framing, so body boundaries cannot be verified.",
                     "transfer-encoding");
         return;
@@ -1149,13 +1149,13 @@ void inspect_transfer_encoding(const ParsedMessage& response,
     while (offset < response.body.size()) {
         if (++chunks > kHttpResponseDiagnoserMaximumHeaders) {
             add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                        HttpResponseFindingSeverity.warning,
+                        HttpResponseFindingSeverity::warning,
                         "Chunk framing exceeds the bounded chunk-count limit.", "transfer-encoding");
             return;
         }
         const auto line_end = response.body.find("\r\n", offset);
         if (line_end == std::string_view::npos || line_end - offset > kHttpResponseDiagnoserMaximumLineBytes) {
-            add_finding(report, HttpResponseFindingKind::payload_truncated, HttpResponseFindingSeverity.error,
+            add_finding(report, HttpResponseFindingKind::payload_truncated, HttpResponseFindingSeverity::error,
                         "The chunked HTTP message ends before a complete chunk-size line is supplied.",
                         "transfer-encoding");
             return;
@@ -1169,7 +1169,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
                 return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
             })) {
             add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                        HttpResponseFindingSeverity.error,
+                        HttpResponseFindingSeverity::error,
                         "The chunked HTTP message contains an invalid chunk-size line.", "transfer-encoding");
             return;
         }
@@ -1177,7 +1177,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
         const auto parsed = std::from_chars(size_text.data(), size_text.data() + size_text.size(), chunk_size, 16);
         if (parsed.ec != std::errc{} || parsed.ptr != size_text.data() + size_text.size()) {
             add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                        HttpResponseFindingSeverity.error,
+                        HttpResponseFindingSeverity::error,
                         "The chunked HTTP message contains an out-of-range chunk size.", "transfer-encoding");
             return;
         }
@@ -1190,7 +1190,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
             }
             if (trailer_end == std::string_view::npos || trailer_end + 4U != response.body.size()) {
                 add_finding(report, HttpResponseFindingKind::payload_truncated,
-                            HttpResponseFindingSeverity.error,
+                            HttpResponseFindingSeverity::error,
                             "The chunked HTTP message has no complete terminating trailer section.",
                             "transfer-encoding");
                 return;
@@ -1198,7 +1198,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
             const auto trailer_block = response.body.substr(offset, trailer_end - offset);
             if (trailer_block.size() > kHttpResponseDiagnoserMaximumHeaderBytes) {
                 add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                            HttpResponseFindingSeverity.error,
+                            HttpResponseFindingSeverity::error,
                             "The chunk trailer block exceeds the 64 KiB header limit.", "transfer-encoding");
                 return;
             }
@@ -1207,7 +1207,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
             while (trailer_offset < trailer_block.size()) {
                 if (++trailer_count > kHttpResponseDiagnoserMaximumHeaders) {
                     add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                                HttpResponseFindingSeverity.error,
+                                HttpResponseFindingSeverity::error,
                                 "The chunk trailer block exceeds the 256-header limit.", "transfer-encoding");
                     return;
                 }
@@ -1224,20 +1224,20 @@ void inspect_transfer_encoding(const ParsedMessage& response,
                                                                     : trailer_line.substr(colon + 1U);
                 if (trailer_line.size() > kHttpResponseDiagnoserMaximumLineBytes) {
                     add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                                HttpResponseFindingSeverity.error,
+                                HttpResponseFindingSeverity::error,
                                 "A chunk trailer line exceeds the 8 KiB line limit.", "transfer-encoding");
                     return;
                 }
                 if (colon == std::string_view::npos || !is_token(name) || contains_forbidden_field_byte(value)) {
                     add_finding(report, HttpResponseFindingKind::malformed_header,
-                                HttpResponseFindingSeverity.warning,
+                                HttpResponseFindingSeverity::warning,
                                 "A chunk trailer has invalid HTTP header syntax and was ignored.");
                 } else {
                     const auto trailer_name = lower_ascii(name);
                     if (trailer_name == "content-length" || trailer_name == "transfer-encoding" ||
                         trailer_name == "host" || trailer_name == "trailer") {
                         add_finding(report, HttpResponseFindingKind::inconsistent_header,
-                                    HttpResponseFindingSeverity.error,
+                                    HttpResponseFindingSeverity::error,
                                     "A framing or routing header is not valid in the chunk trailer section.",
                                     trailer_name);
                     }
@@ -1252,7 +1252,7 @@ void inspect_transfer_encoding(const ParsedMessage& response,
         if (chunk_size > response.body.size() - offset || decoded_bytes > kHttpResponseDiagnoserMaximumBodyBytes - chunk_size) {
             HttpResponseFinding finding;
             finding.kind = HttpResponseFindingKind::payload_truncated;
-            finding.severity = HttpResponseFindingSeverity.error;
+            finding.severity = HttpResponseFindingSeverity::error;
             finding.header_name = "transfer-encoding";
             finding.expected_bytes = chunk_size;
             finding.observed_bytes = response.body.size() - offset;
@@ -1264,13 +1264,13 @@ void inspect_transfer_encoding(const ParsedMessage& response,
         offset += chunk_size;
         if (offset + 2U > response.body.size() || response.body.substr(offset, 2U) != "\r\n") {
             add_finding(report, HttpResponseFindingKind::malformed_transfer_encoding,
-                        HttpResponseFindingSeverity.error,
+                        HttpResponseFindingSeverity::error,
                         "A chunk is not followed by the required CRLF delimiter.", "transfer-encoding");
             return;
         }
         offset += 2U;
     }
-    add_finding(report, HttpResponseFindingKind::payload_truncated, HttpResponseFindingSeverity.error,
+    add_finding(report, HttpResponseFindingKind::payload_truncated, HttpResponseFindingSeverity::error,
             "The chunked HTTP message ends before its zero-size terminator.", "transfer-encoding");
 }
 
@@ -1353,7 +1353,7 @@ diagnose_http_response(const HttpResponseDiagnoserInput& input, const HttpRespon
         if (!options.expected_statuses.empty() &&
             std::find(options.expected_statuses.begin(), options.expected_statuses.end(), *response.status) ==
                 options.expected_statuses.end()) {
-            add_finding(report, HttpResponseFindingKind::unexpected_status, HttpResponseFindingSeverity.warning,
+            add_finding(report, HttpResponseFindingKind::unexpected_status, HttpResponseFindingSeverity::warning,
                         "The response status is outside the configured expected-status set.");
         }
         inspect_content_type(response, response_headers, report);
@@ -1383,7 +1383,7 @@ diagnose_http_response(const HttpResponseDiagnoserInput& input, const HttpRespon
         const bool body_forbidden_by_head = request.has_value() && request->method == "HEAD";
         if ((body_forbidden_by_status || body_forbidden_by_head) && !response.body.empty()) {
             add_finding(report, HttpResponseFindingKind::response_body_forbidden,
-                        HttpResponseFindingSeverity.warning,
+                        HttpResponseFindingSeverity::warning,
                         "A response body was supplied for a status or request method that forbids one.");
         }
     }
@@ -1393,7 +1393,7 @@ diagnose_http_response(const HttpResponseDiagnoserInput& input, const HttpRespon
         const bool tls = failure == HttpResponseExternalFailure::tls_certificate ||
                          failure == HttpResponseExternalFailure::tls_protocol;
         add_finding(report, tls ? HttpResponseFindingKind::tls_failure : HttpResponseFindingKind::transport_failure,
-                    tls ? HttpResponseFindingSeverity.error : HttpResponseFindingSeverity.warning,
+                    tls ? HttpResponseFindingSeverity::error : HttpResponseFindingSeverity::warning,
                     "A structured external observation reports a " + std::string(to_string(failure)) +
                         " failure. This operation did not perform the request.");
     }
