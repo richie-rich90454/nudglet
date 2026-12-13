@@ -36,6 +36,10 @@ void append_be32(std::string& output, std::uint32_t value) {
     for (int shift = 24; shift >= 0; shift -= 8) output.push_back(static_cast<char>((value >> shift) & 0xFFU));
 }
 
+void append_le32(std::string& output, std::uint32_t value) {
+    for (int shift = 0; shift <= 24; shift += 8) output.push_back(static_cast<char>((value >> shift) & 0xFFU));
+}
+
 std::uint32_t crc32(std::string_view input) {
     std::uint32_t crc = 0xFFFFFFFFU;
     for (const unsigned char byte : input) {
