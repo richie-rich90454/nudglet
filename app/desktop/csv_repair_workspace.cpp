@@ -55,6 +55,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -125,7 +134,7 @@ struct FileReadResult {
     chooser.options(0);
     chooser.filter("CSV files\t*.csv\nText files\t*.txt\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -552,7 +561,7 @@ private:
         field->readonly(1);
         field->maximum_size(static_cast<int>(max_bytes));
         field->textsize(11);
-        field->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        field->wrap(1);
         return field;
     }
 
@@ -623,7 +632,7 @@ private:
         source_ = new Fl_Multiline_Input(left, source_y + 22, full, source_height);
         source_->maximum_size(static_cast<int>(csv::kCsvRepairMaximumInputBytes));
         source_->textsize(11);
-        source_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        source_->wrap(1);
         source_->when(FL_WHEN_CHANGED);
         source_->callback(source_changed_callback, this);
 
@@ -894,9 +903,9 @@ private:
         clear_button_->activate();
         inspect_button_->activate();
         cancel_button_->deactivate();
-        source_->activate(source_read_only_ ? 0 : 1);
+        set_active(source_, (source_read_only_ ? 0 : 1) != 0);
         delimiter_choice_->activate();
-        custom_delimiter_->activate(delimiter_choice_->value() == 5 ? 1 : 0);
+        set_active(custom_delimiter_, (delimiter_choice_->value() == 5 ? 1 : 0) != 0);
         header_check_->activate();
         bom_check_->activate();
         embedded_newline_check_->activate();
@@ -956,7 +965,7 @@ private:
             break;
         case Action::options_changed:
             if (!busy_) invalidate_report("CSV settings changed. Build a new preview before copying or exporting.");
-            custom_delimiter_->activate(delimiter_choice_->value() == 5 ? 1 : 0);
+            set_active(custom_delimiter_, (delimiter_choice_->value() == 5 ? 1 : 0) != 0);
             break;
         }
     }
@@ -985,8 +994,8 @@ private:
             export_button_->deactivate();
             return;
         }
-        copy_button_->activate(safe_text_for_editor(output_preview_) ? 1 : 0);
-        export_button_->activate(output_preview_.size() <= kMaximumExportBytes ? 1 : 0);
+        set_active(copy_button_, (safe_text_for_editor(output_preview_) ? 1 : 0) != 0);
+        set_active(export_button_, (output_preview_.size() <= kMaximumExportBytes ? 1 : 0) != 0);
     }
 
     void refresh_rows() {
@@ -1047,8 +1056,8 @@ private:
         }
         const auto index = *selected;
         const bool has_candidate = report_->rows[index].suggested_text.has_value();
-        accept_button_->activate(has_candidate && !accepted_candidates_[index] ? 1 : 0);
-        revert_button_->activate(accepted_candidates_[index] ? 1 : 0);
+        set_active(accept_button_, (has_candidate && !accepted_candidates_[index] ? 1 : 0) != 0);
+        set_active(revert_button_, (accepted_candidates_[index] ? 1 : 0) != 0);
     }
 
     void accept_selected_candidate() {
@@ -1161,7 +1170,7 @@ private:
             source_->readonly(source_read_only_ ? 1 : 0);
             suppress_source_callback_ = false;
             invalidate_report("CSV loaded locally. Encoding bytes are preserved; build a preview to inspect them.");
-            source_->activate(source_read_only_ ? 0 : 1);
+            set_active(source_, (source_read_only_ ? 0 : 1) != 0);
         } else if (completed->kind == Completion::Kind::inspected && completed->succeeded && completed->report) {
             report_ = std::move(completed->report);
             accepted_candidates_.assign(report_->rows.size(), false);
