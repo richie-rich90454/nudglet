@@ -130,10 +130,25 @@ constexpr std::array<FormatProbe, 6U> kProbes{{
 
     const auto inspect_pixel_formats = [](const AVCodec* codec, std::vector<std::uint16_t>& depths,
                                           std::optional<bool>& supports_alpha) {
-        if (codec == nullptr || codec->pix_fmts == nullptr) return;
+        if (codec == nullptr) return;
+        const AVPixelFormat* pixel_formats = nullptr;
+        int pixel_format_count = 0;
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+        const void* supported_formats = nullptr;
+        if (avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_PIX_FORMAT, 0U, &supported_formats,
+                                        &pixel_format_count) != 0 ||
+            supported_formats == nullptr) {
+            return;
+        }
+        pixel_formats = static_cast<const AVPixelFormat*>(supported_formats);
+#else
+        pixel_formats = codec->pix_fmts;
+        if (pixel_formats == nullptr) return;
+        pixel_format_count = 256;
+#endif
         bool alpha = false;
-        for (std::size_t index = 0U; index < 256U && codec->pix_fmts[index] != AV_PIX_FMT_NONE; ++index) {
-            const auto* descriptor = av_pix_fmt_desc_get(codec->pix_fmts[index]);
+        for (int index = 0; index < pixel_format_count && pixel_formats[index] != AV_PIX_FMT_NONE; ++index) {
+            const auto* descriptor = av_pix_fmt_desc_get(pixel_formats[index]);
             if (descriptor == nullptr) continue;
             alpha = alpha || (descriptor->flags & AV_PIX_FMT_FLAG_ALPHA) != 0U;
             for (std::size_t component = 0U; component < descriptor->nb_components; ++component) {
