@@ -1523,7 +1523,7 @@ OperationResult<std::unique_ptr<LocalDropJoinPairing>> LocalDropJoinPairing::beg
     if (!derive_pair_material(impl->invitation, impl->private_key, impl->invitation.x25519_public, impl->request,
                               impl->handshake_key, impl->shared_key, impl->transcript_hash))
         return crypto_error();
-    impl->sas = confirmation_code(impl->handshake_key, impl->transcript_hash);
+    impl->sas = nudglet::diagnostics::confirmation_code(impl->handshake_key, impl->transcript_hash);
     if (impl->sas.empty() ||
         !derive_session_keys(impl->shared_key, impl->invitation, impl->transcript_hash,
                              impl->host_to_joiner, impl->joiner_to_host))
