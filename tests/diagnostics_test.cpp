@@ -1568,10 +1568,10 @@ TEST_CASE("Drive Preflight reads bounded evidence from an explicitly selected de
     CHECK(case_mode->state == nudglet::diagnostics::DriveFeatureState::unknown);
     CHECK(case_mode->detail.find("FileCaseSensitiveInfo") != std::string::npos);
 #else
-    CHECK(case_mode->state == nudglet::diagnostics::DriveFeatureState::present ||
-          case_mode->state == nudglet::diagnostics::DriveFeatureState::absent ||
-          case_mode->state == nudglet::diagnostics::DriveFeatureState::unknown ||
-          case_mode->state == nudglet::diagnostics::DriveFeatureState::unsupported);
+    CHECK((case_mode->state == nudglet::diagnostics::DriveFeatureState::present ||
+           case_mode->state == nudglet::diagnostics::DriveFeatureState::absent ||
+           case_mode->state == nudglet::diagnostics::DriveFeatureState::unknown ||
+           case_mode->state == nudglet::diagnostics::DriveFeatureState::unsupported));
 #endif
 }
 
