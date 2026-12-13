@@ -238,7 +238,7 @@ struct Request {
 
 using ArchiveReader = std::unique_ptr<struct archive, decltype(&archive_read_free)>;
 
-[[nodiscard]] OperationResult<ArchiveWorkerEntryKind> entry_kind(const struct archive_entry* entry) {
+[[nodiscard]] OperationResult<ArchiveWorkerEntryKind> entry_kind(struct archive_entry* entry) {
     if (archive_entry_hardlink(entry) != nullptr) return ArchiveWorkerEntryKind::hard_link;
     switch (archive_entry_filetype(entry)) {
     case AE_IFREG: return ArchiveWorkerEntryKind::regular_file;
