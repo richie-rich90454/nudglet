@@ -250,7 +250,8 @@ class QPDF_DLL_CLASS BoundedMemoryPipeline final : public Pipeline {
                 if (!declared_length) {
                     return false;
                 }
-                const auto raw_data = object.getRawStreamData();
+                QPDFObjectHandle stream_object = object;
+                const auto raw_data = stream_object.getRawStreamData();
                 if (!raw_data || raw_data->getSize() > bytes.size() - inspected_raw_stream_bytes ||
                     raw_data->getSize() != *declared_length) {
                     return false;
@@ -408,7 +409,8 @@ inspect_pdf_structure(std::span<const std::byte> pdf_bytes,
                                     static_cast<std::uint32_t>(std::max(object.getObjectID(), 0)));
                         continue;
                     }
-                    const auto raw_data = object.getRawStreamData();
+                    QPDFObjectHandle stream_object = object;
+                    const auto raw_data = stream_object.getRawStreamData();
                     if (!raw_data || raw_data->getSize() > pdf_bytes.size() - inspected_raw_stream_bytes) {
                         blocking_structure_issue = true;
                         report.stream_length_fields_checked = false;
