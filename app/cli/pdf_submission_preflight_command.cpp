@@ -41,9 +41,10 @@ void fail(std::string_view message, int& exit_code) {
 
 bool allowed_keys(const json& value, std::initializer_list<std::string_view> allowed) {
     if (!value.is_object()) return false;
-    return std::all_of(value.begin(), value.end(), [&](const auto& entry) {
-        return std::find(allowed.begin(), allowed.end(), entry.key()) != allowed.end();
-    });
+    for (const auto& entry : value.items()) {
+        if (std::find(allowed.begin(), allowed.end(), entry.key()) == allowed.end()) return false;
+    }
+    return true;
 }
 
 bool read_unsigned(const json& value, std::uint64_t maximum, std::uint64_t& result) {
