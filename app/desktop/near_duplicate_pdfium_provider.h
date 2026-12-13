@@ -18,6 +18,17 @@ namespace nudglet::desktop {
     workers::PdfiumWorkerClientOptions worker_options,
     std::filesystem::path private_data_root = {});
 
+// Returns an empty callback unless both local workers, the local tessdata directory, and at least
+// one installed language are selected. It extracts embedded text page-by-page, OCRs only pages
+// without searchable text, and reports whether OCR completed successfully for any page.
+[[nodiscard]] diagnostics::NearDuplicateLocalDocumentEngine
+make_near_duplicate_pdfium_tesseract_document_extractor(
+    workers::PdfiumWorkerClientOptions pdfium_worker_options,
+    workers::TesseractOcrWorkerClientOptions ocr_worker_options,
+    std::filesystem::path tessdata_directory,
+    std::vector<std::string> selected_languages,
+    std::filesystem::path private_data_root = {});
+
 // Returns an empty callback unless a separately installed local Tesseract worker, an explicit
 // local tessdata directory, and at least one language identifier are configured. Raster images
 // are decoded from the bounded in-memory input; PDFs require a configured PDFium worker and are
