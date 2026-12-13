@@ -18,8 +18,23 @@ execute_process(
     ERROR_VARIABLE help_error
 )
 string(FIND "${help_output}${help_error}" "--pdfium-worker" pdfium_option_position)
-if(NOT help_result EQUAL 0 OR pdfium_option_position LESS 0)
-    message(FATAL_ERROR "The CLI should expose the explicit optional PDFium worker path (${help_result}): ${help_error}\n${help_output}")
+string(FIND "${help_output}${help_error}" "--ocr-worker" ocr_worker_option_position)
+string(FIND "${help_output}${help_error}" "--tessdata" tessdata_option_position)
+string(FIND "${help_output}${help_error}" "--ocr-languages" ocr_languages_option_position)
+if(NOT help_result EQUAL 0 OR pdfium_option_position LESS 0 OR ocr_worker_option_position LESS 0 OR
+   tessdata_option_position LESS 0 OR ocr_languages_option_position LESS 0)
+    message(FATAL_ERROR "The CLI should expose explicit local PDFium and OCR worker settings (${help_result}): ${help_error}\n${help_output}")
+endif()
+
+execute_process(
+    COMMAND "${NUDGLET_CLI}" files near-duplicates "${TEST_DIRECTORY}/first.txt"
+        --ocr-worker "${TEST_DIRECTORY}/unconfigured-worker" --json
+    RESULT_VARIABLE incomplete_ocr_result
+    OUTPUT_VARIABLE incomplete_ocr_output
+    ERROR_VARIABLE incomplete_ocr_error
+)
+if(NOT incomplete_ocr_result EQUAL 2)
+    message(FATAL_ERROR "Incomplete OCR settings should fail before starting a worker (${incomplete_ocr_result}): ${incomplete_ocr_error}\n${incomplete_ocr_output}")
 endif()
 
 execute_process(
