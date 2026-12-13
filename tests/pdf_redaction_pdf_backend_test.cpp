@@ -84,6 +84,82 @@ using namespace nudglet::workers;
     return pdf;
 }
 
+[[nodiscard]] std::string make_pdf(const std::vector<std::string>& objects, std::size_t root_object) {
+    std::string pdf{"%PDF-1.4\n"};
+    std::vector<std::size_t> offsets(objects.size() + 1U, 0U);
+    for (std::size_t index = 0U; index < objects.size(); ++index) {
+        offsets[index + 1U] = pdf.size();
+        pdf.append(std::to_string(index + 1U)).append(" 0 obj\n")
+            .append(objects[index]).append("\nendobj\n");
+    }
+    const auto xref_offset = pdf.size();
+    pdf.append("xref\n0 ").append(std::to_string(objects.size() + 1U))
+        .append("\n0000000000 65535 f \n");
+    for (std::size_t id = 1U; id <= objects.size(); ++id) {
+        std::ostringstream entry;
+        entry << std::setw(10) << std::setfill('0') << offsets[id] << " 00000 n \n";
+        pdf.append(entry.str());
+    }
+    pdf.append("trailer\n<< /Size ").append(std::to_string(objects.size() + 1U))
+        .append(" /Root ").append(std::to_string(root_object)).append(" 0 R >>\nstartxref\n")
+        .append(std::to_string(xref_offset)).append("\n%%EOF\n");
+    return pdf;
+}
+
+enum class AttachmentFixture { standard, duplicate_keys, malformed_names };
+
+[[nodiscard]] std::string make_pdf_with_attachments(AttachmentFixture fixture = AttachmentFixture::standard) {
+    std::vector<std::string> objects{
+        "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 5 0 R >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << >> /Annots [8 0 R] >>",
+        "<< /Type /EmbeddedFile /Filter /FlateDecode /Length 0 /Params << /Size 4096 >> >>\nstream\n\nendstream",
+    };
+    switch (fixture) {
+    case AttachmentFixture::duplicate_keys:
+        objects.push_back("<< /Names [(payload.bin) 6 0 R (payload.bin) 6 0 R] >>");
+        break;
+    case AttachmentFixture::malformed_names:
+        objects.push_back("<< /Names [(only-a-key)] >>");
+        break;
+    case AttachmentFixture::standard:
+        objects.push_back("<< /Names [(payload.bin) 6 0 R] >>");
+        break;
+    }
+    objects.push_back("<< /Type /Filespec /F (payload.bin) /UF (payload.bin) /EF << /F 4 0 R >> >>");
+    objects.push_back("<< /Type /EmbeddedFile /Filter [/ASCIIHexDecode /FlateDecode] /Length 0 >>\nstream\n\nendstream");
+    objects.push_back("<< /Type /Annot /Subtype /FileAttachment /FS 9 0 R /Contents (note) >>");
+    objects.push_back("<< /Type /Filespec /F (notes.txt) /EF << /F 7 0 R >> >>");
+    return make_pdf(objects, 1U);
+}
+
+struct TemporaryPdf {
+    std::filesystem::path path;
+    TemporaryPdf() = default;
+    explicit TemporaryPdf(std::filesystem::path value) : path(std::move(value)) {}
+    TemporaryPdf(const TemporaryPdf&) = delete;
+    TemporaryPdf& operator=(const TemporaryPdf&) = delete;
+    TemporaryPdf(TemporaryPdf&& other) noexcept : path(std::move(other.path)) { other.path.clear(); }
+    TemporaryPdf& operator=(TemporaryPdf&&) = delete;
+    ~TemporaryPdf() {
+        if (path.empty()) return;
+        std::error_code ignored;
+        static_cast<void>(std::filesystem::remove(path, ignored));
+    }
+};
+
+[[nodiscard]] TemporaryPdf write_pdf_fixture(const std::string& bytes) {
+    const auto path = std::filesystem::absolute(
+        std::filesystem::temp_directory_path() /
+        ("nudglet-attachment-fixture-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".pdf")).lexically_normal();
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    REQUIRE(output.good());
+    output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(output.good());
+    return TemporaryPdf{path};
+}
+
 } // namespace
 
 TEST_CASE("PDF redaction file backend keeps qpdf surfaces incomplete when no source snapshot is available") {
@@ -116,6 +192,12 @@ TEST_CASE("PDF redaction file backend keeps qpdf surfaces incomplete when no sou
     CHECK(std::any_of(backend_report->limitations.begin(), backend_report->limitations.end(),
                       [](const std::string& limitation) {
                           return limitation.find("qpdf evidence is unavailable") != std::string::npos;
+                      }));
+    CHECK(backend_report->verification.attachments.scan_state == PdfAttachmentScanState::partial);
+    CHECK(std::any_of(backend_report->verification.coverage_gaps.begin(),
+                      backend_report->verification.coverage_gaps.end(), [](const auto& gap) {
+                          return gap.surface == PdfRedactionSurface::embedded_attachments &&
+                                 gap.reason == PdfRedactionCoverageGapReason::attachment_inventory_incomplete;
                       }));
 }
 
@@ -183,4 +265,62 @@ TEST_CASE("PDF redaction backend merges bounded qpdf hidden-text findings with P
                                  finding.surface == PdfRedactionSurface::hidden_text &&
                                  finding.page_number == 1U;
                       }));
+}
+
+TEST_CASE("PDF redaction file backend inventories embedded attachments without names or payloads") {
+    const auto pdf = make_pdf_with_attachments();
+    auto fixture = write_pdf_fixture(pdf);
+    auto provider = provider_for({page(0U, "ordinary extracted text", 1U, pdf.size())}, 1U, pdf.size());
+
+    const auto result = verify_pdf_file_redaction_evidence(
+        fixture.path, "attachment-inventory", {{"secret", "payload.bin"}}, {}, &provider);
+    const auto* backend_report = std::get_if<PdfRedactionPdfBackendReport>(&result);
+    REQUIRE(backend_report != nullptr);
+    const auto& attachments = backend_report->verification.attachments;
+    CHECK(attachments.scan_state == PdfAttachmentScanState::complete);
+    CHECK(attachments.attachment_count == 2U);
+    REQUIRE(attachments.entries.size() == 2U);
+    CHECK(attachments.entries[0U].source == PdfEmbeddedAttachmentSource::name_tree);
+    CHECK(attachments.entries[0U].stream_payload_present);
+    REQUIRE(attachments.entries[0U].declared_size.has_value());
+    CHECK(*attachments.entries[0U].declared_size == 4096U);
+    REQUIRE(attachments.entries[0U].filter_names.size() == 1U);
+    CHECK(attachments.entries[0U].filter_names.front() == "/FlateDecode");
+    CHECK(attachments.entries[1U].source == PdfEmbeddedAttachmentSource::file_attachment_annotation);
+    REQUIRE(attachments.entries[1U].filter_names.size() == 2U);
+    CHECK(attachments.entries[1U].filter_names[0U] == "/ASCIIHexDecode");
+    CHECK(attachments.entries[1U].filter_names[1U] == "/FlateDecode");
+    CHECK(attachments.name_matched_pairs == 1U);
+    REQUIRE(attachments.entries[0U].matched_target_ids.size() == 1U);
+    CHECK(attachments.entries[0U].matched_target_ids.front() == "secret");
+    CHECK(attachments.entries[1U].matched_target_ids.empty());
+    CHECK(std::any_of(backend_report->verification.coverage_gaps.begin(),
+                      backend_report->verification.coverage_gaps.end(), [](const auto& gap) {
+                          return gap.surface == PdfRedactionSurface::embedded_attachments &&
+                                 gap.reason == PdfRedactionCoverageGapReason::attachment_payload_not_scanned;
+                      }));
+}
+
+TEST_CASE("PDF redaction file backend keeps duplicate or malformed attachment trees incomplete") {
+    for (const auto fixture_kind : {AttachmentFixture::duplicate_keys, AttachmentFixture::malformed_names}) {
+        const auto pdf = make_pdf_with_attachments(fixture_kind);
+        auto fixture = write_pdf_fixture(pdf);
+        auto provider = provider_for({page(0U, "ordinary extracted text", 1U, pdf.size())}, 1U, pdf.size());
+        const auto result = verify_pdf_file_redaction_evidence(
+            fixture.path, "attachment-malformed", {{"secret", "unrelated-literal"}}, {}, &provider);
+        const auto* backend_report = std::get_if<PdfRedactionPdfBackendReport>(&result);
+        REQUIRE(backend_report != nullptr);
+        const auto& attachments = backend_report->verification.attachments;
+        CHECK(attachments.scan_state == PdfAttachmentScanState::partial);
+        if (fixture_kind == AttachmentFixture::duplicate_keys) {
+            CHECK(attachments.duplicate_name_keys);
+        } else {
+            CHECK(attachments.malformed_tree);
+        }
+        CHECK(std::any_of(backend_report->verification.coverage_gaps.begin(),
+                          backend_report->verification.coverage_gaps.end(), [](const auto& gap) {
+                              return gap.surface == PdfRedactionSurface::embedded_attachments &&
+                                     gap.reason == PdfRedactionCoverageGapReason::attachment_inventory_incomplete;
+                          }));
+    }
 }
