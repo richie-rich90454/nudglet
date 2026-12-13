@@ -1005,9 +1005,11 @@ private:
         const auto document = nlohmann::json::parse(*text, nullptr, false);
         const auto known_keys = [](const nlohmann::json& value,
                                    std::initializer_list<std::string_view> keys) {
-            return value.is_object() && std::all_of(value.begin(), value.end(), [&](const auto& entry) {
-                return std::find(keys.begin(), keys.end(), entry.key()) != keys.end();
-            });
+            if (!value.is_object()) return false;
+            for (const auto& entry : value.items()) {
+                if (std::find(keys.begin(), keys.end(), entry.key()) == keys.end()) return false;
+            }
+            return true;
         };
         const auto unsigned_value = [](const nlohmann::json& value, std::uintmax_t& result) {
             if (value.is_number_unsigned()) {
