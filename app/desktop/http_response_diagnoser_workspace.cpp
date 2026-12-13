@@ -120,7 +120,7 @@ choose_local_message_file(std::string_view title, std::string& error) {
     chooser.options(0);
     chooser.filter("HTTP message files and text\t*.{http,txt,raw}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -230,7 +230,7 @@ choose_report_output_path(std::string& error) {
     chooser.options(0);
     chooser.filter("JSON report\t*.json\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local save picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local save picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -543,14 +543,14 @@ void make_caption(int x, int y, int width, const char* text) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
     input->maximum_size(static_cast<int>(maximum_bytes));
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
 [[nodiscard]] Fl_Multiline_Input* make_readonly_text(int x, int y, int width, int height) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     input->readonly(1);
     return input;
 }
