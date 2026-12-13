@@ -128,7 +128,7 @@ struct Row {
     chooser.options(0);
     chooser.filter("GIF, APNG, or animated WebP\t*.{gif,png,apng,webp,GIF,PNG,APNG,WEBP}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local image picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local image picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -241,7 +241,7 @@ private:
         summary_ = new Fl_Multiline_Output(left, y + 137, full, 92, "Inspection summary");
         summary_->readonly(1);
         summary_->textsize(11);
-        summary_->wrap(Fl_Multiline_Output::WRAP_AT_BOUNDS, 0);
+        summary_->wrap(1);
         summary_->value("No image bytes have been read. Select a local GIF, APNG, or animated WebP file and start inspection.");
 
         make_caption(left, y + 238, 110, "Review");
@@ -264,7 +264,7 @@ private:
         details_ = new Fl_Multiline_Output(left, y + 407, full, std::max(48, height - 424), "Selected row details");
         details_->readonly(1);
         details_->textsize(11);
-        details_->wrap(Fl_Multiline_Output::WRAP_AT_BOUNDS, 0);
+        details_->wrap(1);
         details_->value("Choose a report row to see bounded details. No source path or image pixels are displayed.");
 
         status_ = new Fl_Box(left, y + height - 31, full, 22, "Ready. No files have been changed.");
