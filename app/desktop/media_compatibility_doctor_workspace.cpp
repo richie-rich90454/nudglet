@@ -134,7 +134,7 @@ void make_caption(int x, int y, int width, const char* label) {
     chooser.options(0);
     chooser.filter("Media files\t*.{mp4,m4v,mov,avi,wav,wave,mkv,webm,ts,mts,m2ts}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local media file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local media file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
