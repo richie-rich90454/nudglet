@@ -191,7 +191,7 @@ struct AffineFields {
     chooser.options(0);
     chooser.filter("Raster images\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local image picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local image picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -222,7 +222,7 @@ struct AffineFields {
     chooser.options(0);
     chooser.filter("PDF documents\t*.{pdf,PDF}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local PDF picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local PDF picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -259,7 +259,7 @@ struct AffineFields {
     chooser.options(0);
     chooser.filter("UTF-8 text evidence\t*.{txt,TXT}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local text-evidence picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local text-evidence picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -289,7 +289,7 @@ struct AffineFields {
     chooser.options(0);
     chooser.filter("Portable pixmap image\t*.ppm");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local preview save dialog could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local preview save dialog could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -818,7 +818,7 @@ void make_caption(int x, int y, int width, const char* text) {
     chooser.options(0);
     chooser.filter("Text report\t*.txt");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local save dialog could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local save dialog could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -1075,7 +1075,7 @@ private:
 
     static void view_changed(Fl_Widget*, void* data) {
         auto* self = static_cast<Impl*>(data);
-        if (self == nullptr || !self->report_) return;
+        if (self == nullptr || !self->result_) return;
         self->page_number_ = 0U;
         self->render_rows();
     }
@@ -1665,7 +1665,7 @@ private:
                                     reference_text_lines = std::move(reference_text_lines),
                                     comparison_text_lines = std::move(comparison_text_lines),
                                     text_evidence_selected = has_reference_text, token]
-                                   (std::stop_token thread_stop) {
+                                   (std::stop_token thread_stop) mutable {
                 Completion completion;
                 completion.has_pdf_source = has_pdf_source;
                 [[maybe_unused]] SensitiveLinesWiper reference_text_wiper{reference_text_lines};
