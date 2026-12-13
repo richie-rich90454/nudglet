@@ -735,7 +735,7 @@ void mark_invalid(FilePatch& file, GitPatchInspectorReport& report, const GitPat
         }
         if (starts_with(line.text, "index ") || starts_with(line.text, "old mode ") ||
             starts_with(line.text, "new mode ") || starts_with(line.text, "similarity index ") ||
-            starts_with(line.text, "dissimilarity index ") || line.empty()) {
+            starts_with(line.text, "dissimilarity index ") || line.text.empty()) {
             ++index;
             continue;
         }
