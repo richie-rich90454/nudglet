@@ -52,6 +52,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -99,7 +108,7 @@ struct ParsedPolicy {
     chooser.options(0);
     chooser.filter("CSV and text files\t*.{csv,tsv,txt}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -708,7 +717,7 @@ private:
         source_ = new Fl_Multiline_Input(left, y + 166, left_width, 220);
         source_->maximum_size(static_cast<int>(csv::kCsvLocaleMaximumInputBytes));
         source_->textsize(12);
-        source_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        source_->wrap(1);
         source_->when(FL_WHEN_CHANGED);
 
         make_caption(right_x, y + 143, right_width, "Dialect, locale, and output settings");
@@ -793,7 +802,7 @@ private:
         preview_->readonly(1);
         preview_->textsize(11);
         preview_->maximum_size(static_cast<int>(kMaximumCombinedPreviewBytes));
-        preview_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        preview_->wrap(1);
         preview_->value("No candidate preview yet. Analysis never changes the source; only reviewed suggestions appear in this output.");
 
         bind(open_button_, Action::open, 0U);
@@ -860,21 +869,21 @@ private:
 
     void set_busy(bool busy) {
         busy_ = busy;
-        source_->activate(busy ? 0 : 1);
-        policies_->activate(busy ? 0 : 1);
-        delimiter_choice_->activate(busy ? 0 : 1);
-        custom_delimiter_->activate(busy ? 0 : 1);
-        source_locale_->activate(busy ? 0 : 1);
-        target_locale_->activate(busy ? 0 : 1);
-        date_format_->activate(busy ? 0 : 1);
-        boolean_format_->activate(busy ? 0 : 1);
-        header_->activate(busy ? 0 : 1);
-        open_button_->activate(busy ? 0 : 1);
-        analyze_button_->activate(busy ? 0 : 1);
-        cancel_button_->activate(busy ? 1 : 0);
-        rows_->activate(busy ? 0 : 1);
-        findings_->activate(busy ? 0 : 1);
-        export_button_->activate(!busy && report_.has_value() ? 1 : 0);
+        set_active(source_, (busy ? 0 : 1) != 0);
+        set_active(policies_, (busy ? 0 : 1) != 0);
+        set_active(delimiter_choice_, (busy ? 0 : 1) != 0);
+        set_active(custom_delimiter_, (busy ? 0 : 1) != 0);
+        set_active(source_locale_, (busy ? 0 : 1) != 0);
+        set_active(target_locale_, (busy ? 0 : 1) != 0);
+        set_active(date_format_, (busy ? 0 : 1) != 0);
+        set_active(boolean_format_, (busy ? 0 : 1) != 0);
+        set_active(header_, (busy ? 0 : 1) != 0);
+        set_active(open_button_, (busy ? 0 : 1) != 0);
+        set_active(analyze_button_, (busy ? 0 : 1) != 0);
+        set_active(cancel_button_, (busy ? 1 : 0) != 0);
+        set_active(rows_, (busy ? 0 : 1) != 0);
+        set_active(findings_, (busy ? 0 : 1) != 0);
+        set_active(export_button_, (!busy && report_.has_value() ? 1 : 0) != 0);
         if (busy) {
             previous_rows_->deactivate();
             next_rows_->deactivate();
