@@ -231,7 +231,7 @@ TEST_CASE("Keep This Page Sharp writes a smaller verified copy and preserves pro
 
     const auto existing = read_bytes(output);
     const auto repeated = create_pdf_target_size_compact_copy(source, output, {});
-    CHECK(std::holds_alternative<OperationError>(repeated));
+    CHECK(std::holds_alternative<nudglet::OperationError>(repeated));
     CHECK(read_bytes(output) == existing);
 }
 
@@ -245,7 +245,7 @@ TEST_CASE("Keep This Page Sharp refuses page appearances outside the writer's pr
     REQUIRE(std::holds_alternative<PdfTargetQpdfInspection>(inspection));
     CHECK_FALSE(std::get<PdfTargetQpdfInspection>(inspection).copy_writer_supported);
     const auto result = create_pdf_target_size_compact_copy(source, output, {});
-    CHECK(std::holds_alternative<OperationError>(result));
+    CHECK(std::holds_alternative<nudglet::OperationError>(result));
     CHECK_FALSE(std::filesystem::exists(output));
 }
 
@@ -416,8 +416,8 @@ TEST_CASE("Keep This Page Sharp rejects a selected candidate on protected conten
     options.protected_page_numbers = {1U};
     options.image_quality_selections.push_back({image_id, 60U});
     const auto result = optimize_pdf_target_size_file(source, output, options);
-    REQUIRE(std::holds_alternative<OperationError>(result));
-    CHECK(std::get<OperationError>(result).code == OperationErrorCode::invalid_input);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::invalid_input);
     CHECK_FALSE(std::filesystem::exists(output));
     CHECK(read_bytes(source) == original);
 }
@@ -432,9 +432,9 @@ TEST_CASE("Keep This Page Sharp rejects choices made against a stale source insp
     options.expected_source_sha256 = std::string(64U, '0');
 
     const auto result = optimize_pdf_target_size_file(source, output, options);
-    REQUIRE(std::holds_alternative<OperationError>(result));
-    CHECK(std::get<OperationError>(result).code == OperationErrorCode::io_error);
-    CHECK(std::get<OperationError>(result).message.find("changed after inspection") != std::string::npos);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::io_error);
+    CHECK(std::get<nudglet::OperationError>(result).message.find("changed after inspection") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(output));
 }
 
@@ -470,6 +470,6 @@ TEST_CASE("Keep This Page Sharp observes cancellation before it opens a local so
     std::stop_source cancellation;
     cancellation.request_stop();
     const auto result = inspect_pdf_target_size_file("not-opened.pdf", {}, cancellation.get_token());
-    REQUIRE(std::holds_alternative<OperationError>(result));
-    CHECK(std::get<OperationError>(result).code == OperationErrorCode::cancelled);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    CHECK(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::cancelled);
 }
