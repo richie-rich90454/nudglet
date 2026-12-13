@@ -21,7 +21,8 @@ enum class NaturalRewriteFindingKind {
     repeated_sentence,
     awkward_phrase,
     long_sentence,
-    sentence_length_variation
+    sentence_length_variation,
+    style_consistency
 };
 
 struct NaturalRewriteFinding {
