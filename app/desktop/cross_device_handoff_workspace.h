@@ -51,16 +51,25 @@ public:
     // Called only after an explicit user action. Return the current local dashboard result as
     // UTF-8 text; the workspace wraps it in a bounded JSON draft and never sends it implicitly.
     using LatestDashboardResult = std::function<std::optional<std::string>()>;
+    // Returns clipboard text only when the user presses an explicit clipboard source action.
+    // The workspace never polls or watches the clipboard in the background.
+    using ClipboardText = std::function<std::optional<std::string>()>;
+    // Provisions one inbound provider for a single receive session. The returned provider is
+    // destroyed when that session ends, so one-use receiver state is never reused.
+    using InboundProviderFactory = std::function<std::unique_ptr<CrossDeviceHandoffInboundProvider>()>;
 
     // The optional outbound adapter and inbound provider are borrowed and must outlive this
     // workspace. With no outbound adapter, sending uses the built-in direct local-network joiner
-    // and the user supplies the receiver's one-use QR invitation. Receiving requires an inbound
-    // provider because the platform API exposes only low-level listeners and pairing primitives.
+    // and the user supplies the receiver's one-use QR invitation. Receiving uses the borrowed
+    // provider when supplied, otherwise the factory provisions a fresh provider per session
+    // because the platform API exposes only low-level listeners and pairing primitives.
     explicit CrossDeviceHandoffWorkspace(
         Fl_Tabs& parent_tabs,
         diagnostics::CrossDeviceHandoffTransportAdapter* outbound_transport = nullptr,
         CrossDeviceHandoffInboundProvider* inbound_provider = nullptr,
-        LatestDashboardResult latest_dashboard_result = {});
+        LatestDashboardResult latest_dashboard_result = {},
+        ClipboardText clipboard_text = {},
+        InboundProviderFactory inbound_provider_factory = {});
     ~CrossDeviceHandoffWorkspace();
 
     CrossDeviceHandoffWorkspace(const CrossDeviceHandoffWorkspace&) = delete;
