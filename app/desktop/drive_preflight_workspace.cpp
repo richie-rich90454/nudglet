@@ -214,7 +214,8 @@ void make_caption(int x, int y, int width, const char* text) {
 
 class DrivePreflightWorkspace::Impl final {
 public:
-    explicit Impl(Fl_Tabs& parent_tabs) : parent_tabs_(&parent_tabs) {
+    explicit Impl(Fl_Tabs& parent_tabs, DrivePreflightWorkspaceDependencies dependencies)
+        : parent_tabs_(&parent_tabs), dependencies_(std::move(dependencies)) {
         build_page();
     }
 
@@ -629,18 +630,41 @@ private:
 
     void choose_directory() {
         if (busy_) return;
-        Fl_Native_File_Chooser chooser;
-        chooser.title("Choose a directory for read-only drive preflight");
-        chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-        chooser.options(0);
-        const int result = chooser.show();
-        if (result != 0) {
-            if (chooser.error() != 0) set_status("The native directory picker could not open.");
+        std::optional<std::filesystem::path> selected_path;
+        if (dependencies_.choose_source) {
+            std::string error;
+            try {
+                selected_path = dependencies_.choose_source(error);
+            } catch (...) {
+                set_status("The source directory picker failed.");
+                return;
+            }
+            if (!error.empty()) {
+                set_status("Source directory picker: " + safe_display(error));
+                return;
+            }
+        } else {
+            Fl_Native_File_Chooser chooser;
+            chooser.title("Choose a directory for read-only drive preflight");
+            chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
+            chooser.options(0);
+            const int result = chooser.show();
+            if (result != 0) {
+                if (chooser.error() != 0) set_status("The native directory picker could not open.");
+                return;
+            }
+            const char* selected = chooser.filename();
+            if (selected != nullptr && selected[0] != '\0') selected_path = std::filesystem::path(selected);
+        }
+        if (!selected_path || selected_path->empty()) return;
+        std::string path;
+        try {
+            const auto encoded = selected_path->u8string();
+            path.assign(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        } catch (const std::exception&) {
+            set_status("The selected directory path could not be represented as UTF-8.");
             return;
         }
-        const char* selected = chooser.filename();
-        if (selected == nullptr || selected[0] == '\0') return;
-        const std::string path(selected);
         if (path.size() > kMaximumRootPathBytes) {
             set_status("The selected directory path exceeds the desktop's 16 KiB input limit.");
             return;
@@ -652,18 +676,41 @@ private:
 
     void choose_destination_directory() {
         if (busy_) return;
-        Fl_Native_File_Chooser chooser;
-        chooser.title("Choose an existing destination directory to inspect read-only");
-        chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-        chooser.options(0);
-        const int result = chooser.show();
-        if (result != 0) {
-            if (chooser.error() != 0) set_status("The native destination directory picker could not open.");
+        std::optional<std::filesystem::path> selected_path;
+        if (dependencies_.choose_destination) {
+            std::string error;
+            try {
+                selected_path = dependencies_.choose_destination(error);
+            } catch (...) {
+                set_status("The destination directory picker failed.");
+                return;
+            }
+            if (!error.empty()) {
+                set_status("Destination directory picker: " + safe_display(error));
+                return;
+            }
+        } else {
+            Fl_Native_File_Chooser chooser;
+            chooser.title("Choose an existing destination directory to inspect read-only");
+            chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
+            chooser.options(0);
+            const int result = chooser.show();
+            if (result != 0) {
+                if (chooser.error() != 0) set_status("The native destination directory picker could not open.");
+                return;
+            }
+            const char* selected = chooser.filename();
+            if (selected != nullptr && selected[0] != '\0') selected_path = std::filesystem::path(selected);
+        }
+        if (!selected_path || selected_path->empty()) return;
+        std::string path;
+        try {
+            const auto encoded = selected_path->u8string();
+            path.assign(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        } catch (const std::exception&) {
+            set_status("The selected destination path could not be represented as UTF-8.");
             return;
         }
-        const char* selected = chooser.filename();
-        if (selected == nullptr || selected[0] == '\0') return;
-        const std::string path(selected);
         if (path.size() > kMaximumRootPathBytes) {
             set_status("The selected destination path exceeds the desktop's 16 KiB input limit.");
             return;
@@ -700,7 +747,9 @@ private:
                                        std::stop_token thread_stop) mutable {
                 JobResult result;
                 try {
-                    auto operation = nudglet::diagnostics::preflight_directory(root, options, token);
+                    auto operation = dependencies_.preflight
+                        ? dependencies_.preflight(root, options, token)
+                        : nudglet::diagnostics::preflight_directory(root, options, token);
                     if (const auto* error = std::get_if<nudglet::OperationError>(&operation)) {
                         result.error = *error;
                     } else {
@@ -939,6 +988,7 @@ private:
     }
 
     Fl_Tabs* parent_tabs_{};
+    DrivePreflightWorkspaceDependencies dependencies_;
     Fl_Group* page_{};
     Fl_Input* root_input_{};
     Fl_Input* destination_input_{};
@@ -975,8 +1025,9 @@ private:
     bool poll_scheduled_{};
 };
 
-DrivePreflightWorkspace::DrivePreflightWorkspace(Fl_Tabs& parent_tabs)
-    : impl_(std::make_unique<Impl>(parent_tabs)) {}
+DrivePreflightWorkspace::DrivePreflightWorkspace(
+    Fl_Tabs& parent_tabs, DrivePreflightWorkspaceDependencies dependencies)
+    : impl_(std::make_unique<Impl>(parent_tabs, std::move(dependencies))) {}
 
 DrivePreflightWorkspace::~DrivePreflightWorkspace() = default;
 
