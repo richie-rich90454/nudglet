@@ -280,8 +280,31 @@ struct SensitiveTargetWiper {
     case pdf::PdfRedactionCoverageGapReason::examined_unit_count_mismatch: return "expected/examined units differ";
     case pdf::PdfRedactionCoverageGapReason::page_coverage_mismatch: return "page coverage mismatch";
     case pdf::PdfRedactionCoverageGapReason::opaque_evidence_present: return "opaque evidence is unsearchable";
+    case pdf::PdfRedactionCoverageGapReason::attachment_payload_not_scanned:
+        return "attachment payload contents were not scanned";
+    case pdf::PdfRedactionCoverageGapReason::attachment_inventory_incomplete:
+        return "attachment inventory is incomplete or malformed";
     }
     return "unknown gap";
+}
+
+[[nodiscard]] std::string_view attachment_scan_state_text(pdf::PdfAttachmentScanState state) noexcept {
+    switch (state) {
+    case pdf::PdfAttachmentScanState::not_reported: return "not reported";
+    case pdf::PdfAttachmentScanState::complete: return "complete descriptors";
+    case pdf::PdfAttachmentScanState::partial: return "partial descriptors";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] std::string_view attachment_source_text(
+    pdf::PdfEmbeddedAttachmentSource source) noexcept {
+    switch (source) {
+    case pdf::PdfEmbeddedAttachmentSource::name_tree: return "name_tree";
+    case pdf::PdfEmbeddedAttachmentSource::file_attachment_annotation:
+        return "file_attachment_annotation";
+    }
+    return "unknown";
 }
 
 [[nodiscard]] std::string_view coverage_state_text(pdf::PdfCoverageState state) noexcept {
@@ -336,6 +359,35 @@ struct SensitiveTargetWiper {
             {"examined_units", gap.examined_units},
         });
     }
+    const auto& attachments = verification.attachments;
+    result["embedded_attachments"] = {
+        {"scan_state", std::string(attachment_scan_state_text(attachments.scan_state))},
+        {"attachment_count", attachments.attachment_count},
+        {"entry_count", attachments.entry_count},
+        {"name_matched_pairs", attachments.name_matched_pairs},
+        {"name_match_occurrences", attachments.name_match_occurrences},
+        {"entries_truncated", attachments.entries_truncated},
+        {"duplicate_name_keys", attachments.duplicate_name_keys},
+        {"name_tree_depth_exceeded", attachments.name_tree_depth_exceeded},
+        {"malformed_tree", attachments.malformed_tree},
+        {"malformed_entries", attachments.malformed_entries},
+        {"payload_contents_scanned", false},
+        {"entries", json::array()},
+    };
+    for (const auto& entry : attachments.entries) {
+        result["embedded_attachments"]["entries"].push_back({
+            {"source", std::string(attachment_source_text(entry.source))},
+            {"declared_size", entry.declared_size ? json(*entry.declared_size) : json(nullptr)},
+            {"stream_payload_present", entry.stream_payload_present},
+            {"filter_names", entry.filter_names},
+            {"matched_target_ids", entry.matched_target_ids},
+            {"malformed", entry.malformed},
+            {"filter_names_truncated", entry.filter_names_truncated},
+            {"name_over_limit", entry.name_over_limit},
+        });
+    }
+    result["attachment_names_included"] = false;
+    result["attachment_payload_contents_included"] = false;
     result["limitations"] = report.limitations;
     result["sensitive_target_values_included"] = false;
     result["source_path_included"] = false;
@@ -984,6 +1036,16 @@ private:
                 summary.append(safe_display(ocr_language_ids_[index], 64U));
             }
         }
+        summary.append("\nEmbedded attachments: ")
+            .append(std::to_string(verification.attachments.attachment_count))
+            .append(" inventoried; payload contents were not scanned");
+        if (verification.attachments.name_matched_pairs > 0U) {
+            summary.append("; ").append(std::to_string(verification.attachments.name_matched_pairs))
+                .append(" attachment-name target match(es)");
+        }
+        if (verification.attachments.scan_state != pdf::PdfAttachmentScanState::complete) {
+            summary.append("; descriptor inventory is incomplete");
+        }
         if (verification.findings_truncated) summary.append("\nWARNING: match findings were truncated by a safety limit.");
         summary.append("\n\nCANNOT PROVE REDACTION: this report searches only the evidence and surfaces listed below. It does not prove that a PDF is safe or that every copy of sensitive content was removed.");
         summary.append("\nSensitive target values and source path are excluded from this report.");
@@ -1029,11 +1091,12 @@ private:
                     .append("; units ").append(std::to_string(gap->examined_units)).append("/")
                     .append(std::to_string(gap->expected_units))
                     .append("; gap: ").append(gap_reason_text(gap->reason));
-                if (surface == pdf::PdfRedactionSurface::hidden_text ||
-                    surface == pdf::PdfRedactionSurface::metadata ||
-                    surface == pdf::PdfRedactionSurface::annotations ||
-                    surface == pdf::PdfRedactionSurface::embedded_attachments ||
-                    surface == pdf::PdfRedactionSurface::content_streams) {
+                if (surface == pdf::PdfRedactionSurface::embedded_attachments) {
+                    row.append(" (descriptors only; payload contents were not scanned)");
+                } else if (surface == pdf::PdfRedactionSurface::hidden_text ||
+                           surface == pdf::PdfRedactionSurface::metadata ||
+                           surface == pdf::PdfRedactionSurface::annotations ||
+                           surface == pdf::PdfRedactionSurface::content_streams) {
                     row.append(" (not inspected by this backend)");
                 }
                 coverage_->add(row.c_str());
@@ -1048,7 +1111,15 @@ private:
             row.append("; ").append(std::to_string(finding.occurrence_count)).append(" occurrence(s). Literal hidden.");
             findings_->add(row.c_str());
         }
-        if (verification.findings.empty())
+        for (const auto& entry : verification.attachments.entries) {
+            for (const auto& target_id : entry.matched_target_ids) {
+                std::string row("MATCH (attachment name) — target ");
+                row.append(safe_display(target_id, 80U))
+                    .append("; embedded attachment name matched a target literal. Name and literal hidden.");
+                findings_->add(row.c_str());
+            }
+        }
+        if (verification.findings.empty() && verification.attachments.name_matched_pairs == 0U)
             findings_->add("No target match was reported in collected searchable evidence. This is not proof of removal.");
         export_->activate();
     }
