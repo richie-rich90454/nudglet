@@ -240,7 +240,7 @@ constexpr std::array<CategoryDescriptor, static_cast<std::size_t>(Category::coun
     chooser.options(0);
     chooser.filter("JPEG, PNG, TIFF, and WebP images\t*.{jpg,jpeg,png,tif,tiff,webp}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -454,7 +454,7 @@ constexpr std::array<CategoryDescriptor, static_cast<std::size_t>(Category::coun
                         webp ? "metadata-reviewed-copy.webp" :
                         tiff ? "metadata-reviewed-copy.tif" : "metadata-reviewed-copy.jpg");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native save picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native save picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -1083,7 +1083,7 @@ private:
         cancellation_requested_ = false;
         set_busy(true);
         try {
-            worker_ = std::jthread([this, work = std::move(work)](std::stop_token cancellation) mutable {
+            worker_ = std::jthread([this, work = std::move(work), kind](std::stop_token cancellation) mutable {
                 Completion completed;
                 try {
                     completed = work(cancellation);
