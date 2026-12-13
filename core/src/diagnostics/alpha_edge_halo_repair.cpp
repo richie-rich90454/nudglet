@@ -54,7 +54,7 @@ constexpr std::size_t kPreviewMaximumBytes = 512U * 512U * 3U;
     return std::sqrt(red * red + green * green + blue * blue);
 }
 
-[[nodiscard]] std::array<double, 3U> read_rgb(const std::vector<std::uint8_t>& pixels,
+[[nodiscard]] std::array<double, 3U> read_rgb(std::span<const std::uint8_t> pixels,
                                                std::size_t offset) noexcept {
     return {static_cast<double>(pixels[offset]), static_cast<double>(pixels[offset + 1U]),
             static_cast<double>(pixels[offset + 2U])};
@@ -78,7 +78,7 @@ constexpr std::size_t kPreviewMaximumBytes = 512U * 512U * 3U;
 }
 
 [[nodiscard]] std::optional<std::array<double, 3U>> nearby_opaque_color(
-    const std::vector<std::uint8_t>& rgb, const std::vector<std::uint8_t>& alpha,
+    std::span<const std::uint8_t> rgb, std::span<const std::uint8_t> alpha,
     std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y,
     std::size_t row_stride) {
     std::array<double, 3U> sum{};
@@ -117,7 +117,7 @@ constexpr std::size_t kPreviewMaximumBytes = 512U * 512U * 3U;
     return output;
 }
 
-[[nodiscard]] std::size_t count_alpha_blocks(const std::vector<std::uint8_t>& alpha,
+[[nodiscard]] std::size_t count_alpha_blocks(std::span<const std::uint8_t> alpha,
                                               std::uint32_t width, std::uint32_t height,
                                               std::size_t& diagonal_count) noexcept {
     diagonal_count = 0U;
