@@ -52,9 +52,10 @@ struct NormalizationState {
 };
 
 [[nodiscard]] OperationResult<NormalizationState> check_normalization(std::string_view text) {
+    const auto* source = text.empty() ? "" : text.data();
     UErrorCode status = U_ZERO_ERROR;
     int32_t required_length = 0;
-    u_strFromUTF8(nullptr, 0, &required_length, text.data(), static_cast<int32_t>(text.size()), &status);
+    u_strFromUTF8(nullptr, 0, &required_length, source, static_cast<int32_t>(text.size()), &status);
     if (status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) {
         return OperationError{OperationErrorCode::internal_error,
                               "ICU could not convert validated UTF-8 text to Unicode."};
@@ -63,7 +64,7 @@ struct NormalizationState {
     std::vector<UChar> utf16(static_cast<std::size_t>(required_length) + 1U);
     status = U_ZERO_ERROR;
     int32_t actual_length = 0;
-    u_strFromUTF8(utf16.data(), static_cast<int32_t>(utf16.size()), &actual_length, text.data(),
+    u_strFromUTF8(utf16.data(), static_cast<int32_t>(utf16.size()), &actual_length, source,
                   static_cast<int32_t>(text.size()), &status);
     if (U_FAILURE(status)) {
         return OperationError{OperationErrorCode::internal_error,
@@ -183,6 +184,13 @@ struct NormalizationState {
     return code_point == 0x00A0 || code_point == 0x2007 || code_point == 0x202F;
 }
 
+[[nodiscard]] bool is_invisible_separator(UChar32 code_point) noexcept {
+    // These format characters can suppress, join, or otherwise change text
+    // separation while contributing no ordinary visible glyph of their own.
+    return code_point == 0x180E || code_point == 0x200B || code_point == 0x2060 || code_point == 0x2063 ||
+           code_point == 0xFEFF;
+}
+
 void retain_finding(UnicodeReport& report, UnicodeFindingKind kind, std::size_t byte_offset,
                     std::size_t byte_length, std::size_t character_index, UChar32 code_point,
                     std::string_view explanation) {
@@ -259,6 +267,11 @@ OperationResult<UnicodeReport> inspect_unicode_text(std::string_view text) {
                            static_cast<std::size_t>(byte_offset), byte_length, character_index, code_point,
                            "This nonbreaking space does not behave like an ordinary U+0020 space.");
         }
+        if (is_invisible_separator(code_point)) {
+            retain_finding(report, UnicodeFindingKind::invisible_separator,
+                           static_cast<std::size_t>(byte_offset), byte_length, character_index, code_point,
+                           "This invisible separator or joiner can change word, line, or token boundaries.");
+        }
         if (u_hasBinaryProperty(code_point, UCHAR_BIDI_CONTROL)) {
             retain_finding(report, UnicodeFindingKind::bidirectional_control,
                            static_cast<std::size_t>(byte_offset), byte_length, character_index, code_point,
@@ -277,8 +290,7 @@ OperationResult<UnicodeReport> inspect_unicode_text(std::string_view text) {
                            static_cast<std::size_t>(byte_offset), byte_length, character_index, code_point,
                            "This control character is not a common line or spacing character.");
         }
-        if (u_hasBinaryProperty(code_point, UCHAR_DEFAULT_IGNORABLE_CODE_POINT) && code_point != 0x200B &&
-            code_point != 0x200C && code_point != 0x200D) {
+        if (u_hasBinaryProperty(code_point, UCHAR_DEFAULT_IGNORABLE_CODE_POINT)) {
             retain_finding(report, UnicodeFindingKind::default_ignorable_character,
                            static_cast<std::size_t>(byte_offset), byte_length, character_index, code_point,
                            "Unicode marks this character as default ignorable; some renderers may omit it.");
@@ -328,6 +340,8 @@ std::string to_string(UnicodeFindingKind kind) {
         return "unusual_whitespace";
     case UnicodeFindingKind::control_character:
         return "control_character";
+    case UnicodeFindingKind::invisible_separator:
+        return "invisible_separator";
     case UnicodeFindingKind::default_ignorable_character:
         return "default_ignorable_character";
     }
