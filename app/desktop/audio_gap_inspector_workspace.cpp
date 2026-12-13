@@ -633,9 +633,10 @@ void append_json_string(std::ostringstream& output, std::string_view value) {
         output << "\n\nNo trim preview is available. No audio has been changed.";
     }
     if (!report.trim_output_supported) {
-        output << " Trimmed WAV export is unavailable for this source; no format conversion or re-encoding is performed.";
+        output << " Trimmed WAVE export is unavailable for this source. Only validated native WAVE layouts are copied; no format conversion or re-encoding is performed.";
     }
     output << "\n\nAnalysis is local. PCM-like RIFF/RIFX/RF64 and extensible WAVE are parsed directly; "
+              "repeated format chunks must match, RIFF/RIFX data chunks must be frame-aligned, and RF64 export supports one ds64-described data chunk. "
               "other media uses the linked bounded FFmpeg decoder. Codec support depends on this build.";
     return output.str();
 }
@@ -724,7 +725,7 @@ private:
         page_->begin();
 
         auto* intro = new Fl_Box(left, y + 28, full, 45,
-            "Review silence, low-volume regions, abrupt level transitions, repeated sample segments, and a trim preview. PCM-like WAVE variants are parsed directly; other selected media is decoded locally through the bounded FFmpeg audio decoder. The source is never changed.");
+            "Review silence, low-volume regions, abrupt level transitions, repeated sample segments, and a trim preview. PCM-like RIFF, RIFX, RF64, and extensible WAVE variants are parsed directly; other selected media is decoded locally through the bounded FFmpeg audio decoder. The source is never changed.");
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         intro->labelsize(12);
         intro->labelcolor(fl_rgb_color(79U, 91U, 96U));
@@ -1097,7 +1098,7 @@ private:
 
     void begin_trim_export() {
         if (!report_ || !report_->trim_preview || !report_->trim_output_supported) {
-            set_status("A safe new WAV trim is available only for supported PCM-like RIFF/WAVE sources with a trim preview.");
+            set_status("A safe new WAVE trim requires a validated PCM or IEEE-float WAVE preview. Conflicting format chunks, unaligned RIFF/RIFX data chunks, and RF64 files with multiple data chunks are not exported.");
             return;
         }
         std::string error;
