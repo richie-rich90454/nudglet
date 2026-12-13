@@ -570,8 +570,8 @@ TEST_CASE("Image format doctor attempts bounded HEIF and AVIF first-frame decodi
         CHECK(report.payload_decode_status != nudglet::diagnostics::ImagePayloadDecodeStatus::not_requested);
         CHECK_FALSE(report.payload_decoded);
         CHECK_FALSE(contains_finding(report, ImageCompatibilityFindingCode::payload_not_decoded));
-        CHECK(contains_finding(report, ImageCompatibilityFindingCode::payload_decode_unavailable) ||
-              contains_finding(report, ImageCompatibilityFindingCode::payload_decode_failed));
+        CHECK((contains_finding(report, ImageCompatibilityFindingCode::payload_decode_unavailable) ||
+               contains_finding(report, ImageCompatibilityFindingCode::payload_decode_failed)));
     }
 }
 
