@@ -384,7 +384,7 @@ private:
         details_->textsize(12);
         details_->readonly(1);
         details_->maximum_size(static_cast<int>(kMaximumDetailBytes));
-        details_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        details_->wrap(1);
         details_->value("This tool makes no changes. Select a proposed change to see the full current path, proposed path, entry type, and every reason.");
 
         bind(browse_button_, Action::choose_directory, 0U);
@@ -521,7 +521,7 @@ private:
             chooser.options(0);
             const int result = chooser.show();
             if (result != 0) {
-                if (chooser.error() != 0) set_status("The native directory picker could not open.");
+                if (chooser.errmsg() != nullptr) set_status("The native directory picker could not open.");
                 return;
             }
             const char* selected = chooser.filename();
