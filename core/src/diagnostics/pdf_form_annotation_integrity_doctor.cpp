@@ -130,6 +130,22 @@ void add_finding(PdfFormDoctorReport& report, const PdfFormDoctorOptions& option
            action == "Sound" || action == "Hide";
 }
 
+[[nodiscard]] bool appearance_stream_is_empty(const QPDFObjectHandle& stream) {
+    if (!stream.isStream()) {
+        return true;
+    }
+    const auto length = stream.getDict().getKey("/Length");
+    return length.isInteger() && length.getIntValue() == 0;
+}
+
+[[nodiscard]] bool appearance_stream_has_resources(const QPDFObjectHandle& stream) {
+    if (!stream.isStream()) {
+        return false;
+    }
+    const auto resources = stream.getDict().getKey("/Resources");
+    return resources.isDictionary() && !resources.getKeys().empty();
+}
+
 [[nodiscard]] PdfFormFieldValueStatus field_value_status(const QPDFObjectHandle& value,
                                                          std::string_view field_type) {
     if (field_type == "unknown") {
@@ -252,6 +268,11 @@ class Inspector {
                     PdfFormDoctorSeverity::warning,
                     "Action structure is malformed or exceeded its bounded traversal.", page_number,
                     field_index, annotation_index, object_number_of(object), generation_of(object));
+    }
+
+    [[nodiscard]] bool field_has_present_value(std::size_t field_index) const {
+        return field_index != 0U && field_index <= report_.fields.size() &&
+               report_.fields[field_index - 1U].value_status == PdfFormFieldValueStatus::present;
     }
 
     void inspect_form() {
@@ -672,6 +693,7 @@ class Inspector {
                         object_number_of(annotation), generation_of(annotation));
             return PdfAnnotationAppearanceStatus::unknown;
         };
+        const bool has_value = field_has_present_value(field_index);
         const auto appearance = annotation.getKey("/AP");
         if (appearance.isNull()) {
             if (is_widget) {
@@ -679,6 +701,13 @@ class Inspector {
                             PdfFormDoctorSeverity::warning,
                             "A widget annotation has no appearance dictionary.", page_number, field_index,
                             annotation_index, object_number_of(annotation), generation_of(annotation));
+                if (has_value) {
+                    add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_stream_missing_for_value,
+                                PdfFormDoctorSeverity::warning,
+                                "A widget has a nonempty field value but no appearance stream.", page_number,
+                                field_index, annotation_index, object_number_of(annotation),
+                                generation_of(annotation));
+                }
                 return PdfAnnotationAppearanceStatus::missing;
             }
             return PdfAnnotationAppearanceStatus::not_applicable;
@@ -690,10 +719,54 @@ class Inspector {
             return PdfAnnotationAppearanceStatus::malformed;
         }
         const auto normal = appearance.getKey("/N");
+        if (normal.isNull()) {
+            add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_normal_missing,
+                        PdfFormDoctorSeverity::warning,
+                        "An annotation appearance dictionary has no normal (/N) appearance entry.",
+                        page_number, field_index, annotation_index, object_number_of(annotation),
+                        generation_of(annotation));
+            if (has_value) {
+                add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_stream_missing_for_value,
+                            PdfFormDoctorSeverity::warning,
+                            "A widget has a nonempty field value but no normal appearance entry.", page_number,
+                            field_index, annotation_index, object_number_of(annotation),
+                            generation_of(annotation));
+            }
+            return PdfAnnotationAppearanceStatus::malformed;
+        }
+        if (normal.isStream() && appearance_stream_is_empty(normal)) {
+            add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_normal_missing,
+                        PdfFormDoctorSeverity::warning,
+                        "An annotation normal appearance stream is empty.", page_number, field_index,
+                        annotation_index, object_number_of(annotation), generation_of(annotation));
+            if (has_value) {
+                add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_stream_missing_for_value,
+                            PdfFormDoctorSeverity::warning,
+                            "A widget has a nonempty field value but an empty normal appearance stream.",
+                            page_number, field_index, annotation_index, object_number_of(annotation),
+                            generation_of(annotation));
+            }
+            return PdfAnnotationAppearanceStatus::malformed;
+        }
         bool normal_valid = normal.isStream();
         if (normal.isDictionary()) {
             const auto normal_states = normal.getDictAsMap();
-            normal_valid = !normal_states.empty();
+            if (normal_states.empty()) {
+                add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_normal_missing,
+                            PdfFormDoctorSeverity::warning,
+                            "An annotation normal appearance state dictionary is empty.", page_number,
+                            field_index, annotation_index, object_number_of(annotation),
+                            generation_of(annotation));
+                if (has_value) {
+                    add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_stream_missing_for_value,
+                                PdfFormDoctorSeverity::warning,
+                                "A widget has a nonempty field value but no usable normal appearance state.",
+                                page_number, field_index, annotation_index, object_number_of(annotation),
+                                generation_of(annotation));
+                }
+                return PdfAnnotationAppearanceStatus::malformed;
+            }
+            normal_valid = true;
             if (normal_states.size() > options_.maximum_tree_nodes - total_appearance_states_examined_) {
                 return mark_unknown();
             }
@@ -740,7 +813,37 @@ class Inspector {
                         PdfFormDoctorSeverity::warning,
                         "An annotation normal appearance is missing or does not resolve to a stream/state dictionary.",
                         page_number, field_index, annotation_index, object_number_of(annotation), generation_of(annotation));
+            if (has_value) {
+                add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_stream_missing_for_value,
+                            PdfFormDoctorSeverity::warning,
+                            "A widget has a nonempty field value but no usable normal appearance stream.",
+                            page_number, field_index, annotation_index, object_number_of(annotation),
+                            generation_of(annotation));
+            }
             return PdfAnnotationAppearanceStatus::malformed;
+        }
+        if (has_value) {
+            QPDFObjectHandle effective_normal = normal;
+            if (normal.isDictionary()) {
+                const auto appearance_state = annotation.getKey("/AS");
+                effective_normal = appearance_state.isName()
+                    ? normal.getKey(appearance_state.getName())
+                    : QPDFObjectHandle::newNull();
+            }
+            if (effective_normal.isStream() && appearance_stream_is_empty(effective_normal)) {
+                add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_normal_missing,
+                            PdfFormDoctorSeverity::warning,
+                            "A widget with a nonempty field value has an empty normal appearance stream.",
+                            page_number, field_index, annotation_index, object_number_of(annotation),
+                            generation_of(annotation));
+            } else if (effective_normal.isStream() &&
+                       !appearance_stream_has_resources(effective_normal)) {
+                add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_resources_missing,
+                            PdfFormDoctorSeverity::warning,
+                            "A widget with a nonempty field value has a normal appearance stream without usable resources.",
+                            page_number, field_index, annotation_index, object_number_of(annotation),
+                            generation_of(annotation));
+            }
         }
         report_.appearance_freshness_validated = false;
         add_finding(report_, options_, PdfFormDoctorFindingKind::appearance_freshness_unknown,
@@ -883,11 +986,16 @@ class Inspector {
             record.hidden_or_not_viewable = (record.flags & (0x01U | 0x02U | 0x20U)) != 0U;
         }
         const bool is_widget = subtype == "Widget";
+        std::size_t widget_field_index = 0U;
         if (is_widget) {
             ++report_.widget_annotation_count;
             const auto widget_identity = identity_of(annotation);
-            if (widget_identity.first > 0 && field_widget_ids_.contains(widget_identity)) {
-                inspected_widget_ids_.insert(widget_identity);
+            if (widget_identity.first > 0) {
+                if (const auto widget = field_widget_ids_.find(widget_identity);
+                    widget != field_widget_ids_.end()) {
+                    widget_field_index = widget->second;
+                    inspected_widget_ids_.insert(widget_identity);
+                }
             }
             const auto parent = annotation.getKey("/Parent");
             if (!parent.isNull() && parent.isDictionary()) {
@@ -908,7 +1016,8 @@ class Inspector {
                             "A widget has no Parent entry and is not present as a merged AcroForm field.",
                             page_number, 0U, annotation_index, object_number_of(annotation), generation_of(annotation));
             }
-            record.appearance_status = inspect_appearance(annotation, true, page_number, annotation_index);
+            record.appearance_status =
+                inspect_appearance(annotation, true, page_number, annotation_index, widget_field_index);
         } else {
             record.appearance_status = inspect_appearance(annotation, false, page_number, annotation_index);
         }
@@ -1174,6 +1283,9 @@ const char* to_string(PdfFormDoctorFindingKind kind) noexcept {
     case PdfFormDoctorFindingKind::widget_missing_page_annotation: return "widget_missing_page_annotation";
     case PdfFormDoctorFindingKind::appearance_missing: return "appearance_missing";
     case PdfFormDoctorFindingKind::appearance_malformed: return "appearance_malformed";
+    case PdfFormDoctorFindingKind::appearance_normal_missing: return "appearance_normal_missing";
+    case PdfFormDoctorFindingKind::appearance_stream_missing_for_value: return "appearance_stream_missing_for_value";
+    case PdfFormDoctorFindingKind::appearance_resources_missing: return "appearance_resources_missing";
     case PdfFormDoctorFindingKind::appearance_structure_unknown: return "appearance_structure_unknown";
     case PdfFormDoctorFindingKind::appearance_freshness_unknown: return "appearance_freshness_unknown";
     case PdfFormDoctorFindingKind::need_appearances_enabled: return "need_appearances_enabled";
