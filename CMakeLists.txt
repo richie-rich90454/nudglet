@@ -247,7 +247,7 @@ if(WIN32)
         platform/common/scroll_capture_provider.cpp platform/windows/scroll_capture_provider.cpp
         platform/common/user_directories.cpp platform/common/private_temporary_workspace.cpp)
     target_link_libraries(nudglet_platform PRIVATE Shell32 Ws2_32 Gdi32 User32 Ole32 Advapi32 Bcrypt Iphlpapi
-        mfplat mfreadwrite mfuuid)
+        mfplat mfreadwrite mfuuid mf)
 elseif(APPLE)
     find_library(NUDGLET_COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
     find_library(NUDGLET_APPLICATIONSERVICES_FRAMEWORK ApplicationServices REQUIRED)
@@ -426,12 +426,16 @@ endif()
 add_executable(nudglet-worker-network
     app/worker/network_worker.cpp
     core/src/workers/network_worker_protocol.cpp
-    core/src/diagnostics/citation_network.cpp)
+    core/src/diagnostics/citation_network.cpp
+    core/src/diagnostics/citation_auditor.cpp)
 target_include_directories(nudglet-worker-network PRIVATE core/include)
 target_compile_features(nudglet-worker-network PRIVATE cxx_std_20)
 set_target_properties(nudglet-worker-network PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(nudglet-worker-network PRIVATE
     nudglet_worker_protocol ${NUDGLET_JSON_TARGET} ${NUDGLET_CURL_TARGET} ICU::uc ICU::i18n)
+if(WIN32)
+    target_link_libraries(nudglet-worker-network PRIVATE ws2_32)
+endif()
 if(MSVC)
     target_compile_options(nudglet-worker-network PRIVATE /W4 /permissive- /EHsc)
 else()
@@ -984,12 +988,26 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/csv_repair_workspace.cpp
         app/desktop/csv_locale_normalizer_workspace.cpp
         app/desktop/jsonl_repair_workspace.cpp
+        app/desktop/audio_gap_inspector_trim.cpp
+        app/desktop/audio_video_sync_diagnoser_workspace.cpp
+        app/desktop/ai_provenance_inspector_workspace.cpp
+        app/desktop/exif_timestamp_corrector_workspace.cpp
+        app/desktop/text_diagnostics_workspace.cpp
+        app/desktop/image_format_compatibility_workspace.cpp
+        app/desktop/screen_to_table_workspace.cpp
     )
     target_compile_features(nudglet_desktop_workspace_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_desktop_workspace_tests PROPERTIES CXX_EXTENSIONS OFF)
-    target_include_directories(nudglet_desktop_workspace_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(nudglet_desktop_workspace_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}" ${FFMPEG_INCLUDE_DIRS})
+    target_link_directories(nudglet_desktop_workspace_tests PRIVATE ${FFMPEG_LIBRARY_DIRS})
     target_link_libraries(nudglet_desktop_workspace_tests
-        PRIVATE nudglet_core nudglet_platform fltk::fltk Catch2::Catch2WithMain Threads::Threads)
+        PRIVATE nudglet_core nudglet_platform fltk::fltk Catch2::Catch2WithMain Threads::Threads
+                ${FFMPEG_LIBRARIES})
+    if(WIN32)
+        target_link_libraries(nudglet_desktop_workspace_tests PRIVATE
+            mfplat mfreadwrite mfuuid ole32)
+    endif()
     include(Catch)
     catch_discover_tests(nudglet_desktop_workspace_tests)
 
