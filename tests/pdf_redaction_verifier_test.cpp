@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -18,7 +19,10 @@ namespace {
 using nudglet::OperationError;
 using nudglet::OperationErrorCode;
 using nudglet::OperationResult;
+using nudglet::diagnostics::PdfAttachmentScanState;
 using nudglet::diagnostics::PdfCoverageState;
+using nudglet::diagnostics::PdfEmbeddedAttachment;
+using nudglet::diagnostics::PdfEmbeddedAttachmentSource;
 using nudglet::diagnostics::PdfEvidenceRepresentation;
 using nudglet::diagnostics::PdfRedactionCoverageGapReason;
 using nudglet::diagnostics::PdfRedactionEvidence;
@@ -240,6 +244,125 @@ TEST_CASE("PDF redaction verifier rejects malformed evidence and observes cancel
     stop_source.request_stop();
     CHECK(error_of(verify_pdf_redaction_evidence(input, {}, stop_source.get_token())).code ==
           OperationErrorCode::cancelled);
+}
+
+TEST_CASE("PDF redaction verifier inventories embedded attachments without scanning their payloads") {
+    auto input = complete_input();
+    input.attachments.reported = true;
+    input.attachments.enumeration_complete = true;
+    input.attachments.name_tree_depth = 2U;
+    input.attachments.attachments = {
+        {"report.bin", PdfEmbeddedAttachmentSource::name_tree, 2048U, true, {"FlateDecode"}},
+        {"notes.txt", PdfEmbeddedAttachmentSource::file_attachment_annotation, std::nullopt, false, {}},
+    };
+
+    const auto report = report_of(verify_pdf_redaction_evidence(input));
+    CHECK(report.attachments.scan_state == PdfAttachmentScanState::complete);
+    CHECK(report.attachments.attachment_count == 2U);
+    CHECK(report.attachments.entry_count == 2U);
+    REQUIRE(report.attachments.entries.size() == 2U);
+    REQUIRE(report.attachments.entries.front().declared_size.has_value());
+    CHECK(*report.attachments.entries.front().declared_size == 2048U);
+    CHECK(report.attachments.entries.front().stream_payload_present);
+    REQUIRE(report.attachments.entries.front().filter_names.size() == 1U);
+    CHECK(report.attachments.entries.front().filter_names.front() == "FlateDecode");
+    CHECK(report.attachments.entries.back().source == PdfEmbeddedAttachmentSource::file_attachment_annotation);
+    CHECK_FALSE(report.attachments.entries.back().stream_payload_present);
+    for (const auto& entry : report.attachments.entries) {
+        CHECK(entry.matched_target_ids.empty());
+    }
+
+    CHECK(report.status == PdfRedactionVerificationStatus::incomplete_evidence);
+    CHECK_FALSE(report.coverage_complete);
+    CHECK(std::any_of(report.coverage_gaps.begin(), report.coverage_gaps.end(), [](const auto& gap) {
+        return gap.surface == PdfRedactionSurface::embedded_attachments &&
+               gap.reason == PdfRedactionCoverageGapReason::attachment_payload_not_scanned;
+    }));
+}
+
+TEST_CASE("PDF redaction verifier keeps a complete no-match result when no attachments are reported") {
+    auto input = complete_input();
+    input.attachments.reported = true;
+    input.attachments.enumeration_complete = true;
+
+    const auto report = report_of(verify_pdf_redaction_evidence(input));
+    CHECK(report.attachments.scan_state == PdfAttachmentScanState::complete);
+    CHECK(report.attachments.attachment_count == 0U);
+    CHECK(report.attachments.entries.empty());
+    CHECK(report.coverage_complete);
+    CHECK(report.status == PdfRedactionVerificationStatus::no_match_in_declared_complete_evidence);
+}
+
+TEST_CASE("PDF redaction verifier reports an attachment name match with opaque identifiers only") {
+    auto input = complete_input();
+    input.attachments.reported = true;
+    input.attachments.enumeration_complete = true;
+    input.attachments.attachments = {
+        {"Account Secret.png", PdfEmbeddedAttachmentSource::name_tree, 10U, true, {"DCTDecode"}},
+    };
+
+    const auto report = report_of(verify_pdf_redaction_evidence(input));
+    CHECK(report.status == PdfRedactionVerificationStatus::sensitive_content_found);
+    CHECK(report.attachments.name_matched_pairs == 1U);
+    CHECK(report.attachments.name_match_occurrences == 1U);
+    REQUIRE(report.attachments.entries.size() == 1U);
+    REQUIRE(report.attachments.entries.front().matched_target_ids.size() == 1U);
+    CHECK(report.attachments.entries.front().matched_target_ids.front() == "case-1");
+    CHECK(report.scope_notice.find("Account Secret") == std::string::npos);
+}
+
+TEST_CASE("PDF redaction verifier bounds attachment names, filters, and name tree depth as partial coverage") {
+    using nudglet::diagnostics::kPdfRedactionVerifierMaximumAttachmentFilterNameBytes;
+    using nudglet::diagnostics::kPdfRedactionVerifierMaximumAttachmentFilterNames;
+    using nudglet::diagnostics::kPdfRedactionVerifierMaximumAttachmentNameBytes;
+    using nudglet::diagnostics::kPdfRedactionVerifierMaximumAttachmentNameTreeDepth;
+
+    auto input = complete_input();
+    input.attachments.reported = true;
+    input.attachments.enumeration_complete = true;
+    input.attachments.name_tree_depth = kPdfRedactionVerifierMaximumAttachmentNameTreeDepth + 1U;
+    PdfEmbeddedAttachment attachment;
+    attachment.name = std::string(kPdfRedactionVerifierMaximumAttachmentNameBytes + 1U, 'a');
+    attachment.declared_size = 4U;
+    attachment.stream_payload_present = true;
+    attachment.filter_names.assign(kPdfRedactionVerifierMaximumAttachmentFilterNames + 1U, "FlateDecode");
+    attachment.filter_names.front() =
+        std::string(kPdfRedactionVerifierMaximumAttachmentFilterNameBytes + 1U, 'f');
+    input.attachments.attachments.push_back(std::move(attachment));
+
+    const auto report = report_of(verify_pdf_redaction_evidence(input));
+    CHECK(report.attachments.scan_state == PdfAttachmentScanState::partial);
+    CHECK(report.attachments.name_tree_depth_exceeded);
+    REQUIRE(report.attachments.entries.size() == 1U);
+    CHECK(report.attachments.entries.front().name_over_limit);
+    CHECK(report.attachments.entries.front().filter_names_truncated);
+    CHECK(report.attachments.entries.front().filter_names.size() ==
+          kPdfRedactionVerifierMaximumAttachmentFilterNames - 1U);
+    CHECK(report.attachments.entries.front().matched_target_ids.empty());
+    CHECK(std::any_of(report.coverage_gaps.begin(), report.coverage_gaps.end(), [](const auto& gap) {
+        return gap.surface == PdfRedactionSurface::embedded_attachments &&
+               gap.reason == PdfRedactionCoverageGapReason::attachment_inventory_incomplete;
+    }));
+}
+
+TEST_CASE("PDF redaction verifier treats duplicate keys and malformed attachment trees as partial coverage") {
+    auto input = complete_input();
+    input.attachments.reported = true;
+    input.attachments.enumeration_complete = false;
+    input.attachments.malformed_tree = true;
+    input.attachments.attachments = {
+        {"dup.bin", PdfEmbeddedAttachmentSource::name_tree, 1U, true, {}},
+        {"dup.bin", PdfEmbeddedAttachmentSource::name_tree, 2U, true, {}},
+    };
+    input.attachments.attachments.back().malformed = true;
+
+    const auto report = report_of(verify_pdf_redaction_evidence(input));
+    CHECK(report.attachments.scan_state == PdfAttachmentScanState::partial);
+    CHECK(report.attachments.malformed_tree);
+    CHECK(report.attachments.malformed_entries);
+    CHECK(report.attachments.duplicate_name_keys);
+    CHECK(report.attachments.entries.size() == 2U);
+    CHECK(report.status == PdfRedactionVerificationStatus::incomplete_evidence);
 }
 
 } // namespace
