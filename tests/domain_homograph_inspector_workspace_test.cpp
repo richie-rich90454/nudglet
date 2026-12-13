@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "domain_homograph_inspector_workflow.h"
+#include "app/desktop/domain_homograph_inspector_workflow.h"
 
 #include <catch2/catch_test_macros.hpp>
 
