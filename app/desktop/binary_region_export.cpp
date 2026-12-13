@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <fcntl.h>
 #include <filesystem>
 #include <limits>
 #include <stop_token>
@@ -70,6 +71,7 @@ constexpr std::size_t kIoChunkBytes = 64U << 10U;
     return io_error("The destination could not be created with exclusive access.");
 }
 
+#if defined(_WIN32)
 [[nodiscard]] OperationResult<BinaryRegionSaveReport>
 save_region_windows(const std::filesystem::path& destination_path, std::string_view bytes,
                     std::stop_token cancellation) {
@@ -150,6 +152,7 @@ save_region_windows(const std::filesystem::path& destination_path, std::string_v
     return BinaryRegionSaveReport{written, true};
 }
 
+#else
 [[nodiscard]] OperationResult<BinaryRegionSaveReport>
 save_region_posix(const std::filesystem::path& destination_path, std::string_view bytes,
                   std::stop_token cancellation) {
@@ -229,6 +232,7 @@ save_region_posix(const std::filesystem::path& destination_path, std::string_vie
     }
     return BinaryRegionSaveReport{written, true};
 }
+#endif
 
 } // namespace
 
