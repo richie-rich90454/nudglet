@@ -84,7 +84,7 @@ TEST_CASE("worker launch resolution preserves direct argv and reports missing wo
         resolve_worker_launch_target(WorkerOperation::archive_list_entries, application, {}, archive_probe);
     REQUIRE(std::holds_alternative<WorkerLaunchTarget>(archive_installed));
     const auto& archive_launch = std::get<WorkerLaunchTarget>(archive_installed);
-    CHECK(archive_launch.family == WorkerFamily::archive);
+    CHECK(archive_launch.route.family == WorkerFamily::archive);
     CHECK(archive_launch.arguments.empty());
     CHECK(archive_launch.executable.parent_path() == application.parent_path());
 
@@ -102,7 +102,7 @@ TEST_CASE("worker launch resolution preserves direct argv and reports missing wo
         resolve_worker_launch_target(WorkerOperation::network_public_http_hop, application, {}, network_probe);
     REQUIRE(std::holds_alternative<WorkerLaunchTarget>(network_installed));
     const auto& network_launch = std::get<WorkerLaunchTarget>(network_installed);
-    CHECK(network_launch.family == WorkerFamily::network);
+    CHECK(network_launch.route.family == WorkerFamily::network);
     CHECK(network_launch.arguments.empty());
     CHECK(network_launch.executable.parent_path() == application.parent_path());
 
