@@ -48,6 +48,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -85,7 +94,7 @@ struct ReadResult {
     chooser.options(0);
     chooser.filter("Markdown files\t*.{md,markdown,mdown,mkd}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -380,7 +389,7 @@ struct ReadResult {
     field->readonly(1);
     field->maximum_size(static_cast<int>(maximum));
     field->textsize(12);
-    field->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    field->wrap(1);
     return field;
 }
 
@@ -459,7 +468,7 @@ private:
         source_ = new Fl_Multiline_Input(left, content_top + 23, column, source_height);
         source_->maximum_size(static_cast<int>(markdown::kMarkdownRepairMaximumInputBytes));
         source_->textsize(12);
-        source_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        source_->wrap(1);
         source_->value("");
         bind(source_, Action::source_changed, 5U);
 
@@ -497,12 +506,12 @@ private:
 
     void set_busy(bool busy) {
         busy_ = busy;
-        open_button_->activate(busy ? 0 : 1);
-        preview_button_->activate(busy ? 0 : 1);
-        lint_only_->activate(busy ? 0 : 1);
-        cancel_button_->activate(busy ? 1 : 0);
-        export_button_->activate(!busy && report_.has_value() ? 1 : 0);
-        source_->activate(busy ? 0 : 1);
+        set_active(open_button_, (busy ? 0 : 1) != 0);
+        set_active(preview_button_, (busy ? 0 : 1) != 0);
+        set_active(lint_only_, (busy ? 0 : 1) != 0);
+        set_active(cancel_button_, (busy ? 1 : 0) != 0);
+        set_active(export_button_, (!busy && report_.has_value() ? 1 : 0) != 0);
+        set_active(source_, (busy ? 0 : 1) != 0);
     }
 
     void launch(std::string status, auto job) {
@@ -561,7 +570,7 @@ private:
             preview_->value("No preview generated for this source yet.");
             findings_->value("Source loaded. Build a preview to inspect supported checks.");
             source_path_ = std::move(pending_source_path_);
-            preview_button_->activate(1);
+            set_active(preview_button_, (1) != 0);
             export_button_->deactivate();
         }
         if (completed->kind == Completion::Kind::exported && completed->succeeded) {
@@ -569,7 +578,7 @@ private:
             return;
         }
         set_status(completed->status);
-        export_button_->activate(report_.has_value() ? 1 : 0);
+        set_active(export_button_, (report_.has_value() ? 1 : 0) != 0);
     }
 
     void invalidate_preview(std::string_view reason) {
