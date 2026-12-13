@@ -268,6 +268,8 @@ std::string_view to_string(NaturalRewriteFindingKind kind) noexcept {
         return "long_sentence";
     case NaturalRewriteFindingKind::sentence_length_variation:
         return "sentence_length_variation";
+    case NaturalRewriteFindingKind::style_consistency:
+        return "style_consistency";
     }
     return "unknown";
 }
@@ -498,6 +500,50 @@ OperationResult<NaturalRewriteReport> analyze_natural_rewrite(std::string_view t
                                                     "are grammatically valid.",
                                    safe_duplicate});
             }
+        }
+    }
+
+    // Sentence-start capitalization is useful as a style signal, but is not
+    // safe to normalize automatically because proper names and deliberate
+    // lowercase styles are common. Only report minority cases when there is a
+    // clear majority across at least three cased sentence starts.
+    std::vector<std::pair<std::size_t, bool>> sentence_start_cases;
+    sentence_start_cases.reserve(sentences.size());
+    std::size_t lowercase_sentence_starts = 0;
+    std::size_t uppercase_sentence_starts = 0;
+    for (const auto& sentence : sentences) {
+        const auto& first_word = words[sentence.first_word];
+        auto cursor = static_cast<int32_t>(first_word.start);
+        UChar32 code_point = 0;
+        U8_NEXT(utf8, cursor, static_cast<int32_t>(first_word.end), code_point);
+        if (code_point < 0) {
+            continue;
+        }
+        if (u_islower(code_point)) {
+            sentence_start_cases.emplace_back(sentence.first_word, true);
+            ++lowercase_sentence_starts;
+        } else if (u_isupper(code_point) || u_istitle(code_point)) {
+            sentence_start_cases.emplace_back(sentence.first_word, false);
+            ++uppercase_sentence_starts;
+        }
+    }
+    if (sentence_start_cases.size() >= 3U && lowercase_sentence_starts != uppercase_sentence_starts) {
+        const bool lowercase_is_majority = lowercase_sentence_starts > uppercase_sentence_starts;
+        for (const auto& [word_index, is_lowercase] : sentence_start_cases) {
+            if (is_lowercase == lowercase_is_majority) {
+                continue;
+            }
+            const auto& word = words[word_index];
+            append_finding(report.findings, report.findings_truncated,
+                           NaturalRewriteFinding{
+                               NaturalRewriteFindingKind::style_consistency,
+                               word.start,
+                               word.end - word.start,
+                               finding_excerpt(text, word.start, word.end),
+                               {},
+                               "Sentence-start capitalization differs from the prevailing style; review "
+                               "whether the variation is intentional.",
+                               false});
         }
     }
 
