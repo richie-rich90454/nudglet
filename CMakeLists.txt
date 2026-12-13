@@ -268,6 +268,11 @@ elseif(APPLE)
     set_target_properties(nudglet_platform PROPERTIES
         OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON OBJCXX_EXTENSIONS OFF)
 else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(NUDGLET_DBUS1 QUIET IMPORTED_TARGET dbus-1)
+        pkg_check_modules(NUDGLET_PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3)
+    endif()
     find_package(X11 QUIET)
     if(X11_FOUND)
         set(NUDGLET_LINUX_SCROLL_CAPTURE_SOURCE platform/linux/scroll_capture_provider.cpp)
@@ -279,7 +284,15 @@ else()
         platform/worker_process.cpp platform/posix/local_drop_transport.cpp
         platform/linux/local_camera_frame_source.cpp
         platform/common/scroll_capture_provider.cpp ${NUDGLET_LINUX_SCROLL_CAPTURE_SOURCE}
+        platform/linux/wayland_screen_cast_provider.cpp
         platform/common/user_directories.cpp platform/common/private_temporary_workspace.cpp)
+    if(TARGET PkgConfig::NUDGLET_DBUS1 AND TARGET PkgConfig::NUDGLET_PIPEWIRE)
+        target_link_libraries(nudglet_platform PRIVATE PkgConfig::NUDGLET_DBUS1 PkgConfig::NUDGLET_PIPEWIRE)
+        set_source_files_properties(platform/linux/wayland_screen_cast_provider.cpp PROPERTIES
+            COMPILE_DEFINITIONS NUDGLET_HAS_WAYLAND_SCREENCAST=1)
+    else()
+        message(STATUS "D-Bus or PipeWire development files were not found; Wayland screen capture will report unavailable")
+    endif()
     if(X11_FOUND)
         target_link_libraries(nudglet_platform PRIVATE X11::X11)
     endif()
@@ -909,6 +922,14 @@ if(NUDGLET_BUILD_TESTS)
     target_link_libraries(nudglet_scroll_capture_provider_test
         PRIVATE nudglet_platform Catch2::Catch2WithMain Threads::Threads)
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(nudglet_wayland_screen_cast_provider_test tests/wayland_screen_cast_provider_test.cpp)
+        target_compile_features(nudglet_wayland_screen_cast_provider_test PRIVATE cxx_std_20)
+        set_target_properties(nudglet_wayland_screen_cast_provider_test PROPERTIES CXX_EXTENSIONS OFF)
+        target_link_libraries(nudglet_wayland_screen_cast_provider_test
+            PRIVATE nudglet_platform Catch2::Catch2WithMain Threads::Threads)
+    endif()
+
     add_executable(nudglet_pdfium_worker_client_test tests/pdfium_worker_client_test.cpp)
     target_sources(nudglet_pdfium_worker_client_test PRIVATE
         app/desktop/near_duplicate_pdfium_provider.cpp
@@ -994,6 +1015,10 @@ if(NUDGLET_BUILD_TESTS)
     catch_discover_tests(nudglet_core_tests)
     add_test(NAME platform_process_exchange COMMAND $<TARGET_FILE:nudglet_platform_process_exchange_test>)
     add_test(NAME scroll_capture_provider COMMAND $<TARGET_FILE:nudglet_scroll_capture_provider_test>)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME wayland_screen_cast_provider
+            COMMAND $<TARGET_FILE:nudglet_wayland_screen_cast_provider_test>)
+    endif()
     add_test(NAME pdfium_worker_client_protocol COMMAND $<TARGET_FILE:nudglet_pdfium_worker_client_test>)
     add_test(NAME podofo_searchable_pdf_worker_client_protocol
         COMMAND $<TARGET_FILE:nudglet_podofo_searchable_pdf_worker_client_test>)
