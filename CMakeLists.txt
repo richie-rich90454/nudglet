@@ -715,8 +715,6 @@ if(NUDGLET_BUILD_TESTS)
         tests/scan_batch_deskewer_pdf_test.cpp
         tests/share_check_test.cpp
         tests/share_check_extraction_backend_test.cpp
-        tests/visual_difference_alignment_workspace_test.cpp
-        tests/visual_duplicate_clusterer_workspace_test.cpp
         tests/visual_difference_alignment_test.cpp
         tests/pdf_redaction_verifier_test.cpp
         tests/pdf_redaction_pdf_backend_test.cpp
@@ -735,19 +733,16 @@ if(NUDGLET_BUILD_TESTS)
         tests/markdown_asset_auditor_test.cpp
         tests/upload_doctor_test.cpp
         tests/table_rescue_test.cpp
-        tests/table_rescue_raster_adapter_test.cpp
         tests/citation_auditor_test.cpp
         tests/quick_capture_shelf_test.cpp
         tests/batch_action_queue_test.cpp
         tests/archive_inspector_test.cpp
         tests/archive_safety_preflight_test.cpp
         tests/audio_gap_inspector_test.cpp
-        tests/audio_gap_inspector_trim_test.cpp
         tests/audio_speaker_diarizer_test.cpp
         app/desktop/audio_gap_inspector_trim.cpp
         app/desktop/table_rescue_raster_adapter.cpp
         tests/audio_transcriber_test.cpp
-        tests/audio_transcriber_workspace_test.cpp
         tests/whisper_cpp_audio_transcription_provider_test.cpp
         tests/email_attachment_extractor_test.cpp
         tests/email_authentication_analyzer_test.cpp
@@ -837,6 +832,11 @@ if(NUDGLET_BUILD_TESTS)
 
     add_executable(nudglet_desktop_workspace_tests
         tests/command_palette_workspace_test.cpp
+        tests/visual_difference_alignment_workspace_test.cpp
+        tests/visual_duplicate_clusterer_workspace_test.cpp
+        tests/table_rescue_raster_adapter_test.cpp
+        tests/audio_gap_inspector_trim_test.cpp
+        tests/audio_transcriber_workspace_test.cpp
         tests/binary_hex_inspector_workspace_test.cpp
         tests/batch_link_extractor_workspace_test.cpp
         tests/archive_inspector_workspace_test.cpp
@@ -990,6 +990,7 @@ if(NUDGLET_BUILD_TESTS)
     target_include_directories(nudglet_desktop_workspace_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(nudglet_desktop_workspace_tests
         PRIVATE nudglet_core nudglet_platform fltk::fltk Catch2::Catch2WithMain Threads::Threads)
+    include(Catch)
     catch_discover_tests(nudglet_desktop_workspace_tests)
 
     add_executable(nudglet_platform_process_exchange_test tests/platform_process_exchange_test.cpp)
@@ -1104,7 +1105,6 @@ if(NUDGLET_BUILD_TESTS)
     target_link_directories(nudglet_audio_gap_inspector_cli_fixture PRIVATE ${FFMPEG_LIBRARY_DIRS})
     target_link_libraries(nudglet_audio_gap_inspector_cli_fixture PRIVATE ${FFMPEG_LIBRARIES})
 
-    include(Catch)
     catch_discover_tests(nudglet_core_tests)
     add_test(NAME platform_process_exchange COMMAND $<TARGET_FILE:nudglet_platform_process_exchange_test>)
     add_test(NAME scroll_capture_provider COMMAND $<TARGET_FILE:nudglet_scroll_capture_provider_test>)
@@ -1871,22 +1871,16 @@ if(WIN32)
     install(RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR}
-        PRE_EXCLUDE_REGEXES "api-ms-win-.*" "ext-ms-win-.*"
-        POST_EXCLUDE_REGEXES ".*[Ww]indows[/\\\\].*"
     )
 elseif(APPLE)
     install(RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
         RUNTIME DESTINATION Nudglet.app/Contents/Frameworks
         LIBRARY DESTINATION Nudglet.app/Contents/Frameworks
-        PRE_EXCLUDE_REGEXES ".*/System/Library/.*" ".*/usr/lib/.*"
-        POST_EXCLUDE_REGEXES ".*/System/Library/.*" ".*/usr/lib/.*"
     )
 else()
     install(RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        PRE_EXCLUDE_REGEXES "linux-vdso.*"
-        POST_EXCLUDE_REGEXES "^/lib/.*" "^/usr/lib/.*"
     )
 endif()
 
