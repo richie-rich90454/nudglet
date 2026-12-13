@@ -45,7 +45,11 @@ struct EncodedOutput {
     std::vector<std::byte> bytes;
 };
 
+#if LIBAVFORMAT_VERSION_MAJOR >= 62
+int write_encoded_output(void* opaque, const std::uint8_t* data, int size) noexcept {
+#else
 int write_encoded_output(void* opaque, std::uint8_t* data, int size) noexcept {
+#endif
     auto* output = static_cast<EncodedOutput*>(opaque);
     if (output == nullptr || data == nullptr || size < 0) return AVERROR(EINVAL);
     try {
@@ -90,6 +94,19 @@ struct AvIoDeleter {
     if (codec == nullptr) return std::nullopt;
     codec->sample_rate = 48'000;
     codec->sample_fmt = AV_SAMPLE_FMT_S16;
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+    const void* supported_sample_formats = nullptr;
+    int supported_sample_format_count = 0;
+    if (avcodec_get_supported_config(nullptr, encoder, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0U,
+                                    &supported_sample_formats, &supported_sample_format_count) == 0 &&
+        supported_sample_formats != nullptr) {
+        const auto* sample_formats = static_cast<const AVSampleFormat*>(supported_sample_formats);
+        bool supports_s16 = false;
+        for (int index = 0; index < supported_sample_format_count; ++index)
+            supports_s16 = supports_s16 || sample_formats[index] == AV_SAMPLE_FMT_S16;
+        if (!supports_s16) return std::nullopt;
+    }
+#else
     if (encoder->sample_fmts != nullptr) {
         bool supports_s16 = false;
         for (const auto* sample_format = encoder->sample_fmts; *sample_format != AV_SAMPLE_FMT_NONE;
@@ -98,6 +115,7 @@ struct AvIoDeleter {
         }
         if (!supports_s16) return std::nullopt;
     }
+#endif
     av_channel_layout_default(&codec->ch_layout, 2);
     codec->time_base = AVRational{1, codec->sample_rate};
     if ((format->oformat->flags & AVFMT_GLOBALHEADER) != 0) codec->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
