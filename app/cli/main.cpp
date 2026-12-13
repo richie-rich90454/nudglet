@@ -2308,9 +2308,10 @@ int main(int argc, char** argv) {
             ? document["request"] : document;
         const auto known_keys = [](const json& object, std::initializer_list<std::string_view> keys) {
             if (!object.is_object()) return false;
-            return std::all_of(object.begin(), object.end(), [&](const auto& entry) {
-                return std::find(keys.begin(), keys.end(), entry.key()) != keys.end();
-            });
+            for (const auto& entry : object.items()) {
+                if (std::find(keys.begin(), keys.end(), entry.key()) == keys.end()) return false;
+            }
+            return true;
         };
         const auto has_schema_version_one = [](const json& value) {
             if (value.is_number_unsigned()) return value.get<std::uint64_t>() == 1U;
@@ -17375,15 +17376,15 @@ int main(int argc, char** argv) {
     har_timeline_command
         ->add_option("--max-input-bytes", har_timeline_maximum_input_bytes,
                      "Maximum HAR input size (default 16 MiB; hard limit 64 MiB).")
-        ->check(CLI::Range(std::size_t{1U}, HarTimelineHardMaximumInputBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kHarTimelineHardMaximumInputBytes));
     har_timeline_command
         ->add_option("--max-entries", har_timeline_maximum_entries,
                      "Maximum HAR entries to analyze (default 50000; hard limit 200000).")
-        ->check(CLI::Range(std::size_t{1U}, HarTimelineHardMaximumEntries));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kHarTimelineHardMaximumEntries));
     har_timeline_command
         ->add_option("--max-result-bytes", har_timeline_maximum_result_bytes,
                      "Logical report-size cap (default 16 MiB; hard limit 64 MiB).")
-        ->check(CLI::Range(std::size_t{1U}, HarTimelineHardMaximumResultBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kHarTimelineHardMaximumResultBytes));
     har_timeline_command->add_flag("--include-source-metadata", har_timeline_include_metadata,
                                    "Include sanitized source URL, method, and MIME metadata.");
     har_timeline_command->add_flag("--include-query-values", har_timeline_include_query_values,
