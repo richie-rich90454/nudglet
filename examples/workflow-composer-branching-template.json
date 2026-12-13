@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "workflow_id": "pdf-audit-branch",
+  "name": "Choose a PDF audit",
+  "inputs": [
+    { "name": "file", "type": "file_path", "required": true },
+    { "name": "audit_fonts", "type": "boolean", "required": true }
+  ],
+  "default_inputs": {
+    "file": { "type": "file_path", "value": "./document.pdf" },
+    "audit_fonts": { "type": "boolean", "value": false }
+  },
+  "steps": [
+    {
+      "type": "validation",
+      "step_id": "check-pdf-extension",
+      "value": { "reference": { "scope": "workflow_input", "name": "file" } },
+      "rule": { "kind": "allowed_file_extension", "allowed_extensions": [".pdf"] }
+    },
+    {
+      "type": "condition",
+      "step_id": "choose-audit",
+      "left": { "reference": { "scope": "workflow_input", "name": "audit_fonts" } },
+      "comparison": "equal"
+    },
+    {
+      "type": "operation",
+      "step_id": "font-audit",
+      "operation_id": "nudglet.capability.018",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "file" } }
+      },
+      "guard": {
+        "reference": { "scope": "step_output", "name": "choose-audit", "output_name": "result" },
+        "run_when": true
+      },
+      "on_failure": "continue_independent_steps"
+    },
+    {
+      "type": "operation",
+      "step_id": "structure-audit",
+      "operation_id": "nudglet.capability.014",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "file" } }
+      },
+      "guard": {
+        "reference": { "scope": "step_output", "name": "choose-audit", "output_name": "result" },
+        "run_when": false
+      },
+      "on_failure": "continue_independent_steps"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "report_json",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "font-audit", "output_name": "report_json" },
+      "alternative_sources": [
+        { "scope": "step_output", "name": "structure-audit", "output_name": "report_json" }
+      ],
+      "required": true
+    },
+    {
+      "name": "exit_code",
+      "type": "number",
+      "source": { "scope": "step_output", "name": "font-audit", "output_name": "exit_code" },
+      "alternative_sources": [
+        { "scope": "step_output", "name": "structure-audit", "output_name": "exit_code" }
+      ],
+      "required": true
+    }
+  ]
+}
