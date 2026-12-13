@@ -23,6 +23,7 @@ enum class UnicodeFindingKind {
     bidirectional_control,
     unusual_whitespace,
     control_character,
+    invisible_separator,
     default_ignorable_character
 };
 
