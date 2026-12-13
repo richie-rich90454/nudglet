@@ -566,7 +566,7 @@ void walk_toml(const toml::node& node, std::size_t document_index, std::string k
         add_value(state, document_index, key_path, terminal_key, {}, ValueType::object, line, column,
                   budget);
         for (const auto& [key, child] : *node.as_table()) {
-            const std::string child_key = key.str();
+            const std::string child_key{key.str()};
             walk_toml(child, document_index, pointer_child(key_path, child_key), child_key, state, depth + 1U,
                       nodes, cancellation, budget);
         }
@@ -828,9 +828,12 @@ void parse_yaml_document(std::string_view input, std::size_t document_index, Doc
 void parse_toml_document(std::string_view input, std::size_t document_index, DocumentParseState& state,
                          FindingCollector& findings, std::string_view source_path,
                          std::stop_token cancellation, bool& malformed, RetainedValueBudget& budget) {
-    auto parsed = toml::parse(std::string(input));
-    if (!parsed) {
-        const auto& error = parsed.error();
+    try {
+        const toml::table parsed = toml::parse(std::string(input));
+        std::size_t nodes = 0U;
+        walk_toml(parsed, document_index, "", "", state, 0U, nodes, cancellation, budget);
+        state.parsed = true;
+    } catch (const toml::parse_error& error) {
         if (duplicate_toml_error(error)) {
             ++state.duplicate_count;
             const auto& begin = error.source().begin;
@@ -841,11 +844,7 @@ void parse_toml_document(std::string_view input, std::size_t document_index, Doc
         } else {
             malformed = true;
         }
-        return;
     }
-    std::size_t nodes = 0U;
-    walk_toml(*parsed, document_index, "", "", state, 0U, nodes, cancellation, budget);
-    state.parsed = true;
 }
 
 void parse_json_document(std::string_view input, std::size_t document_index, DocumentParseState& state,
