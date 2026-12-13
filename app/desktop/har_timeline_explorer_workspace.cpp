@@ -182,7 +182,7 @@ void make_caption(int x, int y, int width, const char* label) {
     chooser.options(0);
     chooser.filter("HAR and JSON files\t*.{har,json}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -489,7 +489,7 @@ private:
         summary_ = new Fl_Multiline_Input(left, y + 164, full, 92);
         summary_->readonly(1);
         summary_->textsize(11);
-        summary_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        summary_->wrap(1);
         summary_->value("No report yet. Choose a local HAR file and analyze it. The workspace limit is 16 MiB; analysis makes no network requests and writes no files.");
 
         make_caption(left, y + 258, 130, "Review section");
@@ -529,7 +529,7 @@ private:
         detail_ = new Fl_Multiline_Input(left, detail_y, full, detail_height);
         detail_->readonly(1);
         detail_->textsize(11);
-        detail_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        detail_->wrap(1);
         detail_->value("No source URL, header, cookie, or body is shown unless its matching source option is enabled.");
 
         page_->end();
