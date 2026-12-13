@@ -269,14 +269,30 @@ void append_bounded(std::string& output, std::string_view text, bool& truncated)
     summary.append("qpdf messages truncated: ").append(report.messages_truncated ? "yes\n" : "no\n");
     summary.append("Resource names truncated: ").append(report.resource_names_truncated ? "yes\n" : "no\n");
     summary.append("Pages without a resource dictionary: ").append(std::to_string(report.pages_without_resource_dictionary)).append("\n\n");
+    summary.append("Text coverage\n");
+    summary.append("Text extraction provider: ").append(report.text_extraction_available ? "configured\n" : "unavailable\n");
+    summary.append("Text extraction complete: ").append(report.text_extraction_complete ? "yes\n" : "no\n");
+    summary.append("Text pages attempted: ").append(std::to_string(report.text_pages_attempted)).append("\n");
+    summary.append("Pages with extractable text: ").append(std::to_string(report.text_pages_with_extractable_text)).append("\n");
+    summary.append("Pages without extractable text: ").append(std::to_string(report.text_pages_without_extractable_text)).append("\n");
+    summary.append("Pages with text extraction failure: ").append(std::to_string(report.text_pages_failed)).append("\n");
+    summary.append("Pages skipped at the text-byte limit: ").append(std::to_string(report.text_pages_skipped_due_to_limit)).append("\n");
+    summary.append("Extracted characters: ").append(std::to_string(report.extracted_character_count)).append("\n");
+    summary.append("Code points without a usable Unicode mapping: ").append(std::to_string(report.unusable_code_point_count)).append("\n");
+    summary.append("Font uses with attributed text: ").append(std::to_string(report.font_uses_with_attributed_text)).append("\n");
+    summary.append("Font uses with unattributed text: ").append(std::to_string(report.font_uses_with_unattributed_text)).append("\n");
+    summary.append("Font uses with no extractable text: ").append(std::to_string(report.font_uses_without_extractable_text)).append("\n");
+    summary.append("Font uses with failed text extraction: ").append(std::to_string(report.font_uses_with_failed_text_extraction)).append("\n");
+    summary.append("Text evidence truncated: ").append(report.text_evidence_truncated ? "yes\n" : "no\n").append("\n");
     summary.append("Coverage limits\n");
-    summary.append("Character extraction performed: no\n");
-    summary.append("Unsupported-glyph detection performed: no\n");
-    summary.append("ToUnicode CMap contents validated: no\n");
+    summary.append("Character extraction performed: ").append(report.character_extraction_performed ? "yes\n" : "no\n");
+    summary.append("Unsupported-glyph detection performed: ").append(report.unsupported_glyph_detection_performed ? "yes\n" : "no\n");
+    summary.append("ToUnicode CMap contents validated: ").append(report.unicode_map_contents_validated ? "yes\n" : "no\n");
     summary.append("Glyph coverage: not evaluated\n");
-    summary.append("Text extraction: unavailable\n");
+    summary.append("Text extraction: ").append(report.text_extraction_available ? "page text counted, never retained\n" : "unavailable\n");
     summary.append("A ToUnicode stream is evidence of a stream object only; it does not establish a valid mapping or complete glyph coverage.\n");
     summary.append("A six-uppercase-letter subset prefix is a naming pattern only; it does not verify subset contents.\n");
+    summary.append("Font text attribution relies on page exclusivity; it is not per-glyph font evidence, and absent text does not prove missing glyphs.\n");
     append_bounded(formatted.summary, summary, summary_truncated);
 
     std::string fonts;
@@ -303,7 +319,9 @@ void append_bounded(std::string& output, std::string_view text, bool& truncated)
             .append("  Subset prefix pattern: ").append(font.subset_prefix_declared ? "yes" : "no")
             .append("  Standard Base-14: ").append(font.standard_base14_font ? "yes" : "no")
             .append("\n  Glyph coverage: ").append(pdf::to_string(font.glyph_coverage))
-            .append("  Text extraction: ").append(pdf::to_string(font.text_extraction)).append("\n");
+            .append("  Text extraction: ").append(pdf::to_string(font.text_extraction))
+            .append("  Attributed characters: ").append(std::to_string(font.attributed_extracted_characters))
+            .append("\n");
         append_bounded(fonts, line, fonts_truncated);
         if (fonts_truncated) break;
     }
