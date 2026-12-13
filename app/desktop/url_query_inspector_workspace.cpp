@@ -164,7 +164,7 @@ private:
         inspect_ = add_button(left, y + 266, 148, "Inspect locally", Action::inspect, true);
         view_ = new Fl_Choice(left + 160, y + 266, 184, 26, "Show");
         view_->align(FL_ALIGN_LEFT); view_->add("Parameters"); view_->add("Query changes"); view_->value(0);
-        auto* view_context = std::make_unique<ActionContext>(ActionContext{this, Action::view_changed});
+        auto view_context = std::make_unique<ActionContext>(ActionContext{this, Action::view_changed});
         view_->callback(callback, view_context.get()); contexts_.push_back(std::move(view_context));
         status_ = new Fl_Box(left + 360, y + 266, std::max(100, full - 360), 30, "Enter an absolute HTTP(S) URL.");
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
