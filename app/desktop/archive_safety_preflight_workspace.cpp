@@ -445,8 +445,9 @@ private:
     std::jthread worker_; std::mutex mutex_; std::optional<Completion> completion_; bool busy_{};
 };
 
-ArchiveSafetyPreflightWorkspace::ArchiveSafetyPreflightWorkspace(Fl_Tabs& parent_tabs)
-    : impl_(std::make_unique<Impl>(parent_tabs)) {}
+ArchiveSafetyPreflightWorkspace::ArchiveSafetyPreflightWorkspace(
+    Fl_Tabs& parent_tabs, ArchiveSafetyPreflightWorkspaceDependencies dependencies)
+    : impl_(std::make_unique<Impl>(parent_tabs, std::move(dependencies))) {}
 ArchiveSafetyPreflightWorkspace::~ArchiveSafetyPreflightWorkspace() = default;
 
 } // namespace nudglet::desktop
