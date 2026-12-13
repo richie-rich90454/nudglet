@@ -234,3 +234,57 @@ string(FIND "${web_run_output}" "private-har-value" web_har_secret_index)
 if(NOT web_selected_path_index EQUAL -1 OR NOT web_har_secret_index EQUAL -1)
     message(FATAL_ERROR "A workflow adapter report exposed a selected input path or HAR source metadata: ${web_run_output}")
 endif()
+
+set(image_review_definition "${TEST_DIRECTORY}/workflow-image-review.json")
+file(WRITE "${image_review_definition}" [=[
+{"schema_version":1,"workflow_id":"image-review","name":"Read-only image review",
+"inputs":[{"name":"image_file","type":"file_path","required":true},{"name":"profile_file","type":"file_path","required":true}],
+"outputs":[],"steps":[
+{"type":"operation","step_id":"metadata-audit","operation_id":"nudglet.capability.021","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}}}},
+{"type":"operation","step_id":"icc-inspect","operation_id":"nudglet.capability.025","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"profile_file"}},"expected_space":{"value":{"type":"text","value":"rgb"}}}},
+{"type":"operation","step_id":"format-doctor","operation_id":"nudglet.capability.027","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}}}},
+{"type":"operation","step_id":"animation-integrity","operation_id":"nudglet.capability.028","inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}}}}
+]}
+]=])
+execute_process(
+    COMMAND "${NUDGLET_CLI}" workflow validate --definition "${image_review_definition}"
+    RESULT_VARIABLE image_review_validate_result OUTPUT_VARIABLE image_review_validate_output
+    ERROR_VARIABLE image_review_validate_error)
+if(NOT image_review_validate_result EQUAL 0 OR NOT image_review_validate_output MATCHES "\"valid\": true")
+    message(FATAL_ERROR "The four typed image workflow operations were not registered (${image_review_validate_result}): ${image_review_validate_error} ${image_review_validate_output}")
+endif()
+file(TO_CMAKE_PATH "${media_input}" image_review_input_path)
+set(image_review_inputs "${TEST_DIRECTORY}/workflow-image-review-inputs.json")
+file(WRITE "${image_review_inputs}" "{\"image_file\":{\"type\":\"file_path\",\"value\":\"${image_review_input_path}\"},\"profile_file\":{\"type\":\"file_path\",\"value\":\"${image_review_input_path}\"}}")
+execute_process(
+    COMMAND "${NUDGLET_CLI}" workflow run --definition "${image_review_definition}"
+            --inputs "${image_review_inputs}"
+    RESULT_VARIABLE image_review_run_result OUTPUT_VARIABLE image_review_run_output
+    ERROR_VARIABLE image_review_run_error)
+if(NOT image_review_run_result EQUAL 1 OR NOT image_review_run_output MATCHES "\"succeeded_count\": 1" OR
+   NOT image_review_run_output MATCHES "\"failed_count\": 3" OR
+   NOT image_review_run_output MATCHES "metadata-audit" OR NOT image_review_run_output MATCHES "icc-inspect" OR
+   NOT image_review_run_output MATCHES "format-doctor" OR NOT image_review_run_output MATCHES "animation-integrity" OR
+   NOT image_review_run_output MATCHES "\"container\": \"unknown\"")
+    message(FATAL_ERROR "The bounded image workflow adapters did not dispatch and return structured reports (${image_review_run_result}): ${image_review_run_error} ${image_review_run_output}")
+endif()
+string(FIND "${image_review_run_output}" "workflow-composer-minimal.mp4" image_review_path_index)
+if(NOT image_review_path_index EQUAL -1)
+    message(FATAL_ERROR "The animated image adapter leaked its selected file path into workflow results: ${image_review_run_output}")
+endif()
+
+set(unsafe_image_review_definition "${TEST_DIRECTORY}/workflow-image-review-unsafe.json")
+file(WRITE "${unsafe_image_review_definition}" [=[
+{"schema_version":1,"workflow_id":"image-review-unsafe","name":"Reject output option",
+"inputs":[{"name":"image_file","type":"file_path","required":true}],"outputs":[],
+"steps":[{"type":"operation","step_id":"metadata-audit","operation_id":"nudglet.capability.021",
+"inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}},
+"output":{"value":{"type":"file_path","value":"must-not-be-created.png"}}}}]}
+]=])
+execute_process(
+    COMMAND "${NUDGLET_CLI}" workflow validate --definition "${unsafe_image_review_definition}"
+    RESULT_VARIABLE unsafe_image_review_result OUTPUT_VARIABLE unsafe_image_review_output
+    ERROR_VARIABLE unsafe_image_review_error)
+if(NOT unsafe_image_review_result EQUAL 1 OR NOT unsafe_image_review_output MATCHES "\"valid\": false")
+    message(FATAL_ERROR "The metadata workflow accepted an unregistered write-output option (${unsafe_image_review_result}): ${unsafe_image_review_error} ${unsafe_image_review_output}")
+endif()
