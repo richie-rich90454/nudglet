@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -141,7 +142,7 @@ TEST_CASE("core workflow validation accepts typed media and email adapter bindin
     std::vector<WorkflowOperationDefinition> operations;
     for (const auto& adapter : nudglet::workflow_adapters::registered_adapters())
         operations.push_back({std::string(adapter.id), adapter.inputs, adapter.outputs});
-    REQUIRE(operations.size() == 20U);
+    REQUIRE(operations.size() == 24U);
 
     WorkflowDefinition workflow;
     workflow.workflow_id = "typed-local-diagnostics";
@@ -170,7 +171,7 @@ TEST_CASE("workflow validation accepts the bounded local review adapter bindings
     using nudglet::workflow_adapters::registered_adapters;
     using nudglet::workflows::WorkflowValueType;
     const auto& adapters = registered_adapters();
-    REQUIRE(adapters.size() == 20U);
+    REQUIRE(adapters.size() == 24U);
     std::vector<WorkflowOperationDefinition> operations;
     for (const auto& adapter : adapters)
         operations.push_back({std::string(adapter.id), adapter.inputs, adapter.outputs});
@@ -208,6 +209,98 @@ TEST_CASE("workflow validation accepts the bounded local review adapter bindings
     REQUIRE(tree_diff != nullptr);
     tree_diff->inputs.erase("right_directory");
     CHECK_FALSE(validate_workflow_definition(workflow, operations).valid());
+}
+
+TEST_CASE("image review adapters expose typed read-only schemas and instantiate reusable workflows") {
+    using nudglet::workflow_adapters::registered_adapters;
+    using nudglet::workflows::WorkflowValueType;
+    const auto& adapters = registered_adapters();
+    const auto find_adapter = [&](std::string_view id) -> const nudglet::workflow_adapters::Definition* {
+        const auto found = std::find_if(adapters.begin(), adapters.end(), [id](const auto& adapter) {
+            return adapter.id == id;
+        });
+        return found == adapters.end() ? nullptr : &*found;
+    };
+    const auto has_port = [](const auto& ports, std::string_view name,
+                             WorkflowValueType type, bool required) {
+        return std::any_of(ports.begin(), ports.end(), [&](const auto& port) {
+            return port.name == name && port.type == type && port.required == required;
+        });
+    };
+
+    const std::array<std::string_view, 4U> image_operations{
+        "nudglet.capability.021", "nudglet.capability.025",
+        "nudglet.capability.027", "nudglet.capability.028"};
+    std::vector<WorkflowOperationDefinition> operations;
+    operations.reserve(adapters.size());
+    for (const auto& adapter : adapters)
+        operations.push_back({std::string(adapter.id), adapter.inputs, adapter.outputs});
+    for (const auto id : image_operations) {
+        const auto* adapter = find_adapter(id);
+        REQUIRE(adapter != nullptr);
+        CHECK(has_port(adapter->inputs, "file", WorkflowValueType::file_path, true));
+        CHECK(has_port(adapter->outputs, "report_json", WorkflowValueType::text, true));
+        CHECK(has_port(adapter->outputs, "exit_code", WorkflowValueType::number, true));
+    }
+
+    const auto* profile = find_adapter("nudglet.capability.025");
+    REQUIRE(profile != nullptr);
+    CHECK(has_port(profile->inputs, "expected_space", WorkflowValueType::text, false));
+    CHECK(profile->inputs.size() == 2U);
+    for (const auto id : {"nudglet.capability.021", "nudglet.capability.027", "nudglet.capability.028"}) {
+        const auto* adapter = find_adapter(id);
+        REQUIRE(adapter != nullptr);
+        CHECK(adapter->inputs.size() == 1U);
+    }
+
+    WorkflowDefinition workflow{"image-review-pipeline", "Image review pipeline",
+        {{"image", WorkflowValueType::file_path, true},
+         {"profile", WorkflowValueType::file_path, true}}, {}, {}};
+    workflow.steps.emplace_back(WorkflowOperationStep{metadata("metadata"), "nudglet.capability.021",
+        {{"file", bind_input("image")}}});
+    workflow.steps.emplace_back(WorkflowOperationStep{metadata("profile"), "nudglet.capability.025",
+        {{"file", bind_input("profile")}, {"expected_space", constant_text("rgb")}}});
+    workflow.steps.emplace_back(WorkflowOperationStep{metadata("compatibility"), "nudglet.capability.027",
+        {{"file", bind_input("image")}}});
+    workflow.steps.emplace_back(WorkflowOperationStep{metadata("animation"), "nudglet.capability.028",
+        {{"file", bind_input("image")}}});
+    workflow.outputs = {
+        {"metadata_report", WorkflowValueType::text, output_reference("metadata", "report_json"), {}, true},
+        {"profile_report", WorkflowValueType::text, output_reference("profile", "report_json"), {}, true},
+        {"compatibility_report", WorkflowValueType::text,
+         output_reference("compatibility", "report_json"), {}, true},
+        {"animation_report", WorkflowValueType::text, output_reference("animation", "report_json"), {}, true}};
+    REQUIRE(validate_workflow_definition(workflow, operations).valid());
+
+    WorkflowTemplateLibrary library;
+    const auto saved = save_workflow_template(library,
+        {"image-review-pipeline", "Image review pipeline", "Read-only image diagnostics",
+         workflow, {{"image", WorkflowFilePath{std::filesystem::path("sample.png")}},
+                    {"profile", WorkflowFilePath{std::filesystem::path("sample.icc")}}}}, operations);
+    REQUIRE(std::holds_alternative<bool>(saved));
+    REQUIRE(std::get<bool>(saved));
+    const auto instantiated = instantiate_workflow_template(library, "image-review-pipeline", {}, operations);
+    REQUIRE(std::holds_alternative<WorkflowTemplateInstance>(instantiated));
+    CHECK(std::get<WorkflowTemplateInstance>(instantiated).workflow.steps.size() == 4U);
+
+    SECTION("unknown CLI-like configuration ports are rejected by the schema") {
+        auto unsafe = workflow;
+        std::get<WorkflowOperationStep>(unsafe.steps.front()).inputs.emplace(
+            "output", WorkflowBinding{WorkflowValue{WorkflowFilePath{std::filesystem::path("written.png")}}});
+        CHECK_FALSE(validate_workflow_definition(unsafe, operations).valid());
+    }
+
+    SECTION("unknown operation IDs are rejected") {
+        auto unknown = workflow;
+        std::get<WorkflowOperationStep>(unknown.steps[2U]).operation_id = "nudglet.capability.999";
+        CHECK_FALSE(validate_workflow_definition(unknown, operations).valid());
+    }
+
+    SECTION("profile color-space values remain typed as text and are validated by dispatch") {
+        auto mistyped = workflow;
+        std::get<WorkflowOperationStep>(mistyped.steps[1U]).inputs["expected_space"] = constant_number(1.0);
+        CHECK_FALSE(validate_workflow_definition(mistyped, operations).valid());
+    }
 }
 
 TEST_CASE("workflow definition validates typed ordered conditional branches and output fallbacks") {
