@@ -1,0 +1,26 @@
+{
+  "files": [
+    {
+      "path": "Abstract.pdf",
+      "max_size_bytes": 5242880,
+      "extensions": [".pdf"],
+      "format": "PDF document",
+      "mime": "application/pdf"
+    },
+    {
+      "path": "Research_Plan.pdf",
+      "max_size_bytes": 5242880,
+      "extensions": [".pdf"],
+      "format": "PDF document",
+      "mime": "application/pdf"
+    },
+    {
+      "path": "Consent_Form.pdf",
+      "max_size_bytes": 5242880,
+      "extensions": [".pdf"],
+      "format": "PDF document",
+      "mime": "application/pdf"
+    }
+  ],
+  "report_unlisted_files": true
+}
