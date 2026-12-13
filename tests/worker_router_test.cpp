@@ -35,6 +35,7 @@ TEST_CASE("worker operation routes map only to implemented executable families")
            "nudglet-worker-face-detection", {});
     expect(WorkerOperation::searchable_pdf_add_invisible_text, WorkerFamily::podofo_searchable_pdf,
            "nudglet-worker-searchable-pdf", "--protocol-stdio-v1");
+    expect(WorkerOperation::archive_list_entries, WorkerFamily::archive, "nudglet-worker-archive", {});
 
     CHECK_FALSE(route_worker_operation(static_cast<WorkerOperation>(255)).has_value());
 }
@@ -73,6 +74,24 @@ TEST_CASE("worker launch resolution preserves direct argv and reports missing wo
         WorkerOperation::face_count_rgb24, application, "worker", [](const auto&) { return true; });
     REQUIRE(std::holds_alternative<OperationError>(relative));
     CHECK(std::get<OperationError>(relative).code == OperationErrorCode::invalid_input);
+
+    const auto archive_probe = [](const std::filesystem::path& path) {
+        const auto filename = path.filename().string();
+        return filename == "nudglet-worker-archive" || filename == "nudglet-worker-archive.exe";
+    };
+    const auto archive_installed =
+        resolve_worker_launch_target(WorkerOperation::archive_list_entries, application, {}, archive_probe);
+    REQUIRE(std::holds_alternative<WorkerLaunchTarget>(archive_installed));
+    const auto& archive_launch = std::get<WorkerLaunchTarget>(archive_installed);
+    CHECK(archive_launch.family == WorkerFamily::archive);
+    CHECK(archive_launch.arguments.empty());
+    CHECK(archive_launch.executable.parent_path() == application.parent_path());
+
+    const auto archive_absent = resolve_worker_launch_target(
+        WorkerOperation::archive_list_entries, application, {}, [](const auto&) { return false; });
+    REQUIRE(std::holds_alternative<OperationError>(archive_absent));
+    CHECK(std::get<OperationError>(archive_absent).code == OperationErrorCode::unsupported);
+    CHECK(std::get<OperationError>(archive_absent).message.find("libarchive") != std::string::npos);
 }
 
 TEST_CASE("worker families without a request flag retain an empty argument vector") {
