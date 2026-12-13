@@ -18,6 +18,7 @@
 #include "share_check_face_detection.h"
 
 #include "nudglet/diagnostics/share_check_extraction_backend.h"
+#include "nudglet/platform/process.h"
 #include "nudglet/platform/user_directories.h"
 
 #include <FL/Fl.H>
