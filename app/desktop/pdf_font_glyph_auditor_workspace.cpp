@@ -366,7 +366,7 @@ void append_bounded(std::string& output, std::string_view text, bool& truncated)
     chooser.options(0);
     chooser.filter("PDF files\t*.pdf\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -392,7 +392,7 @@ Fl_Multiline_Output* make_output(int x, int y, int width, int height) {
     auto* output = new Fl_Multiline_Output(x, y, width, height);
     output->textsize(12);
     output->maximum_size(static_cast<int>(kMaximumPaneBytes));
-    output->wrap(Fl_Multiline_Output::WRAP_AT_BOUNDS, 0);
+    output->wrap(1);
     return output;
 }
 
