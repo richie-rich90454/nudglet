@@ -252,7 +252,8 @@ TEST_CASE("PNG zTXt and compressed iTXt streams are boundedly validated and sele
 }
 
 TEST_CASE("PNG compressed text expansion is capped before any cleaned output is returned") {
-    const std::string oversized(kMediaMetadataPrivacyCleanerMaximumExpandedTextStreamBytes + 1U, 'x');
+    const std::string oversized(
+        nudglet::diagnostics::kMediaMetadataPrivacyCleanerMaximumExpandedTextStreamBytes + 1U, 'x');
     const auto png = make_png(false, false, true, oversized);
     const auto error = error_of(inspect_and_clean_media_metadata(png));
     CHECK(error.code == OperationErrorCode::invalid_input);
