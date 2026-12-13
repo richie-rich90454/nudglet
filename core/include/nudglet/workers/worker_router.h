@@ -19,7 +19,8 @@ enum class WorkerFamily {
     tesseract_ocr,
     opencv_face_detection,
     podofo_searchable_pdf,
-    archive
+    archive,
+    network
 };
 
 enum class WorkerOperation {
@@ -31,7 +32,8 @@ enum class WorkerOperation {
     ocr_recognize_rgb24,
     face_count_rgb24,
     searchable_pdf_add_invisible_text,
-    archive_list_entries
+    archive_list_entries,
+    network_public_http_hop
 };
 
 struct WorkerRoute {
