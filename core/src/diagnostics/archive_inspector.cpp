@@ -205,7 +205,7 @@ struct NormalizedPath {
     return true;
 }
 
-[[nodiscard]] ArchiveEntryKind entry_kind(const struct archive_entry* entry) noexcept {
+[[nodiscard]] ArchiveEntryKind entry_kind(struct archive_entry* entry) noexcept {
     if (archive_entry_hardlink(entry) != nullptr) {
         return ArchiveEntryKind::hard_link;
     }
@@ -280,7 +280,7 @@ struct NormalizedPath {
     return true;
 }
 
-[[nodiscard]] OperationResult<std::string> entry_path_utf8(const struct archive_entry* entry) {
+[[nodiscard]] OperationResult<std::string> entry_path_utf8(struct archive_entry* entry) {
     const char* path = archive_entry_pathname_utf8(entry);
     if (path == nullptr) {
         path = archive_entry_pathname(entry);
