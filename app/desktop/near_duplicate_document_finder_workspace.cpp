@@ -4,6 +4,7 @@
 #include "near_duplicate_pdfium_provider.h"
 #include "nudglet/diagnostics/near_duplicate_document_finder.h"
 #include "nudglet/workers/pdfium_worker_client.h"
+#include "nudglet/workers/tesseract_ocr_worker_client.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -42,7 +43,8 @@ constexpr std::size_t kMaximumSelectedPathBytes = 16U << 10U;
 constexpr std::size_t kMaximumRenderedResultBytes = 2U << 20U;
 constexpr double kPollIntervalSeconds = 0.10;
 
-enum class Action { choose_files, clear_files, choose_pdfium_worker, scan, cancel };
+enum class Action { choose_files, clear_files, choose_pdfium_worker, choose_ocr_worker,
+                    choose_tessdata, scan, cancel };
 
 struct ActionContext {
     void* owner{};
@@ -195,7 +197,7 @@ private:
         page_->begin();
 
         auto* intro = new Fl_Box(left, y + 34, full, 58,
-            "Choose documents to compare formatting-independent text fingerprints. Files stay on this device and are not changed. PDF embedded text can use a separately installed PDFium worker; scanned pages still require OCR.");
+            "Compare local documents with formatting-independent text fingerprints. Files stay on this device and are not changed. PDF text and optional OCR use separately installed local workers and explicitly selected language data.");
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         intro->labelsize(13);
         intro->labelcolor(fl_rgb_color(79U, 91U, 96U));
@@ -213,27 +215,36 @@ private:
         cancel_button_ = make_button(left + 690, y + 120, 112, "Cancel scan");
         cancel_button_->deactivate();
         pdfium_worker_button_ = make_button(left, y + 164, 220, "Choose PDFium worker...");
-        status_ = new Fl_Box(left + 232, y + 164, std::max(100, full - 232), 34,
+        ocr_worker_button_ = make_button(left + 232, y + 164, 220, "Choose Tesseract worker...");
+        status_ = new Fl_Box(left + 464, y + 164, std::max(100, full - 464), 34,
                              "Choose documents to begin.");
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         status_->labelsize(12);
 
-        make_caption(left, y + 202, full, "Optional local PDF engine");
-        auto* pdfium_note = new Fl_Box(left, y + 223, full, 27,
-            "Without a selected worker, PDFs report engine unavailable. PDFium extracts embedded text only; it does not OCR scanned pages.");
-        pdfium_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-        pdfium_note->labelsize(12);
+        tessdata_input_ = new Fl_Input(left + 152, y + 205, std::max(100, full - 290), 30, "Tessdata folder");
+        tessdata_input_->maximum_size(static_cast<int>(kMaximumSelectedPathBytes));
+        tessdata_input_->readonly(1);
+        tessdata_input_->textsize(12);
+        tessdata_button_ = make_button(left + full - 130, y + 202, 130, "Choose folder...");
+        ocr_languages_input_ = new Fl_Input(left + 152, y + 240, std::max(100, full - 152), 30,
+                                            "OCR language IDs");
+        ocr_languages_input_->maximum_size(600);
+        ocr_languages_input_->textsize(12);
+        auto* provider_note = new Fl_Box(left, y + 274, full, 46,
+            "For local OCR, select the Tesseract worker and tessdata folder, then enter installed IDs separated by commas (for example: eng,chi_sim). Scanned PDFs also need the PDFium worker. OCR text is used locally and never included in reports.");
+        provider_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        provider_note->labelsize(11);
 
-        make_caption(left, y + 255, full, "Selected documents");
-        selection_view_ = new Fl_Multiline_Input(left, y + 278, full, 112);
+        make_caption(left, y + 324, full, "Selected documents");
+        selection_view_ = new Fl_Multiline_Input(left, y + 346, full, 78);
         selection_view_->readonly(1);
         selection_view_->textsize(12);
         selection_view_->maximum_size(static_cast<int>(512U << 10U));
         selection_view_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
         selection_view_->value("No documents selected. Choose several files at once or add another selection.");
 
-        make_caption(left, y + 397, full, "Local analysis report");
-        results_ = new Fl_Multiline_Input(left, y + 420, full, std::max(100, height - 442));
+        make_caption(left, y + 430, full, "Local analysis report");
+        results_ = new Fl_Multiline_Input(left, y + 452, full, std::max(100, height - 474));
         results_->readonly(1);
         results_->textsize(12);
         results_->maximum_size(static_cast<int>(kMaximumRenderedResultBytes));
@@ -243,8 +254,10 @@ private:
         bind(choose_button_, Action::choose_files, 0U);
         bind(clear_button_, Action::clear_files, 1U);
         bind(pdfium_worker_button_, Action::choose_pdfium_worker, 2U);
-        bind(scan_button_, Action::scan, 3U);
-        bind(cancel_button_, Action::cancel, 4U);
+        bind(ocr_worker_button_, Action::choose_ocr_worker, 3U);
+        bind(tessdata_button_, Action::choose_tessdata, 4U);
+        bind(scan_button_, Action::scan, 5U);
+        bind(cancel_button_, Action::cancel, 6U);
         page_->end();
         parent_tabs_->end();
     }
@@ -262,12 +275,20 @@ private:
         choose_button_->activate();
         clear_button_->activate();
         pdfium_worker_button_->activate();
+        ocr_worker_button_->activate();
+        tessdata_button_->activate();
+        tessdata_input_->activate();
+        ocr_languages_input_->activate();
         similarity_input_->activate();
         scan_button_->activate();
         if (busy) {
             choose_button_->deactivate();
             clear_button_->deactivate();
             pdfium_worker_button_->deactivate();
+            ocr_worker_button_->deactivate();
+            tessdata_button_->deactivate();
+            tessdata_input_->deactivate();
+            ocr_languages_input_->deactivate();
             similarity_input_->deactivate();
             scan_button_->deactivate();
             cancel_button_->activate();
@@ -375,10 +396,72 @@ private:
             }
             pdfium_worker_path_ = path;
             pdfium_worker_button_->copy_label("PDFium worker selected");
-            results_->value("The selected local PDFium worker will extract embedded PDF text page by page. It will not perform OCR.");
+            results_->value("The selected local PDFium worker extracts embedded text page by page. With OCR configured, pages without searchable text are rendered for local recognition.");
             set_status("PDF text extraction is enabled through the selected isolated local worker.");
         } catch (const std::exception&) {
             set_status("The selected PDFium worker path could not be represented as UTF-8.");
+        }
+    }
+
+    void choose_ocr_worker() {
+        if (busy_) return;
+        Fl_Native_File_Chooser chooser;
+        chooser.title("Choose the separately installed local Tesseract worker");
+#if defined(_WIN32)
+        chooser.filter("Tesseract OCR worker\tnudglet-worker-ocr.exe\nExecutable files\t*.exe\nAll files\t*");
+#else
+        chooser.filter("Tesseract OCR worker\tnudglet-worker-ocr\nAll files\t*");
+#endif
+        chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
+        chooser.options(0);
+        if (chooser.show() != 0) {
+            if (chooser.error() != 0) set_status("The Tesseract worker picker could not open.");
+            return;
+        }
+        const char* selected = chooser.filename();
+        if (selected == nullptr || selected[0] == '\0') return;
+        try {
+            const auto path = std::filesystem::u8path(selected).lexically_normal();
+            std::error_code error;
+            const auto status = std::filesystem::symlink_status(path, error);
+            if (error || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status)) {
+                set_status("Choose a regular Tesseract worker file without a symbolic link.");
+                return;
+            }
+            ocr_worker_path_ = path;
+            ocr_worker_button_->copy_label("Tesseract worker selected");
+            set_status("Local OCR is configured only after selecting tessdata and installed language IDs.");
+        } catch (const std::exception&) {
+            set_status("The selected Tesseract worker path could not be represented as UTF-8.");
+        }
+    }
+
+    void choose_tessdata() {
+        if (busy_) return;
+        Fl_Native_File_Chooser chooser;
+        chooser.title("Choose the local Tesseract tessdata directory");
+        chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
+        chooser.options(0);
+        if (chooser.show() != 0) {
+            if (chooser.error() != 0) set_status("The local tessdata folder picker could not open.");
+            return;
+        }
+        const char* selected = chooser.filename();
+        if (selected == nullptr || selected[0] == '\0') return;
+        try {
+            const auto path = std::filesystem::u8path(selected).lexically_normal();
+            std::error_code error;
+            const auto status = std::filesystem::symlink_status(path, error);
+            if (error || std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) {
+                set_status("Choose a local tessdata directory without a symbolic link.");
+                return;
+            }
+            tessdata_path_ = path;
+            const auto display = utf8_path(path);
+            tessdata_input_->value(display.c_str());
+            set_status("Tessdata is selected. Enter installed model IDs separated by commas to enable local OCR.");
+        } catch (const std::exception&) {
+            set_status("The selected tessdata path could not be represented as UTF-8.");
         }
     }
 
@@ -404,6 +487,68 @@ private:
                 nudglet::workers::kPdfiumWorkerMaximumTextBytes);
             options.pdf_text_extractor = make_near_duplicate_pdfium_text_extractor(
                 std::move(pdfium_options));
+        }
+        const char* raw_languages = ocr_languages_input_->value();
+        const std::string language_text = raw_languages == nullptr ? std::string{} : std::string(raw_languages);
+        const bool any_ocr_setting = !ocr_worker_path_.empty() || !tessdata_path_.empty() ||
+                                     !language_text.empty();
+        if (any_ocr_setting) {
+            if (ocr_worker_path_.empty() || tessdata_path_.empty() || language_text.empty()) {
+                set_status("Local OCR needs a worker, tessdata folder, and at least one installed language ID.");
+                results_->value("OCR settings are incomplete. Select all three settings, or clear the OCR language field to scan without OCR.");
+                return;
+            }
+            std::vector<std::string> languages;
+            std::size_t start = 0U;
+            while (start <= language_text.size()) {
+                const auto comma = language_text.find(',', start);
+                const auto end = comma == std::string::npos ? language_text.size() : comma;
+                std::size_t first = start;
+                std::size_t last = end;
+                while (first < last && (language_text[first] == ' ' || language_text[first] == '\t')) ++first;
+                while (last > first && (language_text[last - 1U] == ' ' || language_text[last - 1U] == '\t')) --last;
+                if (first == last || languages.size() >= nudglet::workers::kTesseractOcrWorkerMaximumLanguages) {
+                    set_status("Enter 1–16 installed Tesseract language IDs separated by commas.");
+                    results_->value("OCR settings are invalid. No analysis was started.");
+                    return;
+                }
+                languages.push_back(language_text.substr(first, last - first));
+                if (comma == std::string::npos) break;
+                start = comma + 1U;
+            }
+            nudglet::workers::TesseractOcrWorkerClientOptions ocr_options;
+            ocr_options.executable = ocr_worker_path_;
+            nudglet::workers::PdfiumWorkerClientOptions pdfium_options;
+            pdfium_options.executable = pdfium_worker_path_;
+            pdfium_options.maximum_input_bytes = std::min(
+                options.maximum_file_bytes, nudglet::workers::kPdfiumWorkerMaximumInputBytes);
+            options.local_ocr_extractor = make_near_duplicate_tesseract_ocr_extractor(
+                std::move(ocr_options), tessdata_path_, languages, std::move(pdfium_options));
+            if (!options.local_ocr_extractor) {
+                set_status("The local OCR worker, tessdata directory, or language IDs are unavailable.");
+                results_->value("OCR settings could not be configured. No analysis was started.");
+                return;
+            }
+            options.enable_local_ocr = true;
+            if (!pdfium_worker_path_.empty()) {
+                nudglet::workers::PdfiumWorkerClientOptions combined_pdfium_options;
+                combined_pdfium_options.executable = pdfium_worker_path_;
+                combined_pdfium_options.maximum_input_bytes = std::min(
+                    options.maximum_file_bytes, nudglet::workers::kPdfiumWorkerMaximumInputBytes);
+                combined_pdfium_options.maximum_text_bytes = std::min(
+                    options.maximum_extracted_text_bytes_per_document,
+                    nudglet::workers::kPdfiumWorkerMaximumTextBytes);
+                nudglet::workers::TesseractOcrWorkerClientOptions combined_ocr_options;
+                combined_ocr_options.executable = ocr_worker_path_;
+                options.pdf_document_extractor = make_near_duplicate_pdfium_tesseract_document_extractor(
+                    std::move(combined_pdfium_options), std::move(combined_ocr_options), tessdata_path_,
+                    std::move(languages));
+                if (!options.pdf_document_extractor) {
+                    set_status("The PDFium and OCR workers could not be configured together.");
+                    results_->value("Page-level PDF text and OCR could not be configured. No analysis was started.");
+                    return;
+                }
+            }
         }
         if (worker_.joinable()) worker_.join();
         cancellation_ = std::stop_source{};
@@ -461,6 +606,12 @@ private:
             break;
         case Action::choose_pdfium_worker:
             choose_pdfium_worker();
+            break;
+        case Action::choose_ocr_worker:
+            choose_ocr_worker();
+            break;
+        case Action::choose_tessdata:
+            choose_tessdata();
             break;
         case Action::scan:
             start_scan();
@@ -595,15 +746,21 @@ private:
     Fl_Button* choose_button_{};
     Fl_Button* clear_button_{};
     Fl_Button* pdfium_worker_button_{};
+    Fl_Button* ocr_worker_button_{};
+    Fl_Button* tessdata_button_{};
     Fl_Button* scan_button_{};
     Fl_Button* cancel_button_{};
     Fl_Input* similarity_input_{};
+    Fl_Input* tessdata_input_{};
+    Fl_Input* ocr_languages_input_{};
     Fl_Box* status_{};
     Fl_Multiline_Input* selection_view_{};
     Fl_Multiline_Input* results_{};
-    std::array<ActionContext, 5U> contexts_{};
+    std::array<ActionContext, 7U> contexts_{};
     std::vector<std::filesystem::path> paths_;
     std::filesystem::path pdfium_worker_path_;
+    std::filesystem::path ocr_worker_path_;
+    std::filesystem::path tessdata_path_;
     std::jthread worker_;
     std::stop_source cancellation_;
     std::mutex result_mutex_;
