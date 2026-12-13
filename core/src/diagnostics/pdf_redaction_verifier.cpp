@@ -286,13 +286,15 @@ struct AttachmentInspection {
             report.malformed_entries = true;
             partial = true;
         }
-        if (attachment.name.size() > kPdfRedactionVerifierMaximumAttachmentNameBytes) {
+        if (attachment.name_over_limit ||
+            attachment.name.size() > kPdfRedactionVerifierMaximumAttachmentNameBytes) {
             entry.name_over_limit = true;
             partial = true;
         }
         const std::size_t filter_limit = std::min(
             attachment.filter_names.size(), kPdfRedactionVerifierMaximumAttachmentFilterNames);
-        if (attachment.filter_names.size() > kPdfRedactionVerifierMaximumAttachmentFilterNames) {
+        if (attachment.filter_names_truncated ||
+            attachment.filter_names.size() > kPdfRedactionVerifierMaximumAttachmentFilterNames) {
             entry.filter_names_truncated = true;
             partial = true;
         }
@@ -306,7 +308,8 @@ struct AttachmentInspection {
             }
             entry.filter_names.push_back(filter_name);
         }
-        if (attachment.source == PdfEmbeddedAttachmentSource::name_tree && !attachment.name.empty()) {
+        if (attachment.source == PdfEmbeddedAttachmentSource::name_tree && !entry.name_over_limit &&
+            !attachment.name.empty()) {
             if (std::find(seen_names.begin(), seen_names.end(), attachment.name) != seen_names.end()) {
                 report.duplicate_name_keys = true;
                 partial = true;
