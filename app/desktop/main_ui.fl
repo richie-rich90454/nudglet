@@ -1,0 +1,394 @@
+# data file for the Fltk User Interface Designer (fluid)
+version 1.0400
+header_name {main_ui.h}
+code_name {main_ui.cxx}
+Function {make_dashboard()} {open
+} {
+  Fl_Double_Window main_window {
+    label {Nudglet}
+    xywh {120 60 1280 1020} type Double resizable
+  } {
+    Fl_Box brand_box {
+      label {NUDGLET  /  LOCAL TOOLKIT}
+      xywh {28 22 420 34} align 20 labelfont 1 labelsize 20
+    }
+    Fl_Box intro_box {
+      label {Small, focused tools for documents, files, links, and media.}
+      xywh {28 58 780 26} align 20 labelfont 0 labelsize 14
+    }
+    Fl_Button command_palette_button {
+      label {Open command palette...}
+      xywh {1000 26 252 38} labelfont 1 labelsize 14
+    }
+    Fl_Input search_input {
+      label {Search}
+      xywh {28 112 270 34} labelfont 1 labelsize 14 textsize 14
+    }
+    Fl_Choice category_choice {
+      label {Category}
+      xywh {28 160 270 34} labelfont 1 labelsize 14 textsize 14
+    }
+    Fl_Browser capability_browser {
+      xywh {28 210 270 760} type Select labelfont 0 textsize 14
+    }
+    Fl_Tabs workspace_tabs {
+      xywh {324 108 928 852}
+    } {
+      Fl_Group detail_tab {
+        label {Capability catalog}
+        xywh {324 108 928 852}
+      } {
+        Fl_Box detail_category {
+          label {CAPABILITY}
+          xywh {350 146 870 24} align 20 labelfont 1 labelsize 12
+        }
+        Fl_Box detail_title {
+          label {Select a tool}
+          xywh {350 178 870 44} align 20 labelfont 1 labelsize 28
+        }
+        Fl_Box detail_description {
+          label {Browse the local capability catalog to see what each tool accepts and returns.}
+          xywh {350 234 870 82} align 148 labelfont 0 labelsize 16
+        }
+        Fl_Box detail_state {
+          label {Implementation status: in progress}
+          xywh {350 338 870 28} align 20 labelfont 1 labelsize 14
+        }
+        Fl_Box detail_inputs {
+          label {Inputs: }
+          xywh {350 390 870 112} align 148 labelfont 0 labelsize 14
+        }
+        Fl_Box detail_outputs {
+          label {Outputs: }
+          xywh {350 520 870 112} align 148 labelfont 0 labelsize 14
+        }
+        Fl_Box detail_permissions {
+          label {Local-first processing}
+          xywh {350 650 870 54} align 148 labelfont 0 labelsize 14
+        }
+        Fl_Button copy_id_button {
+          label {Copy capability ID}
+          xywh {350 718 188 38} labelfont 1 labelsize 14
+        }
+      }
+      Fl_Group code_reader_tab {
+        label {Universal Code Reader}
+        xywh {324 108 928 852}
+      } {
+        Fl_Box code_reader_intro {
+          label {Scan local images, PDF pages, or an explicitly captured screen region for QR codes and supported barcodes. Results stay on this device.}
+          xywh {350 146 870 32} align 148 labelfont 0 labelsize 14
+        }
+        Fl_Button code_reader_choose_button {
+          label {Choose image or PDF files...}
+          xywh {350 190 190 38} labelfont 1 labelsize 14
+        }
+        Fl_Button code_reader_clear_button {
+          label {Clear selection}
+          xywh {552 190 150 38} labelfont 0 labelsize 14
+        }
+        Fl_Button code_reader_screen_capture_button {
+          label {Capture screen region...}
+          xywh {714 190 200 38} labelfont 1 labelsize 14
+        }
+        Fl_Box code_reader_selection_count {
+          label {No files selected}
+          xywh {924 190 294 38} align 20 labelfont 0 labelsize 14
+        }
+        Fl_Multiline_Input code_reader_selection_display {
+          label {Selected files}
+          xywh {350 240 870 100} labelfont 1 labelsize 13 textsize 13
+        }
+        Fl_Check_Button code_reader_include_payload {
+          label {For this scan only: include raw decoded contents}
+          xywh {350 350 510 26} labelfont 1 labelsize 14
+        }
+        Fl_Box code_reader_privacy_warning {
+          label {Off by default. Codes may contain passwords, private links, contact details, or other sensitive data. URLs are never opened.}
+          xywh {350 380 870 38} align 148 labelfont 0 labelsize 13
+        }
+        Fl_Button code_reader_scan_button {
+          label {Scan selected files}
+          xywh {350 432 200 40} labelfont 1 labelsize 14
+        }
+        Fl_Button code_reader_cancel_button {
+          label {Cancel scan}
+          xywh {564 432 140 40} labelfont 0 labelsize 14 deactivate
+        }
+        Fl_Box code_reader_status {
+          label {Choose local images or PDFs, or capture a screen region.}
+          xywh {718 432 500 40} align 20 labelfont 0 labelsize 13
+        }
+        Fl_Button code_reader_copy_button {
+          label {Copy results}
+          xywh {350 488 150 34} labelfont 1 labelsize 13 deactivate
+        }
+        Fl_Button code_reader_export_button {
+          label {Export JSON...}
+          xywh {512 488 160 34} labelfont 1 labelsize 13 deactivate
+        }
+        Fl_Check_Button code_reader_include_export_payload {
+          label {Include decoded contents in this copy/export}
+          xywh {688 488 510 34} labelfont 0 labelsize 13
+        }
+        Fl_Text_Display code_reader_result_display {
+          label {JSON scan results}
+          xywh {350 534 870 286} labelfont 1 labelsize 13 textsize 13
+        }
+      }
+      Fl_Group code_builder_tab {
+        label {QR & Barcode Payload Builder}
+        xywh {324 108 928 852}
+      } {
+        Fl_Box code_builder_intro {
+          label {Create QR codes and product barcodes locally. Wi-Fi and contact data stay on this device.}
+          xywh {350 146 870 28} align 148 labelfont 0 labelsize 14
+        }
+        Fl_Choice code_builder_payload_type {
+          label {Payload type}
+          xywh {350 184 290 34} labelfont 1 labelsize 13 textsize 14
+        }
+        Fl_Choice code_builder_correction {
+          label {QR correction}
+          xywh {674 184 195 34} labelfont 1 labelsize 13 textsize 14
+        }
+        Fl_Choice code_builder_symbology {
+          label {Symbology}
+          xywh {903 184 317 34} labelfont 1 labelsize 13 textsize 14
+        }
+        Fl_Scroll code_builder_form_scroll {
+          xywh {350 232 870 326} type VERTICAL
+        } {
+          Fl_Group code_builder_text_group {
+            xywh {350 236 870 318}
+          } {
+            Fl_Multiline_Input code_builder_text_value {
+              label {Text payload}
+              xywh {350 246 870 252} labelfont 1 labelsize 13 textsize 14
+            }
+            Fl_Box code_builder_text_help {
+              label {Code 128 accepts printable ASCII, up to 80 characters.}
+              xywh {350 506 870 30} align 148 labelfont 0 labelsize 13
+            }
+          }
+          Fl_Group code_builder_url_group {
+            xywh {350 236 870 318}
+          } {
+            Fl_Input code_builder_url_value {
+              label {URL}
+              xywh {350 258 870 36} labelfont 1 labelsize 13 textsize 14
+            }
+            Fl_Box code_builder_url_help {
+              label {Supported URL forms: http, https, mailto, and tel.}
+              xywh {350 310 870 28} align 148 labelfont 0 labelsize 13
+            }
+          }
+          Fl_Group code_builder_contact_group {
+            xywh {350 236 870 318}
+          } {
+            Fl_Input code_builder_contact_formatted_name {
+              label {Formatted name}
+              xywh {350 246 420 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_organization {
+              label {Organization}
+              xywh {790 246 430 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_family_name {
+              label {Family name}
+              xywh {350 290 420 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_given_name {
+              label {Given name}
+              xywh {790 290 430 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_additional_name {
+              label {Additional name}
+              xywh {350 334 420 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_prefix {
+              label {Prefix}
+              xywh {790 334 430 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_suffix {
+              label {Suffix}
+              xywh {350 378 420 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_contact_url {
+              label {URL}
+              xywh {790 378 430 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Multiline_Input code_builder_contact_phones {
+              label {Phone numbers, one per line (up to 8)}
+              xywh {350 422 420 116} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Multiline_Input code_builder_contact_emails {
+              label {Email addresses, one per line (up to 8)}
+              xywh {790 422 430 116} labelfont 0 labelsize 12 textsize 13
+            }
+          }
+          Fl_Group code_builder_wifi_group {
+            xywh {350 236 870 318}
+          } {
+            Fl_Input code_builder_wifi_ssid {
+              label {Network name (SSID)}
+              xywh {350 252 870 36} labelfont 0 labelsize 13 textsize 14
+            }
+            Fl_Input code_builder_wifi_password {
+              label {Password}
+              xywh {350 300 870 36} labelfont 0 labelsize 13 textsize 14
+            }
+            Fl_Choice code_builder_wifi_authentication {
+              label {Authentication}
+              xywh {350 348 270 34} labelfont 0 labelsize 13 textsize 14
+            }
+            Fl_Check_Button code_builder_wifi_hidden {
+              label {Hidden network}
+              xywh {654 352 240 28} labelfont 0 labelsize 13
+            }
+          }
+          Fl_Group code_builder_event_group {
+            xywh {350 236 870 318}
+          } {
+            Fl_Input code_builder_event_timestamp {
+              label {Created (UTC, YYYYMMDDTHHMMSSZ)}
+              xywh {350 246 870 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_event_uid {
+              label {Event ID}
+              xywh {350 286 870 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_event_start {
+              label {Starts (UTC, YYYYMMDDTHHMMSSZ)}
+              xywh {350 326 870 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_event_end {
+              label {Ends (UTC, YYYYMMDDTHHMMSSZ)}
+              xywh {350 366 870 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_event_summary {
+              label {Summary}
+              xywh {350 406 870 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Input code_builder_event_location {
+              label {Location}
+              xywh {350 446 870 34} labelfont 0 labelsize 12 textsize 13
+            }
+            Fl_Multiline_Input code_builder_event_description {
+              label {Description}
+              xywh {350 486 870 62} labelfont 0 labelsize 12 textsize 13
+            }
+          }
+          Fl_Group code_builder_product_group {
+            xywh {350 236 870 318}
+          } {
+            Fl_Input code_builder_product_identifier {
+              label {Product identifier}
+              xywh {350 258 870 36} labelfont 1 labelsize 13 textsize 14
+            }
+            Fl_Box code_builder_product_help {
+              label {EAN-13 and UPC-A require a valid check digit. Code 128 accepts printable ASCII up to 80 characters.}
+              xywh {350 310 870 28} align 148 labelfont 0 labelsize 13
+            }
+          }
+        }
+        Fl_Box code_builder_sheet_label {
+          label {Printable sheet queue (payload values are hidden)}
+          xywh {350 570 870 22} align 148 labelfont 1 labelsize 13
+        }
+        Fl_Multiline_Input code_builder_sheet_preview {
+          xywh {350 594 870 52} labelfont 0 labelsize 12 textsize 12
+        }
+        Fl_Button code_builder_add_to_sheet_button {
+          label {Add current to sheet}
+          xywh {350 654 190 36} labelfont 1 labelsize 13
+        }
+        Fl_Button code_builder_clear_sheet_button {
+          label {Clear sheet}
+          xywh {550 654 124 36} labelfont 0 labelsize 13
+        }
+        Fl_Box code_builder_sheet_count {
+          label {0 items queued}
+          xywh {690 654 194 36} align 20 labelfont 0 labelsize 13
+        }
+        Fl_Choice code_builder_sheet_columns {
+          label {Cols}
+          xywh {900 654 140 36} labelfont 0 labelsize 12 textsize 13
+        }
+        Fl_Choice code_builder_sheet_rows {
+          label {Rows}
+          xywh {1060 654 160 36} labelfont 0 labelsize 12 textsize 13
+        }
+        Fl_Button code_builder_single_button {
+          label {Create single-symbol SVG...}
+          xywh {350 704 225 38} labelfont 1 labelsize 13
+        }
+        Fl_Button code_builder_sheet_button {
+          label {Create printable sheet SVG...}
+          xywh {586 704 250 38} labelfont 1 labelsize 13
+        }
+        Fl_Button code_builder_cancel_button {
+          label {Cancel}
+          xywh {850 704 124 38} labelfont 0 labelsize 13 deactivate
+        }
+        Fl_Box code_builder_privacy_note {
+          label {Wi-Fi passwords and contact details go only to the local CLI and chosen SVG. The JSON report omits payloads; its private temporary request file is removed after processing. No service is contacted.}
+          xywh {350 752 870 42} align 148 labelfont 0 labelsize 12
+        }
+        Fl_Box code_builder_status {
+          label {Output must be a new SVG path; existing files are never replaced.}
+          xywh {350 800 870 24} align 20 labelfont 0 labelsize 12
+        }
+        Fl_Tabs code_builder_report_tabs {
+          xywh {350 830 870 112}
+        } {
+          Fl_Group code_builder_stdout_tab {
+            label {JSON output}
+            xywh {350 830 870 112}
+          } {
+            Fl_Text_Display code_builder_result_display {
+              xywh {352 852 866 86} labelfont 1 labelsize 12 textsize 12
+            }
+          }
+          Fl_Group code_builder_stderr_tab {
+            label {Standard error}
+            xywh {350 830 870 112}
+          } {
+            Fl_Text_Display code_builder_stderr_display {
+              xywh {352 852 866 86} labelfont 1 labelsize 12 textsize 12
+            }
+          }
+        }
+      }
+      Fl_Group cli_runner_tab {
+        label {General CLI runner}
+        xywh {324 108 928 852}
+      } {
+        Fl_Box cli_runner_intro {
+          label {Run another local Nudglet command by entering its arguments as a JSON string array.}
+          xywh {350 146 870 30} align 148 labelfont 0 labelsize 14
+        }
+        Fl_Multiline_Input command_arguments_input {
+          label {CLI arguments as JSON array}
+          xywh {350 194 870 132} labelfont 1 labelsize 14 textsize 14
+        }
+        Fl_Button run_command_button {
+          label {Run local CLI operation}
+          xywh {350 346 220 40} labelfont 1 labelsize 14
+        }
+        Fl_Button cancel_command_button {
+          label {Cancel}
+          xywh {584 346 110 40} labelfont 0 labelsize 14 deactivate
+        }
+        Fl_Text_Display command_result_display {
+          label {Command output}
+          xywh {350 412 870 508} labelfont 1 labelsize 13 textsize 13
+        }
+      }
+    }
+    Fl_Box status_box {
+      label {All catalog information is stored locally.}
+      xywh {28 978 1224 24} align 20 labelfont 0 labelsize 12
+    }
+  }
+}
