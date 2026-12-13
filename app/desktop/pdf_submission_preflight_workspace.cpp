@@ -655,9 +655,12 @@ private:
         }
         for (const auto& item : properties) {
             if (!item.is_object() || item.size() > 2U || !item.contains("name") || !item["name"].is_string() ||
-                std::any_of(item.begin(), item.end(), [](const auto& entry) {
-                    return entry.key() != "name" && entry.key() != "expected_text_value";
-                }) ||
+                [&] {
+                    for (const auto& entry : item.items()) {
+                        if (entry.key() != "name" && entry.key() != "expected_text_value") return true;
+                    }
+                    return false;
+                }() ||
                 (item.contains("expected_text_value") && !item["expected_text_value"].is_string())) {
                 error = "Each required property needs a string name and optional string expected_text_value.";
                 return false;
