@@ -85,10 +85,10 @@ struct Mp4TrackState {
            bytes.substr(offset, 4U) == value;
 }
 
-template <typename T>
-void available(MediaProperty<T>& property, T value, std::string explanation = {}) {
+template <typename T, typename U>
+void available(MediaProperty<T>& property, U&& value, std::string explanation = {}) {
     property.status = MediaFieldStatus::available;
-    property.value = std::move(value);
+    property.value = T(std::forward<U>(value));
     property.explanation = std::move(explanation);
 }
 
@@ -2068,6 +2068,8 @@ struct EbmlElement {
     }
     return std::nullopt;
 }
+
+void set_unavailable_tracks(MediaCompatibilityReport& report, std::string explanation);
 
 [[nodiscard]] OperationResult<bool> parse_ebml(std::string_view bytes, MediaCompatibilityReport& report,
                                                const MediaCompatibilityOptions& options,
