@@ -347,7 +347,7 @@ private:
     chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
     chooser.filter("Images\t*.png\n*.jpg\n*.jpeg\n*.bmp\n*.tif\n*.tiff\n*.webp\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local image picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local image picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -370,7 +370,7 @@ private:
     chooser.title("Choose an installed local Tesseract language-data directory");
     chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local tessdata folder picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local tessdata folder picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -565,7 +565,7 @@ private:
         use_pack_button_->deactivate();
         details_ = new Fl_Multiline_Input(x + 454, y + 198, width - 472, 184);
         details_->readonly(1);
-        details_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        details_->wrap(1);
         details_->textsize(12);
 
         auto* cells_caption = new Fl_Box(x + 18, y + 398, 424, 24, "Detected cells — select a cell to edit");
@@ -602,7 +602,7 @@ private:
         export_preview_ = new Fl_Multiline_Input(x + 454, y + 580, width - 472,
                                                   std::max(80, height - 604));
         export_preview_->readonly(1);
-        export_preview_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        export_preview_->wrap(1);
         export_preview_->textsize(12);
         page_->end();
         parent_->end();
@@ -1235,7 +1235,7 @@ private:
         const std::string filter = std::string("Table export\t*.") + extension;
         chooser.filter(filter.c_str());
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local save dialog could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local save dialog could not open.");
             return;
         }
         const char* selected_path = chooser.filename();
