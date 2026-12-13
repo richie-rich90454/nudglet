@@ -361,6 +361,17 @@ void append_change(OpenApiContractDiffReport& report, OpenApiChangeKind kind, Op
     return result;
 }
 
+[[nodiscard]] std::set<std::string> string_set(const Json* value) {
+    std::set<std::string> result;
+    if (value == nullptr || !value->is_array()) {
+        return result;
+    }
+    for (const auto& item : *value) {
+        if (item.is_string()) result.insert(item.get<std::string>());
+    }
+    return result;
+}
+
 void compare_schema(const Json& previous, const Json& current, std::string_view location, bool request,
                     OpenApiContractDiffReport& report, std::size_t depth, std::stop_token cancellation) {
     if (previous == current) {
