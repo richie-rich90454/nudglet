@@ -5,6 +5,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/version.h>
 }
@@ -55,11 +56,60 @@ constexpr std::array<FormatProbe, 6U> kProbes{{
     {ImageFormatKind::svg, "svg", ""},
 }};
 
+[[nodiscard]] bool has_comma_list_value(const char* values, std::string_view expected) noexcept {
+    if (values == nullptr || expected.empty()) return false;
+    const std::string_view list(values);
+    std::size_t offset = 0U;
+    while (offset <= list.size()) {
+        const auto separator = list.find(',', offset);
+        const auto end = separator == std::string_view::npos ? list.size() : separator;
+        if (list.substr(offset, end - offset) == expected) return true;
+        if (separator == std::string_view::npos) break;
+        offset = separator + 1U;
+    }
+    return false;
+}
+
+[[nodiscard]] ImageFormatEngineAvailability query_iso_bmff_still_image_engine(ImageFormatKind format) {
+    ImageFormatEngineAvailability engine;
+    engine.format = format;
+    engine.engine_name = "FFmpeg ISO BMFF still-image reader";
+    engine.encoder = ImageEngineStatus::unavailable;
+    const AVInputFormat* demuxer = av_find_input_format("mov");
+    const bool container_available = demuxer != nullptr &&
+        has_comma_list_value(demuxer->name, "mov") &&
+        (format == ImageFormatKind::avif
+             ? has_comma_list_value(demuxer->extensions, "avif")
+             : (has_comma_list_value(demuxer->extensions, "heic") ||
+                has_comma_list_value(demuxer->extensions, "heif")));
+    bool codec_available = false;
+    if (format == ImageFormatKind::avif) {
+        codec_available = avcodec_find_decoder(AV_CODEC_ID_AV1) != nullptr;
+    } else {
+        constexpr std::array candidate_codecs{AV_CODEC_ID_HEVC, AV_CODEC_ID_AV1,
+                                              AV_CODEC_ID_VP9, AV_CODEC_ID_H264};
+        codec_available = std::any_of(candidate_codecs.begin(), candidate_codecs.end(), [](AVCodecID codec) {
+            return avcodec_find_decoder(codec) != nullptr;
+        });
+    }
+    engine.decoder = container_available && codec_available
+                         ? ImageEngineStatus::available : ImageEngineStatus::unavailable;
+    engine.decoder_preserves_color_profiles = false;
+    engine.explanation = container_available && codec_available
+        ? "FFmpeg exposes the matching still-image brand and at least one compatible codec. Actual first-frame decoding is attempted for this input; listed codecs do not prove every file is supported. No conversion or encoding is provided."
+        : "The linked FFmpeg build is missing the matching HEIF/AVIF still-image demuxer extension or a compatible codec; payload pixels cannot be decoded here.";
+    return engine;
+}
+
 [[nodiscard]] ImageFormatEngineAvailability query_engine(ImageFormatKind format) {
     ImageFormatEngineAvailability engine;
     engine.format = format;
     engine.engine_name = "FFmpeg";
     engine.explanation = "Runtime FFmpeg codec registry; this reports codec availability, not a Nudglet conversion operation.";
+
+    if (format == ImageFormatKind::heif || format == ImageFormatKind::avif) {
+        return query_iso_bmff_still_image_engine(format);
+    }
 
     const auto probe = std::find_if(kProbes.begin(), kProbes.end(), [format](const FormatProbe& candidate) {
         return candidate.format == format;
@@ -297,8 +347,8 @@ void register_image_format_compatibility_command(CLI::App* image_app, int& opera
         ImageFormatCompatibilityOptions options;
         options.decode_payload = true;
         for (const auto& probe : kProbes) options.engines.push_back(query_engine(probe.format));
-        // The optional HEIF and AVIF paths have distinct container and codec requirements. A
-        // generic HEVC/AV1 codec is not enough to claim support for either complete still image.
+        options.engines.push_back(query_engine(ImageFormatKind::heif));
+        options.engines.push_back(query_engine(ImageFormatKind::avif));
         const auto inspected = inspect_image_format_compatibility(*bytes, options);
         if (const auto* error = std::get_if<nudglet::OperationError>(&inspected)) {
             if (as_json) {
