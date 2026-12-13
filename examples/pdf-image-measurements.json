@@ -1,0 +1,27 @@
+{
+  "source_pdf_bytes": 100000,
+  "target_bytes": 60000,
+  "shared_fixed_bytes": 10000,
+  "pages": [
+    {
+      "page_number": 1,
+      "original_bytes": 90000,
+      "protected_page": false,
+      "fixed_non_image_bytes": 10000,
+      "vector_content_bytes": 2000,
+      "font_bytes": 1000,
+      "images": [
+        {
+          "asset_id": "page-1-image-1",
+          "original_bytes": 80000,
+          "pixel_count": 2000000,
+          "protected_image": false,
+          "options": [
+            {"option_id": "source", "output_bytes": 80000, "quality_loss": 0, "changes_content": false},
+            {"option_id": "jpeg-quality-88", "output_bytes": 40000, "quality_loss": 0.08, "changes_content": true}
+          ]
+        }
+      ]
+    }
+  ]
+}
