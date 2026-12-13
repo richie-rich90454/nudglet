@@ -1716,6 +1716,14 @@ install(TARGETS nudglet Nudglet
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+if(UNIX AND NOT APPLE)
+    install(FILES packaging/linux/org.nudglet.Nudglet.desktop
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    install(FILES packaging/linux/org.nudglet.Nudglet.svg
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+    install(FILES packaging/linux/org.nudglet.Nudglet.metainfo.xml
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
+endif()
 if(TARGET nudglet-worker-pdf)
     if(APPLE)
         install(TARGETS nudglet-worker-pdf
