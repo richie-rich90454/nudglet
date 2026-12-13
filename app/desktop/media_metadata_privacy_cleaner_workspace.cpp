@@ -214,7 +214,7 @@ read_bounded_image(const std::filesystem::path& path, std::size_t maximum_bytes,
     chooser.options(0);
     chooser.filter("JPEG and PNG images\t*.{jpg,jpeg,png}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -248,7 +248,7 @@ choose_output_file(const std::filesystem::path& source_path, metadata::MetadataM
     chooser.filter(png ? "PNG images\t*.png\nAll files\t*" : "JPEG images\t*.{jpg,jpeg}\nAll files\t*");
     chooser.preset_file(png ? "cleaned-copy.png" : "cleaned-copy.jpg");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native save picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native save picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -701,7 +701,7 @@ private:
                 Completion completion;
                 completion.kind = WorkKind::inspect;
                 try {
-                    auto input = read_bounded_image(path, maximum_bytes, token);
+                    auto input = read_bounded_image(path.value(), maximum_bytes, token);
                     if (const auto* failure = std::get_if<nudglet::OperationError>(&input)) {
                         completion.error = *failure;
                     } else {
