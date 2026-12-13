@@ -246,8 +246,9 @@ TEST_CASE("Exact Duplicate Finder desktop injects local review, pages all matche
 
     const auto visible = harness.visible_result_text();
     CHECK(visible.find("relative-group-19-copy-1.bin") != std::string::npos);
+    CHECK(visible.find("SHA-256") != std::string::npos);
     CHECK(visible.find("PRIVATE_DUPLICATE_SCAN_ROOT") == std::string::npos);
-    CHECK(visible.find("file contents are never included") != std::string::npos);
+    CHECK(visible.find("PRIVATE_FILE_CONTENT_MARKER") == std::string::npos);
 
     auto* export_button = find_widget<Fl_Button>(*harness.page, "Export JSON report");
     REQUIRE(export_button != nullptr);
