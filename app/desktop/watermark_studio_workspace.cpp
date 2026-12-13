@@ -190,7 +190,7 @@ struct Completion {
     chooser.filter(filter);
     const int result = chooser.show();
     if (result != 0) {
-        if (result < 0 || chooser.error() != 0) error = "The local file picker could not be opened.";
+        if (result < 0 || chooser.errmsg() != nullptr) error = "The local file picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -226,7 +226,7 @@ choose_multiple_images(std::size_t maximum_remaining) {
     chooser.filter("Supported still images\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
     const int result = chooser.show();
     if (result != 0) {
-        if (result < 0 || chooser.error() != 0) {
+        if (result < 0 || chooser.errmsg() != nullptr) {
             return std::string("The source image picker could not be opened.");
         }
         return std::vector<std::filesystem::path>{};
@@ -268,7 +268,7 @@ choose_multiple_images(std::size_t maximum_remaining) {
     chooser.options(0);
     const int result = chooser.show();
     if (result != 0) {
-        if (result < 0 || chooser.error() != 0) error = "The output folder picker could not be opened.";
+        if (result < 0 || chooser.errmsg() != nullptr) error = "The output folder picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -986,7 +986,7 @@ private:
     }
 
     void choose_sources() {
-        auto selected = choose_multiple_images(watermark::kWatermarkStudioMaximumBatchItems);
+        auto selected = choose_multiple_images(watermark::nudglet::diagnostics::kWatermarkStudioMaximumBatchItems);
         if (const auto* error = std::get_if<std::string>(&selected)) {
             if (!error->empty()) set_status(*error);
             return;
@@ -1232,7 +1232,7 @@ private:
                                 }
                             } else {
                                 std::vector<std::filesystem::path> output_paths;
-                                std::vector<watermark_studio_app::BatchExportFile> export_files;
+                                std::vector<nudglet::watermark_studio_app::BatchExportFile> export_files;
                                 output_paths.reserve(rendered_report.items.size());
                                 export_files.reserve(rendered_report.items.size());
                                 for (std::size_t index = 0U; index < rendered_report.items.size(); ++index) {
@@ -1246,7 +1246,7 @@ private:
                                     export_files.push_back({output_path, artifact.bytes});
                                 }
                                 publish_progress(0.75, "Writing and verifying the complete output batch...");
-                                const auto persisted = watermark_studio_app::write_batch_atomically(
+                                const auto persisted = nudglet::watermark_studio_app::write_batch_atomically(
                                     protected_inputs, export_files, token);
                                 completion.cancelled = persisted.cancelled || thread_stop.stop_requested();
                                 completion.bytes_written = persisted.bytes_written;
