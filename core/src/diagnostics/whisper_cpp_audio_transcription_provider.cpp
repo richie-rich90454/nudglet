@@ -599,7 +599,6 @@ OperationResult<AudioTranscriptionProviderResponse> WhisperCppAudioTranscription
     parameters.print_progress = false;
     parameters.print_timestamps = false;
     parameters.print_special = false;
-    parameters.print_colors = false;
     WhisperCallbacks callbacks{cancellation, &request.report_progress, false};
     parameters.progress_callback = whisper_progress;
     parameters.progress_callback_user_data = &callbacks;
