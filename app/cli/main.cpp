@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "nudglet/capabilities/capability_registry.h"
 #include "nudglet/diagnostics/binary_hex_inspector.h"
+#include "nudglet/diagnostics/visual_difference_alignment.h"
 #include "nudglet/diagnostics/batch_link_extractor.h"
 #include "nudglet/diagnostics/archive_inspector.h"
 #include "nudglet/diagnostics/archive_safety_preflight.h"
@@ -176,6 +177,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+
+using namespace nudglet::diagnostics;
+using nudglet::OperationResult;
 
 namespace {
 
@@ -387,7 +391,7 @@ read_pdf_render_artifact(const nudglet::workers::PdfiumRenderedPage& rendered) {
     using nudglet::OperationError;
     using nudglet::OperationErrorCode;
     const auto invalid = [](std::string message) -> nudglet::OperationResult<nudglet::diagnostics::DecodedRasterImage> {
-        return OperationError{OperationErrorCode::invalid_input, std::move(message)};
+        return nudglet::OperationError{nudglet::OperationErrorCode::invalid_input, std::move(message)};
     };
     if (rendered.width_pixels == 0U || rendered.height_pixels == 0U ||
         rendered.width_pixels > nudglet::diagnostics::kRasterImageDecoderMaximumDimension ||
@@ -409,15 +413,15 @@ read_pdf_render_artifact(const nudglet::workers::PdfiumRenderedPage& rendered) {
     std::error_code filesystem_error;
     const auto status = std::filesystem::symlink_status(rendered.artifact_path, filesystem_error);
     if (filesystem_error || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status)) {
-        return OperationError{OperationErrorCode::io_error, "PDFium did not produce a safe local render artifact."};
+        return nudglet::OperationError{nudglet::OperationErrorCode::io_error, "PDFium did not produce a safe local render artifact."};
     }
     const auto actual_bytes = std::filesystem::file_size(rendered.artifact_path, filesystem_error);
     if (filesystem_error || actual_bytes != expected_bytes) {
-        return OperationError{OperationErrorCode::io_error, "The PDF render artifact size did not match its metadata."};
+        return nudglet::OperationError{nudglet::OperationErrorCode::io_error, "The PDF render artifact size did not match its metadata."};
     }
 
     std::ifstream input(rendered.artifact_path, std::ios::binary);
-    if (!input) return OperationError{OperationErrorCode::io_error, "The PDF render artifact could not be opened."};
+    if (!input) return nudglet::OperationError{nudglet::OperationErrorCode::io_error, "The PDF render artifact could not be opened."};
     nudglet::diagnostics::DecodedRasterImage image;
     image.width = rendered.width_pixels;
     image.height = rendered.height_pixels;
@@ -425,7 +429,7 @@ read_pdf_render_artifact(const nudglet::workers::PdfiumRenderedPage& rendered) {
     image.rgb24.resize(expected_bytes);
     input.read(reinterpret_cast<char*>(image.rgb24.data()), static_cast<std::streamsize>(image.rgb24.size()));
     if (input.gcount() != static_cast<std::streamsize>(image.rgb24.size()) || input.peek() != std::char_traits<char>::eof()) {
-        return OperationError{OperationErrorCode::io_error, "The complete PDF render artifact could not be read."};
+        return nudglet::OperationError{nudglet::OperationErrorCode::io_error, "The complete PDF render artifact could not be read."};
     }
     return image;
 }
@@ -2276,7 +2280,7 @@ int main(int argc, char** argv) {
         ->check(CLI::Range(std::size_t{1U}, std::size_t{4U}));
     batch_run_command->add_option("--max-attempts", batch_maximum_attempts,
         "Lifetime per-item attempt limit, including prior attempts on resume (1–5).")
-        ->check(CLI::Range(std::size_t{1U}, kBatchActionQueueMaximumAttempts));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kBatchActionQueueMaximumAttempts));
     batch_run_command->add_option("--retry-backoff-ms", batch_retry_backoff_ms,
         "Bounded wait between retry-safe attempts.")
         ->check(CLI::Range(std::size_t{0U}, std::size_t{10'000U}));
@@ -3618,9 +3622,9 @@ int main(int argc, char** argv) {
     split_command->add_option("--output-dir", split_output_directory,
                                "Existing ordinary directory for new chunk files and manifest.")->required();
     split_command->add_option("--chunk-size", split_chunk_size, "Chunk size in bytes.")
-        ->check(CLI::Range(std::uint64_t{1U}, kVerifiedFileSplitterMaximumChunkBytes));
+        ->check(CLI::Range(std::uint64_t{1U}, nudglet::diagnostics::kVerifiedFileSplitterMaximumChunkBytes));
     split_command->add_option("--max-input-bytes", split_maximum_input_bytes, "Maximum input file size.")
-        ->check(CLI::Range(std::uint64_t{1U}, kVerifiedFileSplitterMaximumFileBytes));
+        ->check(CLI::Range(std::uint64_t{1U}, nudglet::diagnostics::kVerifiedFileSplitterMaximumFileBytes));
     split_command->add_flag("--json", split_json, "Write a structured split manifest summary.");
     split_command->callback([&]() {
         using namespace nudglet::diagnostics;
@@ -3661,19 +3665,19 @@ int main(int argc, char** argv) {
     std::string join_manifest_path;
     std::string join_destination_path;
     std::uint64_t join_maximum_output_bytes = 16ULL << 30U;
-    std::size_t join_maximum_chunks = kVerifiedFileSplitterMaximumChunks;
+    std::size_t join_maximum_chunks = nudglet::diagnostics::kVerifiedFileSplitterMaximumChunks;
     std::size_t join_maximum_manifest_bytes = 16U << 20U;
     bool join_json = false;
     join_command->add_option("--manifest", join_manifest_path, "Explicit verified split manifest.")->required();
     join_command->add_option("--output", join_destination_path,
                              "New destination path; existing files are never replaced.")->required();
     join_command->add_option("--max-output-bytes", join_maximum_output_bytes, "Maximum reconstructed file size.")
-        ->check(CLI::Range(std::uint64_t{1U}, kVerifiedFileSplitterMaximumFileBytes));
+        ->check(CLI::Range(std::uint64_t{1U}, nudglet::diagnostics::kVerifiedFileSplitterMaximumFileBytes));
     join_command->add_option("--max-chunks", join_maximum_chunks, "Maximum chunk count in the manifest.")
-        ->check(CLI::Range(std::size_t{1U}, kVerifiedFileSplitterMaximumChunks));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kVerifiedFileSplitterMaximumChunks));
     join_command->add_option("--max-manifest-bytes", join_maximum_manifest_bytes,
                              "Maximum manifest file size.")
-        ->check(CLI::Range(std::size_t{1U}, kVerifiedFileSplitterMaximumManifestBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kVerifiedFileSplitterMaximumManifestBytes));
     join_command->add_flag("--json", join_json, "Write a structured verification summary.");
     join_command->callback([&]() {
         using namespace nudglet::diagnostics;
@@ -3868,7 +3872,8 @@ int main(int argc, char** argv) {
         options.maximum_entry_bytes = archive_inspect_maximum_entry_bytes;
         options.maximum_expanded_bytes = archive_inspect_maximum_expanded_bytes;
         options.maximum_report_bytes = archive_inspect_maximum_report_bytes;
-        const auto& bytes = std::get<std::vector<std::byte>>(input);
+        const auto& source_bytes = std::get<std::string>(input);
+        const auto bytes = std::as_bytes(std::span<const char>(source_bytes.data(), source_bytes.size()));
         const auto result = inspect_archive(bytes, options);
         if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
             print_error(*error, archive_inspect_json);
@@ -3949,31 +3954,31 @@ int main(int argc, char** argv) {
         ->required();
     archive_preflight_command->add_option("--max-input-bytes", archive_preflight_max_input_bytes,
                                           "Maximum compressed archive input size.")
-        ->check(CLI::Range(std::size_t{1U}, kArchiveInspectorMaximumInputBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kArchiveInspectorMaximumInputBytes));
     archive_preflight_command->add_option("--max-entries", archive_preflight_max_entries,
                                           "Maximum archive entries to inspect.")
-        ->check(CLI::Range(std::size_t{1U}, kArchiveInspectorMaximumEntries));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kArchiveInspectorMaximumEntries));
     archive_preflight_command->add_option("--max-entry-bytes", archive_preflight_max_entry_bytes,
                                           "Maximum expanded size of any entry.")
-        ->check(CLI::Range(std::uint64_t{1U}, kArchiveInspectorMaximumEntryBytes));
+        ->check(CLI::Range(std::uint64_t{1U}, nudglet::diagnostics::kArchiveInspectorMaximumEntryBytes));
     archive_preflight_command->add_option("--max-expanded-bytes", archive_preflight_max_expanded_bytes,
                                           "Maximum combined expanded bytes.")
-        ->check(CLI::Range(std::uint64_t{1U}, kArchiveInspectorMaximumExpandedBytes));
+        ->check(CLI::Range(std::uint64_t{1U}, nudglet::diagnostics::kArchiveInspectorMaximumExpandedBytes));
     archive_preflight_command->add_option("--max-expansion-ratio", archive_preflight_max_expansion_ratio,
                                           "Flag expansion ratios above this value.")
         ->check(CLI::Range(1.0, 1'000'000.0));
     archive_preflight_command->add_option("--minimum-expanded-bytes", archive_preflight_minimum_expanded_bytes,
                                           "Only apply ratio warnings above this declared expanded size.")
-        ->check(CLI::Range(std::uint64_t{0U}, kArchiveInspectorMaximumExpandedBytes));
+        ->check(CLI::Range(std::uint64_t{0U}, nudglet::diagnostics::kArchiveInspectorMaximumExpandedBytes));
     archive_preflight_command->add_option("--max-findings", archive_preflight_max_findings,
                                           "Maximum retained findings.")
-        ->check(CLI::Range(std::size_t{1U}, 100'000U));
+        ->check(CLI::Range(std::size_t{1U}, std::size_t{100'000U}));
     archive_preflight_command->add_option("--max-collision-entries", archive_preflight_max_collision_entries,
                                           "Maximum entries included in the collision index.")
-        ->check(CLI::Range(std::size_t{1U}, kArchiveInspectorMaximumEntries));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kArchiveInspectorMaximumEntries));
     archive_preflight_command->add_option("--max-report-bytes", archive_preflight_max_report_bytes,
                                           "Maximum logical finding report size.")
-        ->check(CLI::Range(std::size_t{1U}, kArchiveInspectorMaximumReportBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kArchiveInspectorMaximumReportBytes));
     archive_preflight_command->add_flag("--json", archive_preflight_json, "Write a structured JSON report.");
     archive_preflight_command->callback([&]() {
         using namespace nudglet::diagnostics;
@@ -3994,7 +3999,8 @@ int main(int argc, char** argv) {
         options.maximum_findings = archive_preflight_max_findings;
         options.maximum_collision_entries = archive_preflight_max_collision_entries;
         options.maximum_report_bytes = archive_preflight_max_report_bytes;
-        const auto& bytes = std::get<std::vector<std::byte>>(input);
+        const auto& source_bytes = std::get<std::string>(input);
+        const auto bytes = std::as_bytes(std::span<const char>(source_bytes.data(), source_bytes.size()));
         const auto result = preflight_archive_safety(bytes, options);
         if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
             print_error(*error, archive_preflight_json);
@@ -4110,7 +4116,8 @@ int main(int argc, char** argv) {
         options.maximum_entry_bytes = archive_extract_maximum_entry_bytes;
         options.maximum_expanded_bytes = archive_extract_maximum_expanded_bytes;
         options.maximum_report_bytes = archive_extract_maximum_report_bytes;
-        const auto& bytes = std::get<std::vector<std::byte>>(input);
+        const auto& source_bytes = std::get<std::string>(input);
+        const auto bytes = std::as_bytes(std::span<const char>(source_bytes.data(), source_bytes.size()));
         const auto result = extract_archive_entries(bytes, archive_extract_indexes,
                                                     path_from_utf8(archive_extract_destination), options);
         if (const auto* error = std::get_if<nudglet::OperationError>(&result)) {
@@ -5118,7 +5125,7 @@ int main(int argc, char** argv) {
     double watermark_tile_gap = 0.35;
     watermark_command->add_option("--input", watermark_input_paths,
         "Explicitly selected image file; repeat for a bounded batch. Animated inputs use the first decoded frame.")
-        ->required()->expected(1, kWatermarkStudioMaximumBatchItems);
+        ->required()->expected(1, nudglet::diagnostics::kWatermarkStudioMaximumBatchItems);
     watermark_command->add_option("--output-directory", watermark_output_directory,
         "Existing directory for new watermarked outputs and PNG previews.")->required();
     watermark_command->add_option("--text", watermark_text,
@@ -5150,7 +5157,7 @@ int main(int argc, char** argv) {
         "Tiled-mark gap as a fraction of rotated mark size.")->check(CLI::Range(0.0, 4.0));
     watermark_command->callback([&]() {
         using namespace nudglet::diagnostics;
-        if (watermark_input_paths.empty() || watermark_input_paths.size() > kWatermarkStudioMaximumBatchItems ||
+        if (watermark_input_paths.empty() || watermark_input_paths.size() > nudglet::diagnostics::kWatermarkStudioMaximumBatchItems ||
             watermark_text.empty() == watermark_mark_image_path.empty()) {
             print_error({nudglet::OperationErrorCode::invalid_input,
                          "Select one or more source images and exactly one text or image watermark."}, true);
@@ -5277,7 +5284,7 @@ int main(int argc, char** argv) {
         std::vector<std::filesystem::path> preview_paths;
         output_paths.reserve(report.items.size());
         preview_paths.reserve(report.items.size());
-        std::vector<watermark_studio_app::BatchExportFile> export_files;
+        std::vector<nudglet::watermark_studio_app::BatchExportFile> export_files;
         export_files.reserve(report.items.size() * 2U);
         for (std::size_t index = 0U; index < report.items.size(); ++index) {
             auto output_path = output_directory / path_from_utf8(
@@ -5286,7 +5293,7 @@ int main(int argc, char** argv) {
                 "watermark-" + std::to_string(index + 1U) + ".preview.png");
             output_paths.push_back(output_path);
             preview_paths.push_back(preview_path);
-            if (std::holds_alternative<OperationError>(report.items[index].outcome)) continue;
+            if (std::holds_alternative<nudglet::OperationError>(report.items[index].outcome)) continue;
             const auto& artifact = std::get<WatermarkArtifact>(report.items[index].outcome);
             export_files.push_back({output_path, artifact.bytes});
             export_files.push_back({preview_path, artifact.preview_png});
@@ -5308,7 +5315,7 @@ int main(int argc, char** argv) {
             not_saved_count = report.items.size() - report.failed;
             for (std::size_t index = 0U; index < report.items.size(); ++index) {
                 const auto& item = report.items[index];
-                if (const auto* render_error = std::get_if<OperationError>(&item.outcome)) {
+                if (const auto* render_error = std::get_if<nudglet::OperationError>(&item.outcome)) {
                     results.push_back({{"id", item.id}, {"state", "failed"},
                         {"error_code", nudglet::to_string(render_error->code)},
                         {"message", render_error->message}});
@@ -5320,7 +5327,7 @@ int main(int argc, char** argv) {
                 }
             }
         } else {
-            const auto persisted = watermark_studio_app::write_batch_atomically(
+            const auto persisted = nudglet::watermark_studio_app::write_batch_atomically(
                 protected_inputs, export_files, cancellation.token());
             committed = persisted.committed;
             cancelled = persisted.cancelled;
@@ -5496,7 +5503,7 @@ int main(int argc, char** argv) {
                 {"corner_detection", suggested_corners
                     ? json{{"mode", "heuristic_suggestion"}, {"confidence", suggested_corners->confidence},
                            {"edge_support", suggested_corners->edge_support}, {"review_required", true}}
-                    : json{{"mode", "manual"}, {"review_required", true}},
+                    : json{{"mode", "manual"}, {"review_required", true}}},
                 {"perspective_corrected", rectified.metadata.perspective_corrected},
                 {"orientation_corrected", rectified.metadata.orientation_corrected},
                 {"illumination_corrected", rectified.metadata.illumination_corrected},
@@ -5596,14 +5603,14 @@ int main(int argc, char** argv) {
             const auto reference_text_file = path_from_utf8(image_difference_reference_text_path);
             const auto comparison_text_file = path_from_utf8(image_difference_comparison_text_path);
             auto read_reference = read_bounded_text_file(reference_text_file,
-                kVisualDifferenceMaximumTextBytes / 2U);
+                nudglet::diagnostics::kVisualDifferenceMaximumTextBytes / 2U);
             if (const auto* error = std::get_if<nudglet::OperationError>(&read_reference)) {
                 print_error(*error, image_difference_json);
                 operation_exit_code = 2;
                 return;
             }
             auto read_comparison = read_bounded_text_file(comparison_text_file,
-                kVisualDifferenceMaximumTextBytes / 2U);
+                nudglet::diagnostics::kVisualDifferenceMaximumTextBytes / 2U);
             if (const auto* error = std::get_if<nudglet::OperationError>(&read_comparison)) {
                 print_error(*error, image_difference_json);
                 operation_exit_code = 2;
@@ -5624,7 +5631,7 @@ int main(int argc, char** argv) {
                     const auto end = contents.find_first_of("\r\n", start);
                     lines.emplace_back(contents.data() + start,
                         end == std::string::npos ? contents.size() - start : end - start);
-                    if (lines.size() > kVisualDifferenceMaximumTextLines) return false;
+                    if (lines.size() > nudglet::diagnostics::kVisualDifferenceMaximumTextLines) return false;
                     if (end == std::string::npos) break;
                     start = end + 1U;
                     if (contents[end] == '\r' && start < contents.size() && contents[start] == '\n') ++start;
@@ -5655,7 +5662,7 @@ int main(int argc, char** argv) {
             protected_input_paths.push_back(reference_text_file);
             protected_input_paths.push_back(comparison_text_file);
         }
-        VisualDifferenceOptions options;
+        nudglet::diagnostics::VisualDifferenceOptions options;
         if (image_difference_alignment == "affine") {
             if (image_difference_affine.size() != 6U) {
                 print_error({nudglet::OperationErrorCode::invalid_input,
@@ -5664,7 +5671,7 @@ int main(int argc, char** argv) {
                 operation_exit_code = 2;
                 return;
             }
-            options.alignment_mode = VisualDifferenceAlignmentMode::supplied_affine;
+            options.alignment_mode = nudglet::diagnostics::VisualDifferenceAlignmentMode::supplied_affine;
             options.supplied_alignment = {
                 image_difference_affine[0U], image_difference_affine[1U], image_difference_affine[2U],
                 image_difference_affine[3U], image_difference_affine[4U], image_difference_affine[5U]};
@@ -5676,7 +5683,7 @@ int main(int argc, char** argv) {
                 return;
             }
             options.alignment_mode = image_difference_alignment == "translation"
-                ? VisualDifferenceAlignmentMode::estimate_translation : VisualDifferenceAlignmentMode::identity;
+                ? nudglet::diagnostics::VisualDifferenceAlignmentMode::estimate_translation : nudglet::diagnostics::VisualDifferenceAlignmentMode::identity;
         }
         options.maximum_translation_pixels = image_difference_maximum_translation;
         options.minimum_alignment_confidence = image_difference_minimum_confidence;
@@ -5770,7 +5777,7 @@ int main(int argc, char** argv) {
         "Selected PNG, JPEG, BMP, TIFF, or WebP images and optional directories.")->required()
         ->expected(1, nudglet::diagnostics::kVisualDuplicateHardMaximumImages);
     image_duplicates_command->add_option("--max-images", image_duplicates_maximum_images,
-        "Maximum selected images to analyze.")->check(CLI::Range(std::size_t{2U}, 2'000U));
+        "Maximum selected images to analyze.")->check(CLI::Range(std::size_t{2U}, std::size_t{2'000U}));
     image_duplicates_command->add_option("--likely-distance", image_duplicates_likely_distance,
         "Maximum 64-bit Hamming distance classified as a likely match.")->check(CLI::Range(0U, 64U));
     image_duplicates_command->add_option("--uncertainty-margin", image_duplicates_uncertainty_margin,
@@ -5781,7 +5788,7 @@ int main(int argc, char** argv) {
         "Maximum image-pair comparisons.")->check(CLI::Range(std::size_t{1U},
             nudglet::diagnostics::kVisualDuplicateHardMaximumPairComparisons));
     image_duplicates_command->add_option("--max-pairs", image_duplicates_maximum_pairs,
-        "Maximum candidate pairs retained.")->check(CLI::Range(std::size_t{1U}, 250'000U));
+        "Maximum candidate pairs retained.")->check(CLI::Range(std::size_t{1U}, std::size_t{250'000U}));
     image_duplicates_command->add_flag("--json", image_duplicates_json,
         "Write fingerprints, candidate pairs, and likely-only clusters as JSON.");
     image_duplicates_command->add_flag("--recursive", image_duplicates_recursive,
@@ -5808,25 +5815,25 @@ int main(int argc, char** argv) {
         std::set<std::filesystem::path> seen_paths;
         std::size_t skipped_unsupported_directory_files = 0U;
         std::size_t skipped_symbolic_links = 0U;
-        std::optional<OperationError> discovery_error;
+        std::optional<nudglet::OperationError> discovery_error;
         const auto add_regular_image = [&](const std::filesystem::path& candidate, bool require_supported_extension) {
             std::error_code error;
             const auto status = std::filesystem::symlink_status(candidate, error);
             if (error || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status)) {
-                discovery_error = OperationError{OperationErrorCode::invalid_input,
+                discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
                     "Selected image inputs must be ordinary regular files; symbolic links are not followed."};
                 return;
             }
             if (require_supported_extension && !is_supported_extension(candidate)) return;
             const auto absolute = std::filesystem::absolute(candidate, error).lexically_normal();
             if (error || absolute.empty()) {
-                discovery_error = OperationError{OperationErrorCode::invalid_input,
+                discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
                     "An image path could not be normalized."};
                 return;
             }
             if (!seen_paths.insert(absolute).second) return;
             if (selected_paths.size() >= image_duplicates_maximum_images) {
-                discovery_error = OperationError{OperationErrorCode::invalid_input,
+                discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
                     "Directory expansion exceeds --max-images; narrow the selected roots or raise the limit."};
                 return;
             }
@@ -5837,19 +5844,19 @@ int main(int argc, char** argv) {
             std::error_code error;
             const auto input_path = std::filesystem::absolute(path_from_utf8(input_text), error).lexically_normal();
             if (error || input_path.empty()) {
-                discovery_error = OperationError{OperationErrorCode::invalid_input,
+                discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
                     "A selected image path could not be resolved."};
                 break;
             }
             const auto status = std::filesystem::symlink_status(input_path, error);
             if (error || std::filesystem::is_symlink(status)) {
-                discovery_error = OperationError{OperationErrorCode::invalid_input,
+                discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
                     "Selected image paths must not be symbolic links."};
                 break;
             }
             if (std::filesystem::is_directory(status)) {
                 if (!image_duplicates_recursive) {
-                    discovery_error = OperationError{OperationErrorCode::invalid_input,
+                    discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::invalid_input,
                         "A directory was selected; add --recursive to include its supported image files."};
                     break;
                 }
@@ -5873,7 +5880,7 @@ int main(int argc, char** argv) {
                     iterator.increment(error);
                 }
                 if (error && !discovery_error) {
-                    discovery_error = OperationError{OperationErrorCode::io_error,
+                    discovery_error = nudglet::OperationError{nudglet::OperationErrorCode::io_error,
                         "A selected directory could not be traversed completely."};
                 }
             } else {
@@ -5887,7 +5894,7 @@ int main(int argc, char** argv) {
         }
         std::sort(selected_paths.begin(), selected_paths.end());
         if (selected_paths.size() < 2U || selected_paths.size() > image_duplicates_maximum_images) {
-            print_error({OperationErrorCode::invalid_input,
+            print_error({nudglet::OperationErrorCode::invalid_input,
                          "Directory expansion must select at least two supported images and stay within --max-images."}, true);
             operation_exit_code = 2;
             return;
@@ -5910,7 +5917,7 @@ int main(int argc, char** argv) {
             auto image = std::get<DecodedRasterImage>(std::move(decoded));
             const auto pixels = static_cast<std::size_t>(image.width) * image.height;
             if (pixels > kCliMaximumTotalDecodedPixels - total_decoded_pixels) {
-                print_error({OperationErrorCode::invalid_input,
+                print_error({nudglet::OperationErrorCode::invalid_input,
                              "Decoded image selection exceeds the 64-million-pixel CLI working-set limit."}, true);
                 operation_exit_code = 2;
                 return;
@@ -8846,7 +8853,7 @@ int main(int argc, char** argv) {
             options.canvas_policy = PdfGeometryCanvasPolicy::common_canvas_from_largest_page;
         } else {
             if (!pdf_geometry_canvas_width || !pdf_geometry_canvas_height) {
-                print_error({OperationErrorCode::invalid_input,
+                print_error({nudglet::OperationErrorCode::invalid_input,
                              "explicit_canvas requires both --canvas-width and --canvas-height."}, true);
                 operation_exit_code = 2;
                 return;
@@ -8857,14 +8864,14 @@ int main(int argc, char** argv) {
         }
         if (pdf_geometry_canvas_policy != "explicit_canvas" &&
             (pdf_geometry_canvas_width || pdf_geometry_canvas_height)) {
-            print_error({OperationErrorCode::invalid_input,
+            print_error({nudglet::OperationErrorCode::invalid_input,
                          "--canvas-width and --canvas-height are available only with explicit_canvas."}, true);
             operation_exit_code = 2;
             return;
         }
         const auto saved = normalize_pdf_geometry_file(path_from_utf8(pdf_geometry_input_path),
             path_from_utf8(pdf_geometry_output_path), options);
-        if (const auto* error = std::get_if<OperationError>(&saved)) {
+        if (const auto* error = std::get_if<nudglet::OperationError>(&saved)) {
             print_error(*error, true);
             operation_exit_code = 2;
             return;
@@ -9493,12 +9500,12 @@ int main(int argc, char** argv) {
                                         "Optional new UTF-8 output path; an existing path is never replaced.");
     subtitle_repair_command->add_option("--max-input-bytes", subtitle_max_input_bytes,
                                         "Maximum source file size.")
-        ->check(CLI::Range(std::size_t{1U}, kSubtitleRepairMaximumInputBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kSubtitleRepairMaximumInputBytes));
     subtitle_repair_command->add_option("--max-output-bytes", subtitle_max_output_bytes,
                                         "Maximum UTF-8 preview size.")
-        ->check(CLI::Range(std::size_t{1U}, kSubtitleRepairMaximumOutputBytes));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kSubtitleRepairMaximumOutputBytes));
     subtitle_repair_command->add_option("--max-cues", subtitle_max_cues, "Maximum parsed cue count.")
-        ->check(CLI::Range(std::size_t{1U}, kSubtitleRepairMaximumCues));
+        ->check(CLI::Range(std::size_t{1U}, nudglet::diagnostics::kSubtitleRepairMaximumCues));
     subtitle_repair_command->add_flag("--keep-cue-numbers", subtitle_keep_cue_numbers,
                                       "Preserve SRT cue numbering instead of normalizing it.");
     subtitle_repair_command->add_flag("--json", subtitle_json, "Write structured diagnostics.");
@@ -10677,14 +10684,14 @@ int main(int argc, char** argv) {
     video_frames_command->add_flag("--scene-changes", video_frames_suggest_scenes,
         "Analyze sampled frames for heuristic scene-change suggestions.");
     video_frames_command->add_option("--scene-sample-interval-ms", video_frames_scene_interval,
-        "Interval for scene-change samples.")->check(CLI::Range(std::uint64_t{1U}, 60'000U));
+        "Interval for scene-change samples.")->check(CLI::Range(std::uint64_t{1U}, std::uint64_t{60'000U}));
     video_frames_command->add_option("--scene-threshold", video_frames_scene_threshold,
         "Mean luminance difference threshold from 0 through 255.")->check(CLI::Range(0.0, 255.0));
     video_frames_command->add_option("--min-scene-gap-ms", video_frames_scene_gap,
         "Minimum spacing between suggested changes.")->check(CLI::Range(std::uint64_t{0U},
             nudglet::diagnostics::kVideoFrameHardMaximumDurationMs));
     video_frames_command->add_option("--columns", video_frames_columns,
-        "Contact sheet tile columns.")->check(CLI::Range(std::size_t{1U}, 64U));
+        "Contact sheet tile columns.")->check(CLI::Range(std::size_t{1U}, std::size_t{64U}));
     video_frames_command->add_option("--tile-width", video_frames_tile_width,
         "Contact sheet tile width in pixels.")->check(CLI::Range(std::uint32_t{16U}, 4'096U));
     video_frames_command->add_option("--tile-height", video_frames_tile_height,
@@ -10695,7 +10702,7 @@ int main(int argc, char** argv) {
         "Maximum decoded frame allocation.")->check(CLI::Range(std::size_t{1U},
             nudglet::diagnostics::kVideoFrameHardMaximumFrameBytes));
     video_frames_command->add_option("--max-total-decoded-bytes", video_frames_max_total_bytes,
-        "Maximum combined decoded frame memory.")->check(CLI::Range(std::size_t{1U}, 2U << 30U));
+        "Maximum combined decoded frame memory.")->check(CLI::Range(std::size_t{1U}, std::size_t{2U} << 30U));
     video_frames_command->add_option("--max-frames", video_frames_max_frames,
         "Maximum extracted frame count.")->check(CLI::Range(std::size_t{1U},
             nudglet::diagnostics::kVideoFrameHardMaximumFrames));
@@ -17273,7 +17280,7 @@ int main(int argc, char** argv) {
                                    "Disable heuristic phone-number redaction.");
     har_sanitize_command->callback([&]() {
         using namespace nudglet::diagnostics;
-        const auto input_error = [](nudglet::OperationError error) {
+        const auto input_error = [&](nudglet::OperationError error) {
             print_error(error, false);
             operation_exit_code = 2;
         };
