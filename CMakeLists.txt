@@ -841,6 +841,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/filename_portability_workspace_test.cpp
         tests/ai_provenance_inspector_workspace_test.cpp
         tests/image_color_profile_workspace_test.cpp
+        tests/image_format_compatibility_workspace_test.cpp
         tests/share_check_workspace_test.cpp
         app/desktop/share_check_face_detection.cpp
         tests/upload_doctor_workspace_test.cpp
