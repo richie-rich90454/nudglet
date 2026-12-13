@@ -1,0 +1,8 @@
+{
+  "profile": {
+    "profile_id": "local-text-inspection",
+    "allowed_extensions": [".md"],
+    "allowed_signatures": ["plain_text"],
+    "maximum_file_size_bytes": 33554432
+  }
+}
