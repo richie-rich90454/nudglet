@@ -48,6 +48,10 @@ TEST_CASE("Workflow Composer exposes local persistent catalog actions and replac
     CHECK(has_label(widgets, "Catalog remove"));
     CHECK(has_label(widgets, "private per-user catalog"));
     CHECK(has_label(widgets, "replacing a matching template asks first"));
+    CHECK(has_label(widgets, "021 — Image Metadata & Privacy Auditor"));
+    CHECK(has_label(widgets, "025 — ICC Color Profile Inspector"));
+    CHECK(has_label(widgets, "027 — Image Format Compatibility Doctor"));
+    CHECK(has_label(widgets, "028 — Animated Image Integrity"));
     CHECK(has_label(widgets, "061 — Link Rescue"));
     CHECK(has_label(widgets, "064 — Batch Link Extractor & Deduplicator"));
     CHECK(has_label(widgets, "067 — HAR Timeline Explorer"));
@@ -68,7 +72,7 @@ TEST_CASE("Workflow Composer exposes local persistent catalog actions and replac
 TEST_CASE("native Workflow Composer advertises the shared typed read-only adapter catalog") {
     using nudglet::workflows::WorkflowValueType;
     const auto& adapters = nudglet::workflow_adapters::registered_adapters();
-    REQUIRE(adapters.size() == 20U);
+    REQUIRE(adapters.size() == 24U);
 
     const auto find_adapter = [&](std::string_view id) -> const nudglet::workflow_adapters::Definition* {
         const auto found = std::find_if(adapters.begin(), adapters.end(), [id](const auto& adapter) {
@@ -81,6 +85,18 @@ TEST_CASE("native Workflow Composer advertises the shared typed read-only adapte
             return port.name == name && port.type == type && port.required == required;
         });
     };
+
+    for (const auto id : {"nudglet.capability.021", "nudglet.capability.025",
+                          "nudglet.capability.027", "nudglet.capability.028"}) {
+        const auto* adapter = find_adapter(id);
+        REQUIRE(adapter != nullptr);
+        CHECK(has_port(adapter->inputs, "file", WorkflowValueType::file_path, true));
+        CHECK(has_port(adapter->outputs, "report_json", WorkflowValueType::text, true));
+        CHECK(has_port(adapter->outputs, "exit_code", WorkflowValueType::number, true));
+    }
+    const auto* icc_inspector = find_adapter("nudglet.capability.025");
+    REQUIRE(icc_inspector != nullptr);
+    CHECK(has_port(icc_inspector->inputs, "expected_space", WorkflowValueType::text, false));
 
     for (const auto id : {"nudglet.capability.085", "nudglet.capability.086", "nudglet.capability.089",
                           "nudglet.capability.096"}) {
