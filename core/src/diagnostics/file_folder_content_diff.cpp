@@ -83,7 +83,7 @@ void check_cancelled(std::stop_token cancellation) {
 }
 
 [[nodiscard]] std::string percent_escape_path(std::string_view bytes) {
-    constexpr char kHexDigits[] = "0123456789ABCDEF";
+    static constexpr char kHexDigits[] = "0123456789ABCDEF";
     std::string result;
     result.reserve(bytes.size());
     const auto append_escape = [&result](unsigned char value) {
