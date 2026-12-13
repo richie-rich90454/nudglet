@@ -234,7 +234,9 @@ struct ParseFacts {
     if (count < 0 || static_cast<std::size_t>(count) > options.maximum_objects) return false;
     facts.objects = pdf.getAllObjects();
     if (facts.objects.size() > options.maximum_objects) return false;
-    facts.pages = QPDFPageDocumentHelper::get(pdf).getAllPages();
+    for (const auto& page : QPDFPageDocumentHelper::get(pdf).getAllPages()) {
+        facts.pages.push_back(page.getObjectHandle());
+    }
     if (facts.pages.empty() || facts.pages.size() > options.pdfium.maximum_pages ||
         facts.pages.size() > kTruePdfRedactionQpdfMaximumPages) {
         return false;
@@ -378,7 +380,8 @@ class QpdfSearchBudget final {
                                 depth + 1U, complete, cancellation)) return true;
         }
         try {
-            const auto stream = object.getStreamData(qpdf_dl_all);
+            QPDFObjectHandle stream_object = object;
+            const auto stream = stream_object.getStreamData(qpdf_dl_all);
             if (!stream || !budget.consume_stream(stream->getSize())) {
                 complete = false;
                 return false;
@@ -677,7 +680,8 @@ struct RgbFrame {
         const auto identity = identity_of(stream);
         if (identity.first > 0) identities.insert(identity);
         try {
-            const auto decoded = stream.getStreamData(qpdf_dl_all);
+            QPDFObjectHandle stream_object = stream;
+            const auto decoded = stream_object.getStreamData(qpdf_dl_all);
             if (!decoded || decoded->getSize() > options.maximum_decoded_stream_bytes - stream_bytes) return false;
             stream_bytes += decoded->getSize();
             const auto* data = reinterpret_cast<const std::byte*>(decoded->getBuffer());
@@ -764,7 +768,7 @@ struct RedactionPlan {
             const auto identity = identity_of(object);
             if (identity.first > 0 && !visited.insert(identity).second) return false;
         }
-        const auto dictionary = object.isStream() ? object.getDict() : object;
+        auto dictionary = object.isStream() ? object.getDict() : object;
         if (object.isStream() && dictionary.getKey("/Type").isNameAndEquals("/Metadata")) {
             std::set<ObjectIdentity> metadata_visited;
             if (object_contains(object, target, true, budget, metadata_visited, depth, complete, cancellation))
@@ -851,7 +855,7 @@ struct RedactionPlan {
             const auto identity = identity_of(object);
             if (identity.first > 0 && !visited.insert(identity).second) return false;
         }
-        const auto dictionary = object.isStream() ? object.getDict() : object;
+        auto dictionary = object.isStream() ? object.getDict() : object;
         if (dictionary.isDictionary() &&
             (dictionary.getKey("/Type").isNameAndEquals("/Filespec") ||
              !dictionary.getKey("/EF").isNull())) {
@@ -1035,7 +1039,8 @@ struct RedactionPlan {
                         const auto identity = identity_of(object);
                         if (identity.first > 0) page_asset_ids[page_index].insert(identity);
                         try {
-                            const auto data = object.getStreamData(qpdf_dl_all);
+                            QPDFObjectHandle stream_object = object;
+                            const auto data = stream_object.getStreamData(qpdf_dl_all);
                             if (!data || !budget.consume_stream(data->getSize())) {
                                 complete = false;
                                 return;
@@ -1189,7 +1194,7 @@ struct RedactionPlan {
     for (const auto& key : keys) {
         if (!retained.contains(key)) page_dict.removeKey(key);
     }
-    const auto box = QpdfObject::newArray({QpdfObject::newInteger(0), QpdfObject::newInteger(0),
+    auto box = QpdfObject::newArray({QpdfObject::newInteger(0), QpdfObject::newInteger(0),
         QpdfObject::newReal(width_points, 8), QpdfObject::newReal(height_points, 8)});
     page_dict.replaceKey("/MediaBox", box);
     page_dict.replaceKey("/CropBox", box.shallowCopy());
@@ -1213,7 +1218,7 @@ struct RedactionPlan {
     root.removeKey("/OpenAction");
     root.removeKey("/AA");
     root.removeKey("/Lang");
-    const auto names = root.getKey("/Names");
+    auto names = root.getKey("/Names");
     if (!names.isNull()) {
         if (!names.isDictionary()) return false;
         names.removeKey("/EmbeddedFiles");
@@ -1225,7 +1230,7 @@ struct RedactionPlan {
     const auto objects = pdf.getAllObjects();
     for (const auto& object : objects) {
         if (!object.isDictionary() && !object.isStream()) continue;
-        const auto dictionary = object.isStream() ? object.getDict() : object;
+        auto dictionary = object.isStream() ? object.getDict() : object;
         dictionary.removeKey("/Metadata");
         dictionary.removeKey("/AF");
         dictionary.removeKey("/EF");
@@ -1311,7 +1316,8 @@ struct RedactionPlan {
         if (cancellation.stop_requested()) return false;
         if (!object.isStream()) continue;
         try {
-            const auto data = object.getStreamData(qpdf_dl_all);
+            QPDFObjectHandle stream_object = object;
+            const auto data = stream_object.getStreamData(qpdf_dl_all);
             if (!data || data->getSize() > options.maximum_decoded_stream_bytes - stream_bytes) return false;
             stream_bytes += data->getSize();
             const auto digest = sha256_hex({reinterpret_cast<const std::byte*>(data->getBuffer()), data->getSize()});
@@ -1364,12 +1370,12 @@ struct RedactionPlan {
                            "/Outlines", "/OpenAction", "/AA", "/Lang", "/AcroForm"}) {
         if (!root.getKey(key).isNull()) return false;
     }
-    const auto names = root.getKey("/Names");
+    auto names = root.getKey("/Names");
     if (!names.isNull() && (!names.isDictionary() || !names.getKey("/EmbeddedFiles").isNull() ||
                             !names.getKey("/JavaScript").isNull())) return false;
     for (const auto& object : parsed.objects) {
         if (!object.isDictionary() && !object.isStream()) continue;
-        const auto dictionary = object.isStream() ? object.getDict() : object;
+        auto dictionary = object.isStream() ? object.getDict() : object;
         for (const auto key : {"/Metadata", "/AF", "/EF", "/AA", "/OpenAction", "/JS", "/PieceInfo", "/Lang"}) {
             if (!dictionary.getKey(key).isNull()) return false;
         }
@@ -2040,7 +2046,8 @@ OperationResult<TruePdfRedactionSurfaceEvidence> inspect_true_pdf_redaction_evid
         bool item_complete = false;
         if (root_metadata.isStream()) {
             try {
-                const auto data = root_metadata.getStreamData(qpdf_dl_all);
+                QPDFObjectHandle metadata_stream = root_metadata;
+                const auto data = metadata_stream.getStreamData(qpdf_dl_all);
                 if (data && budget.consume_stream(data->getSize()) &&
                     data->getSize() <= kPdfRedactionVerifierMaximumEvidenceRecordBytes) {
                     const auto* chars = reinterpret_cast<const char*>(data->getBuffer());
@@ -2068,7 +2075,8 @@ OperationResult<TruePdfRedactionSurfaceEvidence> inspect_true_pdf_redaction_evid
         ++metadata_expected;
         bool item_complete = true;
         try {
-            const auto data = object.getStreamData(qpdf_dl_all);
+            QPDFObjectHandle metadata_stream = object;
+            const auto data = metadata_stream.getStreamData(qpdf_dl_all);
             if (!data || !budget.consume_stream(data->getSize()) ||
                 data->getSize() > kPdfRedactionVerifierMaximumEvidenceRecordBytes) {
                 item_complete = false;
@@ -2143,7 +2151,7 @@ OperationResult<TruePdfRedactionSurfaceEvidence> inspect_true_pdf_redaction_evid
         attachments_complete = false;
     }
     for (const auto& object : parsed.objects) {
-        const auto dictionary = object.isStream() ? object.getDict() : object;
+        auto dictionary = object.isStream() ? object.getDict() : object;
         if (!dictionary.isDictionary()) continue;
         if (dictionary.getKey("/Type").isNameAndEquals("/Filespec")) {
             const auto identity = identity_of(object);
@@ -2191,7 +2199,8 @@ OperationResult<TruePdfRedactionSurfaceEvidence> inspect_true_pdf_redaction_evid
                     if (identity.first > 0 && !inspected_attachment_streams.insert(identity).second) continue;
                     bool payload_complete = false;
                     try {
-                        const auto data = embedded.getStreamData(qpdf_dl_all);
+                        QPDFObjectHandle attachment_stream = embedded;
+                        const auto data = attachment_stream.getStreamData(qpdf_dl_all);
                         if (data && budget.consume_stream(data->getSize()) && textual_attachment_subtype(embedded) &&
                             data->getSize() <= kPdfRedactionVerifierMaximumEvidenceRecordBytes) {
                             const auto* chars = reinterpret_cast<const char*>(data->getBuffer());
@@ -2254,7 +2263,8 @@ OperationResult<TruePdfRedactionSurfaceEvidence> inspect_true_pdf_redaction_evid
                 continue;
             }
             try {
-                const auto data = stream.getStreamData(qpdf_dl_all);
+                QPDFObjectHandle content_stream = stream;
+                const auto data = content_stream.getStreamData(qpdf_dl_all);
                 if (!data || !budget.consume_stream(data->getSize())) {
                     page_complete = false;
                     content_complete = false;
@@ -2337,7 +2347,8 @@ OperationResult<TruePdfRedactionSurfaceEvidence> inspect_true_pdf_redaction_evid
         int stream_render_mode = 0;
         bool stream_in_text_object = false;
         try {
-            const auto data = object.getStreamData(qpdf_dl_all);
+            QPDFObjectHandle content_stream = object;
+            const auto data = content_stream.getStreamData(qpdf_dl_all);
             if (data && budget.consume_stream(data->getSize())) {
                 const auto* chars = reinterpret_cast<const char*>(data->getBuffer());
                 item_complete = scan_pdf_content_stream(
