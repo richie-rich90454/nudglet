@@ -243,7 +243,7 @@ read_bounded_local_log(const std::filesystem::path& path, std::size_t maximum_by
     chooser.filter("Build and compiler logs\t*.{log,txt,out,err,build}\nAll files\t*");
     const int result = chooser.show();
     if (result != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not be opened.";
         return std::nullopt;
     }
     const int selected_count = chooser.count();
@@ -349,7 +349,7 @@ void make_caption(int x, int y, int width, const char* text) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
     input->maximum_size(static_cast<int>(kMaximumDetailBytes));
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     input->readonly(1);
     return input;
 }
@@ -611,7 +611,7 @@ private:
                                                std::max(100, content_height - 358));
         pasted_text_->textsize(11);
         pasted_text_->maximum_size(static_cast<int>(kDesktopMaximumInputBytes));
-        pasted_text_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        pasted_text_->wrap(1);
         pasted_text_->when(FL_WHEN_CHANGED);
         pasted_text_->callback(pasted_text_changed_callback, this);
 
