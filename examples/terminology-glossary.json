@@ -1,0 +1,20 @@
+{
+  "terms": [
+    {
+      "preferred": "email",
+      "variants": ["e-mail", "Email"],
+      "enforce_capitalization": true
+    },
+    {
+      "preferred": "user interface",
+      "variants": ["UI"]
+    }
+  ],
+  "abbreviations": [
+    {
+      "abbreviation": "API",
+      "definition": "application programming interface"
+    }
+  ],
+  "known_abbreviations": ["URL", "UTF8"]
+}
