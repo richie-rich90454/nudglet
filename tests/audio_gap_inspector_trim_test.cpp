@@ -427,7 +427,7 @@ TEST_CASE("Audio gap analysis does not enable trimming for conflicting repeated 
     const auto wave = make_conflicting_format_wave();
     const auto analysis = nudglet::diagnostics::inspect_audio_gaps(wave);
     const auto* report = std::get_if<AudioGapInspectorReport>(&analysis);
-    CHECK(report == nullptr || !report->trim_output_supported);
+    CHECK((report == nullptr || !report->trim_output_supported));
 }
 
 } // namespace
