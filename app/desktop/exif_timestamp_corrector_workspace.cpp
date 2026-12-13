@@ -349,8 +349,9 @@ read_bounded_no_follow(const std::filesystem::path& path,
 #endif
 }
 
-[[nodiscard]] bool parse_integer(const Fl_Input& input, std::int64_t& value) {
-    const char* raw = input.value();
+[[nodiscard]] bool parse_integer(const Fl_Input* input, std::int64_t& value) {
+    if (input == nullptr) return false;
+    const char* raw = input->value();
     if (raw == nullptr) return false;
     const std::string_view text(raw);
     if (text.empty()) return false;
@@ -358,8 +359,9 @@ read_bounded_no_follow(const std::filesystem::path& path,
     return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size();
 }
 
-[[nodiscard]] std::optional<int> parse_optional_offset(const Fl_Input& input, bool& valid) {
-    const char* raw = input.value();
+[[nodiscard]] std::optional<int> parse_optional_offset(const Fl_Input* input, bool& valid) {
+    if (input == nullptr) return std::nullopt;
+    const char* raw = input->value();
     if (raw == nullptr || raw[0] == '\0') return std::nullopt;
     std::int64_t parsed{};
     valid = parse_integer(input, parsed) && parsed >= -1439 && parsed <= 1439;
@@ -686,7 +688,7 @@ private:
             chooser.filter("Supported images\t*.{jpg,jpeg,tif,tiff,png,webp,JPG,JPEG,TIF,TIFF,PNG,WEBP}\nAll files\t*");
             chooser.options(Fl_Native_File_Chooser::USE_FILTER_EXT);
             if (chooser.show() != 0) {
-                if (chooser.error() != 0) set_status("The local image file chooser could not be opened.");
+                if (chooser.errmsg() != nullptr) set_status("The local image file chooser could not be opened.");
                 return;
             }
             const auto selected_count = std::max(0, chooser.count());
@@ -775,9 +777,8 @@ private:
             Fl_Native_File_Chooser chooser;
             chooser.title("Choose an existing local output folder");
             chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-            chooser.options(Fl_Native_File_Chooser::NO_CHANGE_DIR);
             if (chooser.show() != 0) {
-                if (chooser.error() != 0) set_status("The local output-folder chooser could not be opened.");
+                if (chooser.errmsg() != nullptr) set_status("The local output-folder chooser could not be opened.");
                 return;
             }
             if (chooser.filename() == nullptr) return;
