@@ -43,6 +43,15 @@
 #include <utility>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -284,7 +293,7 @@ Fl_Multiline_Input* make_multiline(int x, int y, int width, int height,
     input->textsize(13);
     input->maximum_size(static_cast<int>(maximum_bytes));
     input->readonly(read_only ? 1 : 0);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
@@ -550,9 +559,9 @@ private:
             static_cast<std::size_t>(current_selection_) < files_data_.size()) {
             files_->value(current_selection_ + 1);
         }
-        remove_button_->activate(files_data_.empty() ? 0 : 1);
-        clear_button_->activate(files_data_.empty() ? 0 : 1);
-        inspect_button_->activate(!files_data_.empty() && !busy_ ? 1 : 0);
+        set_active(remove_button_, (files_data_.empty() ? 0 : 1) != 0);
+        set_active(clear_button_, (files_data_.empty() ? 0 : 1) != 0);
+        set_active(inspect_button_, (!files_data_.empty() && !busy_ ? 1 : 0) != 0);
     }
 
     void add_files() {
@@ -564,7 +573,7 @@ private:
         chooser.options(0);
         chooser.filter("Configuration files\t*.{env,ini,toml,yaml,yml,json}\nAll files\t*");
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local file picker could not open.");
             return;
         }
         const int chosen_count = chooser.count();
@@ -686,17 +695,17 @@ private:
     void set_busy(bool busy) {
         busy_ = busy;
         const auto activate = busy ? 0 : 1;
-        add_button_->activate(activate);
-        remove_button_->activate(activate && !files_data_.empty() ? 1 : 0);
-        clear_button_->activate(activate && !files_data_.empty() ? 1 : 0);
-        files_->activate(activate);
-        path_mapping_->activate(activate && current_selection_ >= 0 ? 1 : 0);
-        format_->activate(activate && current_selection_ >= 0 ? 1 : 0);
-        environment_names_->activate(activate);
-        inventory_paths_->activate(activate);
-        inventory_complete_->activate(activate);
-        inspect_button_->activate(activate && !files_data_.empty() ? 1 : 0);
-        cancel_button_->activate(busy ? 1 : 0);
+        set_active(add_button_, (activate) != 0);
+        set_active(remove_button_, (activate && !files_data_.empty() ? 1 : 0) != 0);
+        set_active(clear_button_, (activate && !files_data_.empty() ? 1 : 0) != 0);
+        set_active(files_, (activate) != 0);
+        set_active(path_mapping_, (activate && current_selection_ >= 0 ? 1 : 0) != 0);
+        set_active(format_, (activate && current_selection_ >= 0 ? 1 : 0) != 0);
+        set_active(environment_names_, (activate) != 0);
+        set_active(inventory_paths_, (activate) != 0);
+        set_active(inventory_complete_, (activate) != 0);
+        set_active(inspect_button_, (activate && !files_data_.empty() ? 1 : 0) != 0);
+        set_active(cancel_button_, (busy ? 1 : 0) != 0);
     }
 
     void inspect() {
