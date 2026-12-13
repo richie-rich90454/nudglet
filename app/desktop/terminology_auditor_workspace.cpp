@@ -284,7 +284,7 @@ parse_glossary(std::string_view text) {
     chooser.filter(glossary ? "JSON files\t*.json\nAll files\t*" :
                               "Text files\t*.txt\nMarkdown files\t*.md\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -632,7 +632,7 @@ private:
         const auto kind = glossary ? CompletionKind::load_glossary : CompletionKind::load_text;
         const auto operation = glossary ? "Terminology glossary" : "Terminology Auditor";
         launch(kind, glossary ? "Reading the local glossary…" : "Reading the local document…",
-               [selected_path, kind, operation](std::stop_token cancellation) {
+               [selected_path, kind, operation, glossary](std::stop_token cancellation) {
                    Completion completion;
                    completion.kind = kind;
                    auto result = read_selected_file(selected_path, operation, cancellation);
