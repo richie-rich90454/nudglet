@@ -175,7 +175,8 @@ inline constexpr std::size_t kMaximumWorkerResponseBytes = 8U << 20U;
             try {
                 callback({previous, page_count});
             } catch (...) {
-                return {OperationErrorCode::internal_error, "The PDF progress callback could not complete."};
+                return OperationError{OperationErrorCode::internal_error,
+                                      "The PDF progress callback could not complete."};
             }
         }
     }
