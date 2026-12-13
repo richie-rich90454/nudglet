@@ -227,6 +227,125 @@ void add_coverage_gap(PdfRedactionVerificationReport& report, PdfRedactionSurfac
     report.coverage_gaps.push_back(std::move(gap));
 }
 
+[[nodiscard]] bool valid_attachment_source(PdfEmbeddedAttachmentSource source) noexcept {
+    return source == PdfEmbeddedAttachmentSource::name_tree ||
+           source == PdfEmbeddedAttachmentSource::file_attachment_annotation;
+}
+
+struct AttachmentInspection {
+    PdfAttachmentInventoryReport report;
+    bool was_cancelled{};
+    bool invalid_source{};
+};
+
+// Validates caller-reported attachment descriptors without reading any payload. Names are only
+// held transiently for matching and duplicate detection; they never reach the report.
+[[nodiscard]] AttachmentInspection inspect_embedded_attachments(
+    const PdfEmbeddedAttachmentInventory& inventory, const std::vector<NormalizedTarget>& targets,
+    std::stop_token cancellation) {
+    AttachmentInspection result;
+    auto& report = result.report;
+    if (!inventory.reported) {
+        return result;
+    }
+    report.attachment_count = inventory.attachments.size();
+    bool partial = !inventory.enumeration_complete || inventory.malformed_tree ||
+                   inventory.duplicate_name_keys;
+    report.malformed_tree = inventory.malformed_tree;
+    report.duplicate_name_keys = inventory.duplicate_name_keys;
+    if (inventory.name_tree_depth > kPdfRedactionVerifierMaximumAttachmentNameTreeDepth) {
+        report.name_tree_depth_exceeded = true;
+        partial = true;
+    }
+    const std::size_t entry_limit =
+        std::min(inventory.attachments.size(), kPdfRedactionVerifierMaximumAttachments);
+    std::vector<std::string> seen_names;
+    seen_names.reserve(entry_limit);
+    report.entries.reserve(entry_limit);
+    for (std::size_t index = 0U; index < inventory.attachments.size(); ++index) {
+        if (cancellation.stop_requested()) {
+            result.was_cancelled = true;
+            return result;
+        }
+        if (index >= entry_limit) {
+            report.entries_truncated = true;
+            partial = true;
+            break;
+        }
+        const auto& attachment = inventory.attachments[index];
+        if (!valid_attachment_source(attachment.source)) {
+            result.invalid_source = true;
+            return result;
+        }
+        PdfAttachmentInventoryEntry entry;
+        entry.source = attachment.source;
+        entry.declared_size = attachment.declared_size;
+        entry.stream_payload_present = attachment.stream_payload_present;
+        entry.malformed = attachment.malformed;
+        if (attachment.malformed) {
+            report.malformed_entries = true;
+            partial = true;
+        }
+        if (attachment.name.size() > kPdfRedactionVerifierMaximumAttachmentNameBytes) {
+            entry.name_over_limit = true;
+            partial = true;
+        }
+        const std::size_t filter_limit = std::min(
+            attachment.filter_names.size(), kPdfRedactionVerifierMaximumAttachmentFilterNames);
+        if (attachment.filter_names.size() > kPdfRedactionVerifierMaximumAttachmentFilterNames) {
+            entry.filter_names_truncated = true;
+            partial = true;
+        }
+        entry.filter_names.reserve(filter_limit);
+        for (std::size_t filter = 0U; filter < filter_limit; ++filter) {
+            const auto& filter_name = attachment.filter_names[filter];
+            if (filter_name.size() > kPdfRedactionVerifierMaximumAttachmentFilterNameBytes) {
+                entry.filter_names_truncated = true;
+                partial = true;
+                continue;
+            }
+            entry.filter_names.push_back(filter_name);
+        }
+        if (attachment.source == PdfEmbeddedAttachmentSource::name_tree && !attachment.name.empty()) {
+            if (std::find(seen_names.begin(), seen_names.end(), attachment.name) != seen_names.end()) {
+                report.duplicate_name_keys = true;
+                partial = true;
+            } else {
+                seen_names.push_back(attachment.name);
+            }
+        }
+        if (!entry.name_over_limit && !attachment.name.empty()) {
+            std::array<std::optional<std::string>, 3U> normalized_names;
+            for (const auto& target : targets) {
+                auto& normalized = normalized_names[mode_index(target.mode)];
+                if (!normalized) {
+                    normalized.emplace();
+                    if (!normalize_text(attachment.name, target.mode, *normalized, cancellation)) {
+                        result.was_cancelled = true;
+                        return result;
+                    }
+                }
+                const auto match =
+                    count_occurrences(*normalized, target.value, target.prefix, cancellation);
+                if (match.was_cancelled) {
+                    result.was_cancelled = true;
+                    return result;
+                }
+                if (match.count == 0U) {
+                    continue;
+                }
+                ++report.name_matched_pairs;
+                report.name_match_occurrences += match.count;
+                entry.matched_target_ids.push_back(target.id);
+            }
+        }
+        report.entries.push_back(std::move(entry));
+    }
+    report.entry_count = report.entries.size();
+    report.scan_state = partial ? PdfAttachmentScanState::partial : PdfAttachmentScanState::complete;
+    return result;
+}
+
 } // namespace
 
 OperationResult<PdfRedactionVerificationReport>
@@ -334,11 +453,20 @@ verify_pdf_redaction_evidence(const PdfRedactionVerifierInput& input,
         return invalid_input("PDF evidence and target count exceed the configured bounded match-work limit.");
     }
 
+    auto attachment_inspection = inspect_embedded_attachments(input.attachments, targets, cancellation);
+    if (attachment_inspection.was_cancelled) {
+        return cancelled();
+    }
+    if (attachment_inspection.invalid_source) {
+        return invalid_input("An embedded attachment descriptor has an unsupported source.");
+    }
+
     PdfRedactionVerificationReport report;
     report.document_id = input.document.document_id;
     report.evidence_record_count = input.evidence.size();
     report.searchable_record_count = searchable_records;
     report.evidence_bytes = evidence_bytes;
+    report.attachments = std::move(attachment_inspection.report);
     report.scope_notice = std::string(kScopeNotice);
     report.findings.reserve(std::min(options.maximum_findings, input.evidence.size()));
 
@@ -365,6 +493,16 @@ verify_pdf_redaction_evidence(const PdfRedactionVerifierInput& input,
             std::find(kRequiredSurfaces.begin(), kRequiredSurfaces.end(), surface) - kRequiredSurfaces.begin());
         if (opaque_surface[surface_index]) {
             add_coverage_gap(report, surface, PdfRedactionCoverageGapReason::opaque_evidence_present, coverage);
+        }
+        if (surface == PdfRedactionSurface::embedded_attachments && input.attachments.reported) {
+            if (report.attachments.attachment_count > 0U) {
+                add_coverage_gap(report, surface, PdfRedactionCoverageGapReason::attachment_payload_not_scanned,
+                                 coverage);
+            }
+            if (report.attachments.scan_state != PdfAttachmentScanState::complete) {
+                add_coverage_gap(report, surface, PdfRedactionCoverageGapReason::attachment_inventory_incomplete,
+                                 coverage);
+            }
         }
     }
 
@@ -411,7 +549,7 @@ verify_pdf_redaction_evidence(const PdfRedactionVerifierInput& input,
     report.matched_target_record_pairs = match_pairs;
     report.total_occurrences = occurrences;
     report.coverage_complete = report.coverage_gaps.empty();
-    if (match_pairs > 0U) {
+    if (match_pairs > 0U || report.attachments.name_matched_pairs > 0U) {
         report.status = PdfRedactionVerificationStatus::sensitive_content_found;
     } else if (report.coverage_complete) {
         report.status = PdfRedactionVerificationStatus::no_match_in_declared_complete_evidence;
@@ -505,6 +643,10 @@ std::string_view to_string(PdfRedactionCoverageGapReason reason) noexcept {
         return "page_coverage_mismatch";
     case PdfRedactionCoverageGapReason::opaque_evidence_present:
         return "opaque_evidence_present";
+    case PdfRedactionCoverageGapReason::attachment_payload_not_scanned:
+        return "attachment_payload_not_scanned";
+    case PdfRedactionCoverageGapReason::attachment_inventory_incomplete:
+        return "attachment_inventory_incomplete";
     }
     return "unknown";
 }
