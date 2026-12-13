@@ -303,7 +303,7 @@ void retain_finding(DomainHomographReport& report, DomainHomographFindingKind ki
         return;
     }
     report.findings.push_back(DomainHomographFinding{kind, confidence, label_index, code_point,
-                                                      unicode_domain_byte_offset, std::move(detail),
+                                                      unicode_domain_byte_offset, std::nullopt, std::move(detail),
                                                       std::move(explanation)});
 }
 
