@@ -445,6 +445,20 @@ struct AssignmentValue {
         {"ghr_", 20U, SecretKind::access_token},
         {"github_pat_", 20U, SecretKind::access_token},
     }};
+    struct FixedFormat {
+        std::string_view prefix;
+        std::size_t suffix_bytes;
+        SecretKind kind;
+    };
+    // These formats have stable, vendor-documented lengths. Keep them separate from
+    // minimum-length token families so a truncated or extended lookalike is not redacted.
+    constexpr std::array<FixedFormat, 5> fixed_formats{{
+        {"glpat-", 20U, SecretKind::access_token},
+        {"sk_test_", 24U, SecretKind::api_key},
+        {"sk_live_", 24U, SecretKind::api_key},
+        {"rk_test_", 24U, SecretKind::api_key},
+        {"rk_live_", 24U, SecretKind::api_key},
+    }};
 
     for (std::size_t index = 0; index < text.size(); ++index) {
         if ((index & (kCancellationCheckInterval - 1U)) == 0U && cancellation.stop_requested()) {
@@ -473,6 +487,39 @@ struct AssignmentValue {
                     return ScanStatus::too_many_matches;
                 }
                 index = end - 1U;
+                matched = true;
+                break;
+            }
+        }
+        if (matched) {
+            continue;
+        }
+
+        for (const auto& format : fixed_formats) {
+            if (!has_prefix(text, index, format.prefix)) {
+                continue;
+            }
+            const auto suffix_start = index + format.prefix.size();
+            const auto token_end = suffix_start + format.suffix_bytes;
+            if (token_end > text.size()) {
+                continue;
+            }
+            bool valid_suffix = true;
+            for (auto cursor = suffix_start; cursor < token_end; ++cursor) {
+                if ((cursor & (kCancellationCheckInterval - 1U)) == 0U && cancellation.stop_requested()) {
+                    return ScanStatus::cancelled;
+                }
+                if (!is_ascii_alphanumeric(static_cast<unsigned char>(text[cursor]))) {
+                    valid_suffix = false;
+                    break;
+                }
+            }
+            if (valid_suffix && (token_end == text.size() ||
+                                 !is_token_byte(static_cast<unsigned char>(text[token_end])))) {
+                if (!add_candidate(candidates, index, token_end, format.kind)) {
+                    return ScanStatus::too_many_matches;
+                }
+                index = token_end - 1U;
                 matched = true;
                 break;
             }
