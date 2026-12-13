@@ -287,7 +287,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter(filter);
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file dialog could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local file dialog could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
