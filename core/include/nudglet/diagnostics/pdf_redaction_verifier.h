@@ -109,6 +109,10 @@ struct PdfEmbeddedAttachment {
     bool stream_payload_present{};
     // Declared /Filter names of the embedded file stream, in stream order.
     std::vector<std::string> filter_names;
+    // True when the attachment name exceeded the verifier's name bound and was not retained.
+    bool name_over_limit{};
+    // True when one or more filter names were omitted because they exceeded a verifier bound.
+    bool filter_names_truncated{};
     // True when the file specification or its stream dictionary could not be fully parsed.
     bool malformed{};
 };
