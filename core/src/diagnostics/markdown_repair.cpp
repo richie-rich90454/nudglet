@@ -455,91 +455,122 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                     break;
                 }
             }
-            const auto end = closing == lines.size() ? lines.size() : closing + 1U;
-            std::vector<std::pair<std::string, std::size_t>> keys;
-            keys.reserve(std::min(closing - 1U, std::size_t{4'096U}));
-            for (std::size_t index = 1; index < closing; ++index) {
-                if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
-                    return OperationError{OperationErrorCode::cancelled,
-                                          "The Markdown repair preview was cancelled."};
-                }
-                auto raw_content = std::string_view(lines[index].text);
-                std::size_t indentation = 0;
-                while (indentation < raw_content.size() && ascii_space(raw_content[indentation])) {
-                    ++indentation;
-                }
-                if (indentation != 0U) {
-                    continue;
-                }
-                const auto content = trim(raw_content);
-                if (content.empty() || content.front() == '#') {
-                    continue;
-                }
-                if (content.front() == '-' || content.front() == '{' || content.front() == '[') {
-                    continue;
-                }
-                const auto colon = content.find(':');
-                if (colon == std::string_view::npos || colon == 0U ||
-                    (colon + 1U < content.size() && content[colon + 1U] != ' ' &&
-                     content[colon + 1U] != '\t')) {
-                    add_finding(
-                        MarkdownFindingKind::invalid_front_matter, index, lines[index].text.size(), false,
-                        "This front-matter line does not look like a valid top-level YAML key/value pair; "
-                        "review it with a YAML parser.");
-                    continue;
-                }
-                keys.emplace_back(std::string(trim(content.substr(0, colon))), index);
-            }
-            std::sort(keys.begin(), keys.end(), [](const auto& left, const auto& right) {
-                if (left.first != right.first) {
-                    return left.first < right.first;
-                }
-                return left.second < right.second;
-            });
-            if (cancellation.stop_requested()) {
-                return OperationError{OperationErrorCode::cancelled,
-                                      "The Markdown repair preview was cancelled."};
-            }
-            for (std::size_t index = 1; index < keys.size(); ++index) {
-                if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
-                    return OperationError{OperationErrorCode::cancelled,
-                                          "The Markdown repair preview was cancelled."};
-                }
-                if (keys[index - 1U].first == keys[index].first) {
-                    add_finding(MarkdownFindingKind::invalid_front_matter, keys[index].second,
-                                keys[index].first.size(), false,
-                                "This top-level front-matter key is duplicated; choose which value to keep.");
-                }
-            }
-            for (std::size_t index = 0; index < end; ++index) {
-                protected_line[index] = true;
-            }
+            // An unclosed horizontal rule at the start of a document is valid Markdown. Only
+            // infer an unclosed front-matter block when its contents contain a top-level
+            // key/value pair, which is the format this conservative validator supports.
+            // This prevents ordinary prose or a list after a horizontal rule from being
+            // swallowed into metadata and receiving a synthetic closing delimiter.
+            bool has_top_level_key_value = false;
             if (closing == lines.size()) {
-                const bool repaired = options.apply_repairs;
-                add_finding(MarkdownFindingKind::invalid_front_matter, 0U, lines.front().text.size(),
-                            repaired,
-                            "The opening front-matter delimiter has no closing delimiter; a closing --- was "
-                            "added to the preview.");
-                if (repaired) {
-                    const auto ending = preferred_ending(lines);
-                    const auto growth = 3U + ending.size();
-                    if (!can_grow_preview(growth)) {
-                        return output_limit_error();
+                for (std::size_t index = 1; index < lines.size(); ++index) {
+                    if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                        return OperationError{OperationErrorCode::cancelled,
+                                              "The Markdown repair preview was cancelled."};
                     }
-                    preview_bytes += growth;
-                    if (!lines.empty() && !lines.back().ending.empty()) {
-                        lines.push_back(Line{"---", ending, text.size()});
-                    } else {
-                        if (!lines.empty()) {
-                            lines.back().ending = ending;
-                        }
-                        lines.push_back(Line{"---", "", text.size()});
+                    const auto content = std::string_view(lines[index].text);
+                    if (!content.empty() && (content.front() == ' ' || content.front() == '\t')) {
+                        continue;
                     }
-                    protected_line.push_back(true);
+                    const auto value = trim(content);
+                    if (value.empty() || value.front() == '#') {
+                        continue;
+                    }
+                    const auto colon = value.find(':');
+                    if (colon != std::string_view::npos && colon != 0U &&
+                        (colon + 1U == value.size() || value[colon + 1U] == ' ' ||
+                         value[colon + 1U] == '\t')) {
+                        has_top_level_key_value = true;
+                        break;
+                    }
                 }
-                front_matter_end = lines.size();
-            } else {
-                front_matter_end = end;
+            }
+            if (closing != lines.size() || has_top_level_key_value) {
+                const auto end = closing == lines.size() ? lines.size() : closing + 1U;
+                std::vector<std::pair<std::string, std::size_t>> keys;
+                keys.reserve(std::min(closing - 1U, std::size_t{4'096U}));
+                for (std::size_t index = 1; index < closing; ++index) {
+                    if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                        return OperationError{OperationErrorCode::cancelled,
+                                              "The Markdown repair preview was cancelled."};
+                    }
+                    auto raw_content = std::string_view(lines[index].text);
+                    std::size_t indentation = 0;
+                    while (indentation < raw_content.size() && ascii_space(raw_content[indentation])) {
+                        ++indentation;
+                    }
+                    if (indentation != 0U) {
+                        continue;
+                    }
+                    const auto content = trim(raw_content);
+                    if (content.empty() || content.front() == '#') {
+                        continue;
+                    }
+                    if (content.front() == '-' || content.front() == '{' || content.front() == '[') {
+                        continue;
+                    }
+                    const auto colon = content.find(':');
+                    if (colon == std::string_view::npos || colon == 0U ||
+                        (colon + 1U < content.size() && content[colon + 1U] != ' ' &&
+                         content[colon + 1U] != '\t')) {
+                        add_finding(
+                            MarkdownFindingKind::invalid_front_matter, index, lines[index].text.size(), false,
+                            "This front-matter line does not look like a valid top-level YAML key/value pair; "
+                            "review it with a YAML parser.");
+                        continue;
+                    }
+                    keys.emplace_back(std::string(trim(content.substr(0, colon))), index);
+                }
+                std::sort(keys.begin(), keys.end(), [](const auto& left, const auto& right) {
+                    if (left.first != right.first) {
+                        return left.first < right.first;
+                    }
+                    return left.second < right.second;
+                });
+                if (cancellation.stop_requested()) {
+                    return OperationError{OperationErrorCode::cancelled,
+                                          "The Markdown repair preview was cancelled."};
+                }
+                for (std::size_t index = 1; index < keys.size(); ++index) {
+                    if ((index & 0x3FFU) == 0U && cancellation.stop_requested()) {
+                        return OperationError{OperationErrorCode::cancelled,
+                                              "The Markdown repair preview was cancelled."};
+                    }
+                    if (keys[index - 1U].first == keys[index].first) {
+                        add_finding(MarkdownFindingKind::invalid_front_matter, keys[index].second,
+                                    keys[index].first.size(), false,
+                                    "This top-level front-matter key is duplicated; choose which value to keep.");
+                    }
+                }
+                for (std::size_t index = 0; index < end; ++index) {
+                    protected_line[index] = true;
+                }
+                if (closing == lines.size()) {
+                    const bool repaired = options.apply_repairs;
+                    add_finding(MarkdownFindingKind::invalid_front_matter, 0U, lines.front().text.size(),
+                                repaired,
+                                "The opening front-matter delimiter has no closing delimiter; a closing --- was "
+                                "added to the preview.");
+                    if (repaired) {
+                        const auto ending = preferred_ending(lines);
+                        const auto growth = 3U + ending.size();
+                        if (!can_grow_preview(growth)) {
+                            return output_limit_error();
+                        }
+                        preview_bytes += growth;
+                        if (!lines.empty() && !lines.back().ending.empty()) {
+                            lines.push_back(Line{"---", ending, text.size()});
+                        } else {
+                            if (!lines.empty()) {
+                                lines.back().ending = ending;
+                            }
+                            lines.push_back(Line{"---", "", text.size()});
+                        }
+                        protected_line.push_back(true);
+                    }
+                    front_matter_end = lines.size();
+                } else {
+                    front_matter_end = end;
+                }
             }
         }
     }
@@ -785,14 +816,21 @@ repair_markdown(std::string_view text, const MarkdownRepairOptions& options, std
                     character += run.length - 1U;
                     ++current_line_tick_run;
                 }
-            } else if (inline_code_ticks == 0U && line.text[character] == '\\' &&
-                       character + 1U < line.text.size() && !ascii_punctuation(line.text[character + 1U])) {
-                add_finding(
-                    MarkdownFindingKind::escaping, index, 2U, false,
-                    "This backslash escape is not followed by ASCII punctuation and may be accidental.");
-                ++character;
             } else if (line.text[character] == '\\') {
-                ++character;
+                const auto run_start = character;
+                while (character < line.text.size() && line.text[character] == '\\') {
+                    ++character;
+                }
+                const auto run_length = character - run_start;
+                if (inline_code_ticks == 0U && character < line.text.size() &&
+                    (run_length & 1U) != 0U &&
+                    !ascii_punctuation(line.text[character])) {
+                    add_finding(
+                        MarkdownFindingKind::escaping, index, run_length + 1U, false,
+                        "An unpaired backslash before a non-punctuation character is literal in Markdown and "
+                        "may be accidental; review it without changing the source automatically.");
+                }
+                --character;
             }
         }
         if (trim(line.text).empty()) {
