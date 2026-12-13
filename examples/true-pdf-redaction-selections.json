@@ -1,0 +1,12 @@
+{
+  "selections": [
+    {
+      "id": "selection-1",
+      "selector_evidence_id": "reviewed-target-1",
+      "kind": "text",
+      "selector_value": "Example confidential phrase",
+      "page_number": 1
+    }
+  ],
+  "acknowledge_signature_invalidation": false
+}
