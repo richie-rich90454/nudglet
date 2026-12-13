@@ -131,8 +131,10 @@ class BoundedQpdfTextPipeline final : public Pipeline {
     wipe_string(output);
     if (!stream.isStream() || maximum_bytes == 0U) return false;
     BoundedQpdfTextPipeline pipeline(maximum_bytes);
+    QPDFObjectHandle decoded_stream = stream;
     try {
-        const bool decoded = stream.pipeStreamData(&pipeline, nullptr, 0, qpdf_dl_generalized, true, false);
+        const bool decoded =
+            decoded_stream.pipeStreamData(&pipeline, nullptr, 0, qpdf_dl_generalized, true, false);
         pipeline.finish();
         if (!decoded || pipeline.overflowed()) return false;
         output = pipeline.take_output();
