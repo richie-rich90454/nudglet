@@ -72,7 +72,7 @@ OperationResult<std::string> add_quick_shelf_item(QuickCaptureShelf& shelf, Quic
                                                    std::filesystem::path::string_type::npos)
             return invalid("File and image items require a non-empty local path reference.");
     } else {
-        const auto* text = std::get_if<std::string>(&request.payload);
+        auto* text = std::get_if<std::string>(&request.payload);
         if (text == nullptr || text->empty() || text->size() > kQuickShelfMaximumTextBytesPerItem ||
             text->find('\0') != std::string::npos)
             return invalid("Text, URL, and operation-result items require bounded non-empty text.");
