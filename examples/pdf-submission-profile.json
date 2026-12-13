@@ -1,0 +1,13 @@
+{
+  "profile": {
+    "profile_id": "generic-submission",
+    "minimum_page_count": 1,
+    "maximum_page_count": 500,
+    "allowed_orientations": ["portrait", "landscape"],
+    "allowed_pdf_versions": ["1.4", "1.5", "1.6", "1.7", "2.0"],
+    "required_info_properties": [
+      { "name": "Title" }
+    ],
+    "signature_policy": "unrestricted"
+  }
+}
