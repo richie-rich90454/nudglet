@@ -353,7 +353,7 @@ struct AttachmentWalk {
             was_cancelled = true;
             return false;
         }
-        const auto annots = pages[page_index].getKey("/Annots");
+        const auto annots = pages[page_index].getObjectHandle().getKey("/Annots");
         if (annots.isNull()) continue;
         if (!annots.isArray()) {
             inventory.malformed_tree = true;
@@ -562,7 +562,7 @@ OperationResult<PdfRedactionPdfBackendReport> verify_pdf_file_redaction_evidence
     const auto valid_targets = verify_pdf_redaction_evidence(target_validation, {}, cancellation);
     if (const auto* error = std::get_if<OperationError>(&valid_targets)) return *error;
 
-    PdfiumWorkerClientOptions pdfium_options = options.pdfium;
+    nudglet::workers::PdfiumWorkerClientOptions pdfium_options = options.pdfium;
     pdfium_options.maximum_pages = static_cast<std::uint32_t>(
         std::min<std::size_t>(pdfium_options.maximum_pages, options.maximum_pages));
     pdfium_options.maximum_text_bytes = std::min(pdfium_options.maximum_text_bytes,
@@ -576,7 +576,7 @@ OperationResult<PdfRedactionPdfBackendReport> verify_pdf_file_redaction_evidence
     qpdf_options.pdfium.maximum_pages = static_cast<std::uint32_t>(
         std::min<std::size_t>({qpdf_options.pdfium.maximum_pages, options.maximum_pages,
                                kTruePdfRedactionQpdfMaximumPages}));
-    PdfiumWorkerClient default_pdfium(pdfium_options);
+    nudglet::workers::PdfiumWorkerClient default_pdfium(pdfium_options);
     const auto inspect = [&](const std::filesystem::path& path, std::string id, std::stop_token stop) {
         if (provider != nullptr && provider->inspect) return provider->inspect(path, std::move(id), stop);
         return default_pdfium.inspect_document(path, std::move(id), stop);
