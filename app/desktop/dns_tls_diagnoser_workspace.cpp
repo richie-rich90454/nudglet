@@ -114,7 +114,7 @@ void make_caption(int x, int y, int width, const char* text) {
 [[nodiscard]] Fl_Multiline_Input* make_readonly_text(int x, int y, int width, int height) {
     auto* input = new Fl_Multiline_Input(x, y, width, height);
     input->textsize(11);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     input->readonly(1);
     return input;
 }
