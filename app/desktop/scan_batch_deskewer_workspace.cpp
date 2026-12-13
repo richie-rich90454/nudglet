@@ -233,7 +233,7 @@ using ExportPageResult = ScanBatchPagePublishResult;
     chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
     chooser.options(0);
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local output-folder picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local output-folder picker could not be opened.";
         return std::nullopt;
     }
     const char* raw = chooser.filename();
@@ -640,7 +640,7 @@ private:
         chooser.options(0);
         chooser.filter("Supported raster images\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local image picker could not be opened.");
+            if (chooser.errmsg() != nullptr) set_status("The local image picker could not be opened.");
             return;
         }
         const int count = chooser.count();
