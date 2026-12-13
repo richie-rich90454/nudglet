@@ -40,7 +40,7 @@ Recent completed source lanes include:
 
 The Table Rescue lane was committed one file at a time in commits `151f0a4`, `c52f399`, `a563b7d`, `0f0f1af`, and `3632b01`. Those commits contain source, focused coverage, desktop wiring, and tracker updates. This records authored work only; no tests or builds were run for that lane.
 
-The near-duplicate/PDF lane's latest changes and focused test sources are in the shared worktree. Check exact paths and commit state before editing or committing them. Other in-progress source may touch shared files such as `app/cli/main.cpp`, `CMakeLists.txt`, `app/desktop/main.cpp`, and the capability registry; assign a single integration owner for those files.
+The #12 PDF-quality lane was committed one file at a time in `f3381e0`, `281cc8f`, `a6bfd1e`, `11f64cb`, `68041ed`, `c428bdb`, `edc0792`, and `d25a1ed`. It includes the backend API/implementation, CLI and desktop integration, focused authored coverage, and guide. These commits record source only; no tests or builds were run. Other in-progress source may touch shared files such as `app/cli/main.cpp`, `CMakeLists.txt`, `app/desktop/main.cpp`, and the capability registry; assign a single integration owner for those files.
 
 ## Work still required
 
