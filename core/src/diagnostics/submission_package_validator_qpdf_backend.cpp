@@ -506,7 +506,8 @@ void inspect_attachment_content(const std::string& name, const QpdfObject& file_
     std::vector<SubmissionPageSize> sizes;
     sizes.reserve(pages.size());
     for (const auto& page : pages) {
-        const auto media_box = page.getMediaBox();
+        auto page_helper = page;
+        const auto media_box = page_helper.getMediaBox();
         if (!media_box.isArray() || media_box.getArrayNItems() != 4) return false;
         std::array<double, 4U> coordinates{};
         for (int index = 0; index < 4; ++index) {
