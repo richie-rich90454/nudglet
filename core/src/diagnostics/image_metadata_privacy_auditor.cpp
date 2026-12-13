@@ -111,6 +111,16 @@ struct XmpSourceRange {
     bool whole_source_block{};
 };
 
+[[nodiscard]] bool parse_tiff_metadata(AuditState& state, std::size_t base, std::size_t length,
+                                       std::vector<FindingDraft>& findings);
+[[nodiscard]] bool scan_xmp(AuditState& state, std::string_view xml, std::size_t absolute_offset,
+                            std::vector<FindingDraft>& findings,
+                            std::vector<std::string>* extended_xmp_references = nullptr,
+                            std::span<const XmpSourceRange> source_ranges = {});
+[[nodiscard]] bool mark_xmp_uninspected(AuditState& state, std::vector<FindingDraft>& findings,
+                                        std::size_t absolute_offset, std::size_t byte_count,
+                                        std::string_view limitation);
+
 struct ExtendedXmpChunk {
     std::string guid;
     std::uint32_t full_length{};
@@ -1341,8 +1351,8 @@ void append_standalone_tiff_report(AuditState& state, const std::vector<FindingD
 
 [[nodiscard]] bool scan_xmp(AuditState& state, std::string_view xml, std::size_t absolute_offset,
                             std::vector<FindingDraft>& findings,
-                            std::vector<std::string>* extended_xmp_references = nullptr,
-                            std::span<const XmpSourceRange> source_ranges = {}) {
+                            std::vector<std::string>* extended_xmp_references,
+                            std::span<const XmpSourceRange> source_ranges) {
     struct Property {
         std::string_view name;
         ImageMetadataField field;
@@ -2291,7 +2301,8 @@ audit_image_metadata_privacy(std::span<const std::byte> input,
     if (selection.timestamps) selected_categories |= kTimestamp;
     if (selection.editing_software) selected_categories |= kSoftware;
     if (selection.comments_and_authorship) selected_categories |= kComments;
-    AuditState state{input, options, cancellation, report, {}, {}, std::nullopt, selected_categories,
+    AuditState state{input,     options,   cancellation, report, {}, {}, std::nullopt, {},
+                     {},        {},        selected_categories,
                      selected_categories != 0U || selection.all_supported_metadata};
 
     bool parsed{};
