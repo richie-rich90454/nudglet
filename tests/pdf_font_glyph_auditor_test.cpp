@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <iomanip>
 #include <span>
 #include <sstream>
@@ -22,9 +23,11 @@ using nudglet::OperationResult;
 using nudglet::diagnostics::PdfFontAuditorOptions;
 using nudglet::diagnostics::PdfFontAuditorReport;
 using nudglet::diagnostics::PdfFontGlyphCoverageStatus;
+using nudglet::diagnostics::PdfFontPageText;
 using nudglet::diagnostics::PdfFontProgramStatus;
 using nudglet::diagnostics::PdfFontSubstitutionRisk;
 using nudglet::diagnostics::PdfFontTextExtractionStatus;
+using nudglet::diagnostics::PdfFontTextProvider;
 using nudglet::diagnostics::PdfFontUnicodeMapStatus;
 using nudglet::diagnostics::inspect_pdf_fonts;
 
@@ -102,6 +105,34 @@ std::vector<std::byte> single_font_pdf(std::string_view font_dictionary) {
         std::string(font_dictionary)}));
 }
 
+std::vector<std::byte> two_font_pdf() {
+    return bytes_of(pdf_of({
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /Resources 4 0 R >>",
+        "<< /Font << /F1 5 0 R /F2 6 0 R >> >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}));
+}
+
+std::vector<std::byte> two_page_pdf() {
+    return bytes_of(pdf_of({
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /Resources 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /Resources 5 0 R >>",
+        "<< /Font << /F1 6 0 R >> >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"}));
+}
+
+PdfFontTextProvider provider_returning(std::string text) {
+    PdfFontTextProvider provider;
+    provider.extract_page_text = [text = std::move(text)](std::uint32_t, std::stop_token) {
+        return OperationResult<PdfFontPageText>(PdfFontPageText{text, false});
+    };
+    return provider;
+}
+
 TEST_CASE("PDF font auditor reports embedded and subset-prefix evidence without claiming glyph coverage") {
     const auto pdf = nested_font_pdf();
     const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf)));
@@ -134,6 +165,9 @@ TEST_CASE("PDF font auditor reports embedded and subset-prefix evidence without 
     CHECK(form_font.unicode_map_status == PdfFontUnicodeMapStatus::absent);
     CHECK(report.font_uses_with_embedded_programs == 1U);
     CHECK(report.font_uses_without_embedded_program_references == 1U);
+    CHECK_FALSE(report.text_extraction_available);
+    CHECK_FALSE(report.text_extraction_complete);
+    CHECK(report.page_text_evidence.empty());
     CHECK_FALSE(report.character_extraction_performed);
     CHECK_FALSE(report.unsupported_glyph_detection_performed);
     CHECK_FALSE(report.unicode_map_contents_validated);
@@ -189,10 +223,155 @@ TEST_CASE("PDF font auditor rejects invalid bounds and observes an already reque
     const auto invalid = inspect_pdf_fonts(std::span<const std::byte>(pdf), invalid_options);
     CHECK(error_of(invalid).code == OperationErrorCode::invalid_input);
 
+    PdfFontAuditorOptions invalid_text_options;
+    invalid_text_options.maximum_text_bytes = 0U;
+    const auto invalid_text = inspect_pdf_fonts(std::span<const std::byte>(pdf), invalid_text_options);
+    CHECK(error_of(invalid_text).code == OperationErrorCode::invalid_input);
+
     std::stop_source stop;
     stop.request_stop();
     const auto stopped = inspect_pdf_fonts(std::span<const std::byte>(pdf), {}, stop.get_token());
     CHECK(error_of(stopped).code == OperationErrorCode::cancelled);
+}
+
+TEST_CASE("PDF font auditor attributes sole-font page text and never retains it") {
+    const auto pdf = single_font_pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    auto provider = provider_returning("Hello, world");
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+
+    const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf), options));
+
+    CHECK(report.text_extraction_available);
+    CHECK(report.text_extraction_complete);
+    CHECK(report.character_extraction_performed);
+    CHECK(report.text_pages_attempted == 1U);
+    CHECK(report.text_pages_with_extractable_text == 1U);
+    CHECK(report.text_pages_without_extractable_text == 0U);
+    CHECK(report.extracted_character_count == 12U);
+    CHECK(report.unusable_code_point_count == 0U);
+    REQUIRE(report.page_text_evidence.size() == 1U);
+    CHECK(report.page_text_evidence[0].font_resource_uses == 1U);
+    CHECK(report.page_text_evidence[0].text_obtained);
+    REQUIRE(report.font_uses.size() == 1U);
+    CHECK(report.font_uses[0].text_extraction ==
+          PdfFontTextExtractionStatus::extractable_text_attributed_by_page_exclusivity);
+    CHECK(report.font_uses[0].attributed_extracted_characters == 12U);
+    CHECK(report.font_uses_with_attributed_text == 1U);
+    for (const auto& finding : report.findings) {
+        CHECK(finding.message.find("Hello") == std::string::npos);
+    }
+}
+
+TEST_CASE("PDF font auditor leaves shared page text unattributed across font resources") {
+    const auto pdf = two_font_pdf();
+    auto provider = provider_returning("Hi");
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+
+    const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf), options));
+
+    REQUIRE(report.font_uses.size() == 2U);
+    for (const auto& use : report.font_uses) {
+        CHECK(use.text_extraction == PdfFontTextExtractionStatus::text_present_but_unattributed);
+        CHECK(use.attributed_extracted_characters == 0U);
+    }
+    CHECK(report.font_uses_with_unattributed_text == 2U);
+    CHECK(report.font_uses_with_attributed_text == 0U);
+    CHECK(report.extracted_character_count == 2U);
+}
+
+TEST_CASE("PDF font auditor reports pages with no extractable text as evidence, not glyph proof") {
+    const auto pdf = single_font_pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    auto provider = provider_returning("");
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+
+    const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf), options));
+
+    REQUIRE(report.font_uses.size() == 1U);
+    CHECK(report.font_uses[0].text_extraction ==
+          PdfFontTextExtractionStatus::no_extractable_text_observed);
+    CHECK(report.text_pages_without_extractable_text == 1U);
+    CHECK(report.font_uses_without_extractable_text == 1U);
+    CHECK(report.extracted_character_count == 0U);
+}
+
+TEST_CASE("PDF font auditor counts replacement, NUL, and invalid UTF-8 without storing text") {
+    const auto pdf = single_font_pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    std::string text;
+    text.push_back('A');
+    text.append("\xEF\xBF\xBD", 3); // U+FFFD replacement character.
+    text.push_back('\0');
+    text.push_back(static_cast<char>(0xFF)); // Invalid UTF-8 lead byte.
+    text.push_back('B');
+    auto provider = provider_returning(std::move(text));
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+
+    const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf), options));
+
+    CHECK(report.extracted_character_count == 4U);
+    CHECK(report.unusable_code_point_count == 3U);
+    bool unusable_finding = false;
+    for (const auto& finding : report.findings) {
+        if (finding.kind == nudglet::diagnostics::PdfFontAuditorFindingKind::unusable_unicode_mapping_observed) {
+            unusable_finding = true;
+        }
+    }
+    CHECK(unusable_finding);
+}
+
+TEST_CASE("PDF font auditor records provider failure per page and keeps the report usable") {
+    const auto pdf = single_font_pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    PdfFontTextProvider provider;
+    provider.extract_page_text = [](std::uint32_t, std::stop_token) -> OperationResult<PdfFontPageText> {
+        return OperationError{OperationErrorCode::io_error, "The worker is unavailable."};
+    };
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+
+    const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf), options));
+
+    CHECK(report.text_pages_failed == 1U);
+    CHECK_FALSE(report.text_extraction_complete);
+    REQUIRE(report.font_uses.size() == 1U);
+    CHECK(report.font_uses[0].text_extraction == PdfFontTextExtractionStatus::provider_failed);
+    CHECK(report.font_uses_with_failed_text_extraction == 1U);
+    CHECK(report.parsing_completed);
+}
+
+TEST_CASE("PDF font auditor bounds page text and reports skipped pages") {
+    const auto pdf = two_page_pdf();
+    auto provider = provider_returning("abcdef");
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+    options.maximum_text_bytes = 3U;
+
+    const auto report = report_of(inspect_pdf_fonts(std::span<const std::byte>(pdf), options));
+
+    CHECK(report.text_pages_attempted == 1U);
+    CHECK(report.text_pages_skipped_due_to_limit == 1U);
+    CHECK(report.text_evidence_truncated);
+    CHECK_FALSE(report.text_extraction_complete);
+    CHECK(report.extracted_character_count == 3U);
+    REQUIRE(report.page_text_evidence.size() == 1U);
+    CHECK(report.page_text_evidence[0].text_truncated);
+}
+
+TEST_CASE("PDF font auditor returns cancelled when a provider requests cancellation") {
+    const auto pdf = single_font_pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    std::stop_source stop;
+    PdfFontTextProvider provider;
+    provider.extract_page_text = [&stop](std::uint32_t, std::stop_token) {
+        stop.request_stop();
+        return PdfFontPageText{};
+    };
+    PdfFontAuditorOptions options;
+    options.text_provider = &provider;
+
+    const auto result = inspect_pdf_fonts(std::span<const std::byte>(pdf), options, stop.get_token());
+    CHECK(error_of(result).code == OperationErrorCode::cancelled);
 }
 
 } // namespace
