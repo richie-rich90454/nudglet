@@ -189,10 +189,10 @@ TEST_CASE("Submission Package Validator reports spelling, size, and content-type
     CHECK_FALSE(report.ready);
     CHECK(has_kind(report, SubmissionFindingKind::incorrect_name));
     CHECK(has_kind(report, SubmissionFindingKind::file_too_large));
-    CHECK(has_kind(report, SubmissionFindingKind::format_mismatch) ||
-          has_kind(report, SubmissionFindingKind::format_check_unavailable));
-    CHECK(has_kind(report, SubmissionFindingKind::mime_mismatch) ||
-          has_kind(report, SubmissionFindingKind::format_check_unavailable));
+    CHECK((has_kind(report, SubmissionFindingKind::format_mismatch) ||
+           has_kind(report, SubmissionFindingKind::format_check_unavailable)));
+    CHECK((has_kind(report, SubmissionFindingKind::mime_mismatch) ||
+           has_kind(report, SubmissionFindingKind::format_check_unavailable)));
 }
 
 TEST_CASE("Submission Package Validator passes document requirements to the configured inspector") {
