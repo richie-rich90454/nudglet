@@ -24,7 +24,7 @@ inline constexpr std::size_t kUniversalCodeReaderMaximumParsedFields = 128U;
 
 enum class CodeImagePixelFormat { luminance8, rgb24, bgr24, rgba32, bgra32 };
 
-enum class CodePayloadKind { binary, text, url, wifi_network, contact, gs1 };
+enum class DecodedPayloadKind { binary, text, url, wifi_network, contact, gs1 };
 
 struct CodeImageView {
     // Non-owning, caller-owned pixels. The buffer must remain alive for the duration of decode.
@@ -45,7 +45,7 @@ struct UniversalCodeReaderOptions {
     bool try_downscale{true};
 };
 
-struct WifiCodePayload {
+struct DecodedWifiPayload {
     std::string ssid;
     std::string authentication;
     std::optional<std::string> password;
@@ -60,12 +60,12 @@ struct ContactCodePayload {
 };
 
 struct CodePayloadInterpretation {
-    CodePayloadKind kind{CodePayloadKind::binary};
+    DecodedPayloadKind kind{DecodedPayloadKind::binary};
     // UTF-8 display text. Empty when the payload is binary or has invalid UTF-8.
     std::string text;
     // Present for recognized URI payloads. The reader never opens or fetches this URI.
     std::optional<std::string> url;
-    std::optional<WifiCodePayload> wifi;
+    std::optional<DecodedWifiPayload> wifi;
     std::optional<ContactCodePayload> contact;
     // GS1 data is returned as decoder-rendered text here; raw bytes remain on DecodedCode.
     bool gs1{};
@@ -121,6 +121,6 @@ decode_universal_codes(const CodeImageView& image, const UniversalCodeReaderOpti
                        std::stop_token cancellation = {});
 
 [[nodiscard]] std::string_view to_string(CodeImagePixelFormat format) noexcept;
-[[nodiscard]] std::string_view to_string(CodePayloadKind kind) noexcept;
+[[nodiscard]] std::string_view to_string(DecodedPayloadKind kind) noexcept;
 
 } // namespace nudglet::diagnostics
