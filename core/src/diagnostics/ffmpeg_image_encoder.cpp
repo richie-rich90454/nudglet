@@ -63,6 +63,20 @@ encode_raster_png(const RgbaRasterView& image, std::size_t maximum_output_bytes,
 
     const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_PNG);
     if (encoder == nullptr) return failure(OperationErrorCode::unsupported, "The linked FFmpeg build has no PNG encoder.");
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+    const void* supported_formats = nullptr;
+    int supported_format_count = 0;
+    if (avcodec_get_supported_config(nullptr, encoder, AV_CODEC_CONFIG_PIX_FORMAT, 0U, &supported_formats,
+                                    &supported_format_count) == 0 &&
+        supported_formats != nullptr) {
+        const auto* formats = static_cast<const AVPixelFormat*>(supported_formats);
+        bool rgba_supported = false;
+        for (int index = 0; index < supported_format_count; ++index)
+            rgba_supported = rgba_supported || formats[index] == AV_PIX_FMT_RGBA;
+        if (!rgba_supported)
+            return failure(OperationErrorCode::unsupported, "The linked PNG encoder does not support RGBA output.");
+    }
+#else
     if (encoder->pix_fmts != nullptr) {
         bool rgba_supported = false;
         for (const auto* format = encoder->pix_fmts; *format != AV_PIX_FMT_NONE; ++format)
@@ -70,6 +84,7 @@ encode_raster_png(const RgbaRasterView& image, std::size_t maximum_output_bytes,
         if (!rgba_supported)
             return failure(OperationErrorCode::unsupported, "The linked PNG encoder does not support RGBA output.");
     }
+#endif
 
     std::unique_ptr<AVCodecContext, CodecDeleter> context(avcodec_alloc_context3(encoder));
     if (context == nullptr) return failure(OperationErrorCode::internal_error, "Could not allocate the PNG encoder.");
