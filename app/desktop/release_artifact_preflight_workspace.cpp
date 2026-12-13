@@ -530,7 +530,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The native folder picker could not be opened.");
+            if (chooser.errmsg() != nullptr) set_status("The native folder picker could not be opened.");
             return;
         }
         const char* raw = chooser.filename();
@@ -857,6 +857,7 @@ private:
     Fl_Group* results_page_{};
     Fl_Box* package_label_{};
     Fl_Box* status_{};
+    Fl_Box* page_status_{};
     Fl_Choice* platform_choice_{};
     Fl_Choice* architecture_choice_{};
     Fl_Input* version_input_{};
