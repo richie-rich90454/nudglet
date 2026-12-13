@@ -185,7 +185,7 @@ void make_caption(int x, int y, int width, const char* label) {
     input->maximum_size(static_cast<int>(std::min<std::size_t>(maximum_bytes,
                                                                static_cast<std::size_t>(INT_MAX))));
     input->readonly(read_only ? 1 : 0);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
