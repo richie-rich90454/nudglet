@@ -20,6 +20,18 @@ struct Definition {
 [[nodiscard]] inline const std::vector<Definition>& registered_adapters() {
     using workflows::WorkflowValueType;
     static const std::vector<Definition> adapters{
+        {"nudglet.capability.021", "nudglet.capability.021 — Image Metadata & Privacy Auditor",
+         {{"file", WorkflowValueType::file_path, true}},
+         {{"report_json", WorkflowValueType::text, true}, {"exit_code", WorkflowValueType::number, true}}},
+        {"nudglet.capability.025", "nudglet.capability.025 — ICC Color Profile Inspector",
+         {{"file", WorkflowValueType::file_path, true}, {"expected_space", WorkflowValueType::text, false}},
+         {{"report_json", WorkflowValueType::text, true}, {"exit_code", WorkflowValueType::number, true}}},
+        {"nudglet.capability.027", "nudglet.capability.027 — Image Format Compatibility Doctor",
+         {{"file", WorkflowValueType::file_path, true}},
+         {{"report_json", WorkflowValueType::text, true}, {"exit_code", WorkflowValueType::number, true}}},
+        {"nudglet.capability.028", "nudglet.capability.028 — Animated Image Integrity",
+         {{"file", WorkflowValueType::file_path, true}},
+         {{"report_json", WorkflowValueType::text, true}, {"exit_code", WorkflowValueType::number, true}}},
         {"nudglet.capability.014", "nudglet.capability.014 — PDF structure inspection",
          {{"file", WorkflowValueType::file_path, true}},
          {{"report_json", WorkflowValueType::text, true}, {"exit_code", WorkflowValueType::number, true}}},
