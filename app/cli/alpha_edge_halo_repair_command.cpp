@@ -44,6 +44,7 @@ namespace {
 
 using nlohmann::json;
 using namespace nudglet::diagnostics;
+using nudglet::OperationResult;
 
 [[nodiscard]] std::filesystem::path path_from_utf8(std::string_view value) {
     return std::filesystem::u8path(value.begin(), value.end());
