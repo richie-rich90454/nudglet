@@ -46,6 +46,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -83,7 +92,7 @@ struct ReadResult {
     chooser.options(0);
     chooser.filter("Text files\t*.{txt,text,md,markdown,csv,json,jsonl,ndjson,yaml,yml,toml,xml,html,htm,ini,conf,log,env}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -493,7 +502,7 @@ private:
         preview_->textsize(12);
         preview_->maximum_size(static_cast<int>(secret::kTextSecretScrubberMaximumInputBytes +
                                                 secret::kTextSecretScrubberMaximumMatches * 10U));
-        preview_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        preview_->wrap(1);
         preview_->value("A new redacted preview will appear after scanning. The source file is never modified.");
 
         bind(open_button_, Action::open, 0U);
@@ -563,7 +572,7 @@ private:
         } else {
             cancel_button_->deactivate();
             update_page_controls();
-            export_button_->activate(report_.has_value() ? 1 : 0);
+            set_active(export_button_, (report_.has_value() ? 1 : 0) != 0);
         }
     }
 
