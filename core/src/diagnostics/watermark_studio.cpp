@@ -620,8 +620,24 @@ struct PacketDeleter {
     if (encoder == nullptr) {
         return error(OperationErrorCode::unsupported, "The linked FFmpeg build has no PNG encoder.");
     }
+    // The PNG encoder is required to advertise RGBA; avoid a silent alpha-dropping conversion.
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+    const void* supported_formats = nullptr;
+    int supported_format_count = 0;
+    if (avcodec_get_supported_config(nullptr, encoder, AV_CODEC_CONFIG_PIX_FORMAT, 0U, &supported_formats,
+                                    &supported_format_count) == 0 &&
+        supported_formats != nullptr) {
+        const auto* formats = static_cast<const AVPixelFormat*>(supported_formats);
+        bool rgba_supported = false;
+        for (int index = 0; index < supported_format_count; ++index) {
+            rgba_supported = rgba_supported || formats[index] == AV_PIX_FMT_RGBA;
+        }
+        if (!rgba_supported) {
+            return error(OperationErrorCode::unsupported, "The PNG encoder does not support RGBA output.");
+        }
+    }
+#else
     if (encoder->pix_fmts != nullptr) {
-        // The PNG encoder is required to advertise RGBA; avoid a silent alpha-dropping conversion.
         bool rgba_supported = false;
         for (const auto* format = encoder->pix_fmts; *format != AV_PIX_FMT_NONE; ++format) {
             rgba_supported = rgba_supported || *format == AV_PIX_FMT_RGBA;
@@ -630,6 +646,7 @@ struct PacketDeleter {
             return error(OperationErrorCode::unsupported, "The PNG encoder does not support RGBA output.");
         }
     }
+#endif
     std::unique_ptr<AVCodecContext, CodecDeleter> context(avcodec_alloc_context3(encoder));
     if (context == nullptr) return error(OperationErrorCode::internal_error, "Could not allocate the PNG encoder.");
     context->width = static_cast<int>(image.width);
