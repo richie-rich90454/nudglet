@@ -818,6 +818,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/authorized_watermark_cleanup_workspace_test.cpp
         tests/exif_timestamp_corrector_workspace_test.cpp
         tests/ai_provenance_inspector_workspace_test.cpp
+        tests/image_color_profile_workspace_test.cpp
         tests/share_check_workspace_test.cpp
         app/desktop/share_check_face_detection.cpp
         tests/upload_doctor_workspace_test.cpp
@@ -878,6 +879,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/text_secret_scrubber_workspace.cpp
         app/desktop/structured_data_workbench_workspace.cpp
         app/desktop/authorized_watermark_cleanup_workspace.cpp
+        app/desktop/image_color_profile_workspace.cpp
         app/desktop/audio_transcriber_workspace.cpp
         app/desktop/loudness_clipping_auditor_workspace.cpp
         app/desktop/share_check_workspace.cpp
@@ -967,6 +969,11 @@ if(NUDGLET_BUILD_TESTS)
     target_compile_features(nudglet_alpha_edge_cli_fixture PRIVATE cxx_std_20)
     set_target_properties(nudglet_alpha_edge_cli_fixture PROPERTIES CXX_EXTENSIONS OFF)
     target_link_libraries(nudglet_alpha_edge_cli_fixture PRIVATE nudglet_core)
+
+    add_executable(nudglet_image_color_profile_cli_fixture tests/image_color_profile_cli_fixture.cpp)
+    target_compile_features(nudglet_image_color_profile_cli_fixture PRIVATE cxx_std_20)
+    set_target_properties(nudglet_image_color_profile_cli_fixture PROPERTIES CXX_EXTENSIONS OFF)
+    target_link_libraries(nudglet_image_color_profile_cli_fixture PRIVATE ZLIB::ZLIB)
 
     add_executable(nudglet_exif_timestamp_cli_fixture tests/exif_timestamp_corrector_cli_fixture.cpp)
     target_compile_features(nudglet_exif_timestamp_cli_fixture PRIVATE cxx_std_20)
@@ -1629,6 +1636,7 @@ if(NUDGLET_BUILD_TESTS)
         NAME image_color_profile_cli_workflows
         COMMAND "${CMAKE_COMMAND}"
             "-DNUDGLET_CLI=$<TARGET_FILE:nudglet>"
+            "-DIMAGE_COLOR_PROFILE_FIXTURE=$<TARGET_FILE:nudglet_image_color_profile_cli_fixture>"
             "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/image-color-profile-cli-test"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/image_color_profile_cli_test.cmake"
     )
