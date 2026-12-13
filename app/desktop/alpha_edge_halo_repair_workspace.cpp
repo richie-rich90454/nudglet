@@ -119,7 +119,7 @@ struct DisplayPixels {
     chooser.options(0);
     chooser.filter("Still images\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local image picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local image picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -149,7 +149,7 @@ struct DisplayPixels {
     chooser.options(0);
     chooser.filter("PNG image\t*.png");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local save dialog could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local save dialog could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -660,8 +660,9 @@ private:
         bleed_choice_->add("3");
         bleed_choice_->add("4");
         bleed_choice_->value(0);
-        for (Fl_Widget* control : {static_cast<Fl_Widget*>(storage_choice_), matte_choice_,
-                                  matte_color_input_, matte_strength_input_, smoothing_input_, bleed_choice_}) {
+        for (Fl_Widget* control : std::initializer_list<Fl_Widget*>{
+                 storage_choice_, matte_choice_, matte_color_input_, matte_strength_input_, smoothing_input_,
+                 bleed_choice_}) {
             control->callback(configuration_callback, this);
         }
         matte_color_input_->tooltip("For Custom RGB, enter exactly six hexadecimal digits after #.");
