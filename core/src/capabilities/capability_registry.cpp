@@ -996,7 +996,7 @@ constexpr std::array<Capability, 100> kCapabilities{{
                     "causes, and possible cascades.",
                     "build compiler error log missing dependency linker configuration cascade",
                     "FULL_PLAN.md §58", ImplementationState::in_progress, kBuildLogInputs, kBuildLogOutputs,
-                    {}, {}, {}, true, false, true, Reversibility::read_only, false),
+                    kAllPlatforms, kReadLocalFiles, {}, true, false, true, Reversibility::read_only, true),
     make_capability("nudglet.capability.059", "Binary & Hex Inspector",
                     CapabilityCategory::project_diagnostics,
                     "Inspect binary files with bounded hexadecimal and ASCII views, signatures, header fields, "
