@@ -656,6 +656,16 @@ void collect_codec_depths(const AVCodec* codec, std::vector<std::uint16_t>& dept
 
 } // namespace
 
+compatibility::ImageFormatCompatibilityOptions
+make_image_format_compatibility_workspace_options() {
+    return make_options();
+}
+
+std::string format_image_format_compatibility_workspace_summary(
+    const compatibility::ImageFormatCompatibilityReport& report) {
+    return safe_display(report_summary(report));
+}
+
 class ImageFormatCompatibilityWorkspace::Impl final {
 public:
     explicit Impl(Fl_Tabs& parent_tabs) : parent_tabs_(&parent_tabs) { build_page(); }
@@ -835,7 +845,7 @@ private:
                         completion.error = io_error("Image compatibility inspection was cancelled.",
                                                     nudglet::OperationErrorCode::cancelled);
                     } else {
-                        auto options = make_options();
+                        auto options = make_image_format_compatibility_workspace_options();
                         options.decode_payload = true;
                         const auto inspected = compatibility::inspect_image_format_compatibility(
                             std::get<std::string>(read), options, token);
@@ -919,7 +929,7 @@ private:
             set_status("Inspection finished without a report.");
             return;
         }
-        const auto summary = safe_display(report_summary(*report_));
+        const auto summary = format_image_format_compatibility_workspace_summary(*report_);
         summary_->value(summary.c_str());
         set_status("Inspection complete. Metadata and any reported first-frame decode are shown; no files changed.");
         page_index_ = 0U;
