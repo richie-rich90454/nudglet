@@ -4860,7 +4860,7 @@ int main(int argc, char** argv) {
     });
 
     auto* image_metadata_command = image_command->add_subcommand(
-        "metadata-audit", "Audit JPEG, PNG, or WebP metadata and preview selected privacy removals.");
+        "metadata-audit", "Audit JPEG, PNG, classic TIFF, or WebP metadata and preview selected privacy removals.");
     std::string image_metadata_input_path;
     std::string image_metadata_output_path;
     std::optional<std::string> image_metadata_png_time;
@@ -4871,9 +4871,9 @@ int main(int argc, char** argv) {
     bool image_metadata_remove_authorship = false;
     bool image_metadata_remove_all = false;
     image_metadata_command->add_option("file", image_metadata_input_path,
-        "Explicitly selected JPEG, PNG, or WebP file.")->required();
+        "Explicitly selected JPEG, PNG, classic TIFF (.tif/.tiff), or WebP file; BigTIFF metadata remains opaque and unchanged.")->required();
     image_metadata_command->add_option("--output", image_metadata_output_path,
-        "Optional new file for the selected metadata-removal/correction preview.");
+        "Optional new file for the selected metadata-removal/correction preview; TIFF inputs require a .tif or .tiff suffix.");
     image_metadata_command->add_flag("--remove-location", image_metadata_remove_location,
         "Remove supported location metadata blocks.");
     image_metadata_command->add_flag("--remove-device-identifiers", image_metadata_remove_devices,
@@ -4955,6 +4955,18 @@ int main(int argc, char** argv) {
         for (const auto limitation : report.limitations) limitations.push_back(limitation);
         std::optional<std::size_t> written_bytes;
         if (!image_metadata_output_path.empty()) {
+            if (report.format == AuditedImageMetadataFormat::tiff) {
+                auto extension = path_from_utf8(image_metadata_output_path).extension().string();
+                std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char value) {
+                    return static_cast<char>(std::tolower(value));
+                });
+                if (extension != ".tif" && extension != ".tiff") {
+                    print_error({nudglet::OperationErrorCode::invalid_input,
+                                 "TIFF audit output must use a .tif or .tiff filename."}, true);
+                    operation_exit_code = 2;
+                    return;
+                }
+            }
             const auto preview = std::string_view(reinterpret_cast<const char*>(report.preview_bytes_data.data()),
                                                   report.preview_bytes_data.size());
             const auto written = write_new_binary_file(input_path, path_from_utf8(image_metadata_output_path), preview);
