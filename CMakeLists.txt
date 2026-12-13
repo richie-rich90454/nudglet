@@ -802,6 +802,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/command_palette_workspace_test.cpp
         tests/binary_hex_inspector_workspace_test.cpp
         tests/batch_link_extractor_workspace_test.cpp
+        tests/archive_inspector_workspace_test.cpp
         tests/archive_safety_preflight_workspace_test.cpp
         tests/cross_device_handoff_inbound_provider_test.cpp
         tests/cross_device_handoff_workspace_test.cpp
@@ -822,6 +823,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/broken_link_checker_workspace_test.cpp
         tests/redirect_chain_auditor_workspace_test.cpp
         tests/dns_tls_diagnoser_workspace_test.cpp
+        tests/drive_preflight_workspace_test.cpp
         tests/domain_homograph_inspector_workspace_test.cpp
         tests/sql_schema_migration_diff_workspace_test.cpp
         tests/email_thread_cleaner_workspace_test.cpp
@@ -832,6 +834,9 @@ if(NUDGLET_BUILD_TESTS)
         tests/structured_data_workbench_workspace_test.cpp
         tests/authorized_watermark_cleanup_workspace_test.cpp
         tests/exif_timestamp_corrector_workspace_test.cpp
+        tests/file_identity_workspace_test.cpp
+        tests/file_folder_content_diff_workspace_test.cpp
+        tests/filename_portability_workspace_test.cpp
         tests/ai_provenance_inspector_workspace_test.cpp
         tests/image_color_profile_workspace_test.cpp
         tests/share_check_workspace_test.cpp
@@ -867,6 +872,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/url_query_inspector_workspace_test.cpp
         tests/har_privacy_sanitizer_workspace_test.cpp
         tests/har_timeline_explorer_workspace_test.cpp
+        tests/exact_duplicate_finder_workspace_test.cpp
         app/desktop/email_thread_cleaner_workspace.cpp
         app/desktop/jwt_inspector_workspace.cpp
         app/desktop/pem_bundle_inspector_workspace.cpp
@@ -879,8 +885,10 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/workflow_composer_workspace.cpp
         app/desktop/url_query_inspector_workspace.cpp
         app/desktop/archive_safety_preflight_workspace.cpp
+        app/desktop/archive_inspector_workspace.cpp
         app/desktop/broken_link_checker_workspace.cpp
         app/desktop/dns_tls_diagnoser_workspace.cpp
+        app/desktop/drive_preflight_workspace.cpp
         app/desktop/har_privacy_sanitizer_workspace.cpp
         app/desktop/har_timeline_explorer_workspace.cpp
         app/desktop/submission_package_validator_workspace.cpp
@@ -912,6 +920,10 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/markdown_asset_auditor_workspace.cpp
         app/desktop/text_secret_scrubber_workspace.cpp
         app/desktop/structured_data_workbench_workspace.cpp
+        app/desktop/file_identity_workspace.cpp
+        app/desktop/file_folder_content_diff_workspace.cpp
+        app/desktop/filename_portability_workspace.cpp
+        app/desktop/exact_duplicate_finder_workspace.cpp
         app/desktop/authorized_watermark_cleanup_workspace.cpp
         app/desktop/image_color_profile_workspace.cpp
         app/desktop/audio_transcriber_workspace.cpp
