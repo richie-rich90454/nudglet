@@ -740,6 +740,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/verified_file_splitter_test.cpp
         tests/watermark_studio_test.cpp
         tests/workflow_composer_test.cpp
+        tests/workflow_composer_adapter_catalog_test.cpp
         tests/visual_duplicate_clusterer_test.cpp
         tests/video_frame_extractor_test.cpp
         tests/ffmpeg_video_frame_decoder_test.cpp
