@@ -129,7 +129,7 @@ TEST_CASE("True PDF redaction qpdf preflight fails closed on malformed input") {
     const auto source = bytes_from("not a PDF");
     const auto result = inspect_true_pdf_redaction_pdf(source, test_options());
 
-    REQUIRE(std::holds_alternative<OperationError>(result));
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
 }
 
 TEST_CASE("True PDF redaction qpdf preflight honors cancellation before parsing") {
@@ -138,8 +138,8 @@ TEST_CASE("True PDF redaction qpdf preflight honors cancellation before parsing"
     cancellation.request_stop();
     const auto result = inspect_true_pdf_redaction_pdf(source, test_options(), cancellation.get_token());
 
-    REQUIRE(std::holds_alternative<OperationError>(result));
-    REQUIRE(std::get<OperationError>(result).code == OperationErrorCode::cancelled);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    REQUIRE(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::cancelled);
 }
 
 TEST_CASE("True PDF redaction qpdf preflight rejects invalid parser bounds") {
@@ -148,8 +148,8 @@ TEST_CASE("True PDF redaction qpdf preflight rejects invalid parser bounds") {
     options.maximum_objects = 0U;
     const auto result = inspect_true_pdf_redaction_pdf(source, options);
 
-    REQUIRE(std::holds_alternative<OperationError>(result));
-    REQUIRE(std::get<OperationError>(result).code == OperationErrorCode::invalid_input);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(result));
+    REQUIRE(std::get<nudglet::OperationError>(result).code == nudglet::OperationErrorCode::invalid_input);
 }
 
 TEST_CASE("PDF qpdf evidence inspection separates hidden text and extracts searchable document surfaces") {
@@ -250,8 +250,8 @@ TEST_CASE("PDF qpdf evidence inspection honors cancellation and evidence bounds"
     cancellation.request_stop();
     const auto cancelled_result = inspect_true_pdf_redaction_evidence(
         source, test_options(), 8U, 1U << 16U, cancellation.get_token());
-    REQUIRE(std::holds_alternative<OperationError>(cancelled_result));
-    CHECK(std::get<OperationError>(cancelled_result).code == OperationErrorCode::cancelled);
+    REQUIRE(std::holds_alternative<nudglet::OperationError>(cancelled_result));
+    CHECK(std::get<nudglet::OperationError>(cancelled_result).code == nudglet::OperationErrorCode::cancelled);
 
     const auto bounded_result = inspect_true_pdf_redaction_evidence(source, test_options(), 1U, 64U);
     REQUIRE(std::holds_alternative<TruePdfRedactionSurfaceEvidence>(bounded_result));
