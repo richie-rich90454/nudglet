@@ -553,12 +553,6 @@ private:
         clear_report_only();
     }
 
-    void clear_report_only() {
-        report_.reset();
-        progress_->value(0.0);
-        coverage_->value("The selected languages changed. Create and verify the PDF again to review current coverage.");
-    }
-
     [[nodiscard]] std::optional<double> minimum_confidence() const {
         const char* raw = confidence_->value();
         if (raw == nullptr || raw[0] == '\0') return std::nullopt;
