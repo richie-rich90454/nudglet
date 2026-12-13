@@ -100,7 +100,7 @@ The registry declares Windows only for this category.
 | 55 | Configuration File Doctor | Supports only `.env`, INI, TOML, YAML, and JSON. Project inventory completeness is limited and disclosed. | R, T |
 | 56 | Dependency License & SBOM Auditor | Export contains report values regardless of display concealment. Serializers are not interruptible mid-call. | T |
 | 57 | SQL Schema & Migration Diff | Conservative SQLite and PostgreSQL parser subset. SQL is never executed. | R, T |
-| 58 | Build Log Root-Cause Extractor | Heuristic. The registry declares no platform and marks metadata incomplete. | R |
+| 58 | Build Log Root-Cause Extractor | Heuristic. Compiler and build-log dialect coverage is limited. | R, T |
 | 59 | Binary & Hex Inspector | Views are bounded. Region extraction writes a new file only after a source recheck. | R, T |
 | 60 | Release Artifact Preflight | Read-only. Signature and provenance checks are limited. | T |
 
