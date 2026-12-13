@@ -1,0 +1,14 @@
+{
+  "targets": [
+    {
+      "id": "contact-address",
+      "value": "person@example.invalid",
+      "match_mode": "ascii_case_insensitive"
+    },
+    {
+      "id": "internal-label",
+      "value": "INTERNAL ONLY",
+      "match_mode": "ascii_case_and_whitespace_insensitive"
+    }
+  ]
+}
