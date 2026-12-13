@@ -47,6 +47,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -94,7 +103,7 @@ struct ParsedTimingInputs {
     chooser.options(0);
     chooser.filter("Subtitles\t*.{srt,vtt}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -424,7 +433,7 @@ Fl_Multiline_Input* make_multiline(int x, int y, int width, int height,
     input->textsize(12);
     input->maximum_size(static_cast<int>(maximum_bytes));
     input->readonly(read_only ? 1 : 0);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
@@ -711,20 +720,20 @@ private:
 
     void set_busy(bool busy) {
         busy_ = busy;
-        load_button_->activate(busy ? 0 : 1);
-        format_choice_->activate(busy ? 0 : 1);
-        transform_choice_->activate(busy ? 0 : 1);
-        offset_input_->activate(busy ? 0 : 1);
-        drift_input_->activate(busy ? 0 : 1);
-        source_rate_input_->activate(busy ? 0 : 1);
-        target_rate_input_->activate(busy ? 0 : 1);
-        audio_duration_input_->activate(busy ? 0 : 1);
-        video_duration_input_->activate(busy ? 0 : 1);
-        anchors_input_->activate(busy ? 0 : 1);
-        samples_input_->activate(busy ? 0 : 1);
-        analyze_button_->activate(!busy && !source_contents_.empty() ? 1 : 0);
-        cancel_button_->activate(busy ? 1 : 0);
-        export_button_->activate(!busy && preview_available_ ? 1 : 0);
+        set_active(load_button_, (busy ? 0 : 1) != 0);
+        set_active(format_choice_, (busy ? 0 : 1) != 0);
+        set_active(transform_choice_, (busy ? 0 : 1) != 0);
+        set_active(offset_input_, (busy ? 0 : 1) != 0);
+        set_active(drift_input_, (busy ? 0 : 1) != 0);
+        set_active(source_rate_input_, (busy ? 0 : 1) != 0);
+        set_active(target_rate_input_, (busy ? 0 : 1) != 0);
+        set_active(audio_duration_input_, (busy ? 0 : 1) != 0);
+        set_active(video_duration_input_, (busy ? 0 : 1) != 0);
+        set_active(anchors_input_, (busy ? 0 : 1) != 0);
+        set_active(samples_input_, (busy ? 0 : 1) != 0);
+        set_active(analyze_button_, (!busy && !source_contents_.empty() ? 1 : 0) != 0);
+        set_active(cancel_button_, (busy ? 1 : 0) != 0);
+        set_active(export_button_, (!busy && preview_available_ ? 1 : 0) != 0);
     }
 
     void launch(std::string status, Job job) {
