@@ -45,6 +45,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -82,7 +91,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter("Subtitle files\t*.{srt,vtt,ass}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
@@ -247,7 +256,7 @@ Fl_Multiline_Input* make_multiline(int x, int y, int width, int height,
     input->textsize(12);
     input->maximum_size(static_cast<int>(maximum_bytes));
     input->readonly(1);
-    input->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+    input->wrap(1);
     return input;
 }
 
@@ -536,13 +545,13 @@ private:
 
     void set_busy(bool busy) {
         busy_ = busy;
-        load_button_->activate(busy ? 0 : 1);
-        format_choice_->activate(busy ? 0 : 1);
-        encoding_choice_->activate(busy ? 0 : 1);
-        keep_numbers_->activate(busy ? 0 : 1);
-        repair_button_->activate(!busy && source_loaded_ ? 1 : 0);
-        cancel_button_->activate(busy ? 1 : 0);
-        export_button_->activate(!busy && preview_available_ ? 1 : 0);
+        set_active(load_button_, (busy ? 0 : 1) != 0);
+        set_active(format_choice_, (busy ? 0 : 1) != 0);
+        set_active(encoding_choice_, (busy ? 0 : 1) != 0);
+        set_active(keep_numbers_, (busy ? 0 : 1) != 0);
+        set_active(repair_button_, (!busy && source_loaded_ ? 1 : 0) != 0);
+        set_active(cancel_button_, (busy ? 1 : 0) != 0);
+        set_active(export_button_, (!busy && preview_available_ ? 1 : 0) != 0);
     }
 
     void launch(std::string status, Job job) {
