@@ -145,6 +145,38 @@ TEST_CASE("Text Secret Scrubber recognizes literal credentials and private key v
     CHECK(report.redacted_preview.find("1234567890ABCDEF") == std::string::npos);
 }
 
+TEST_CASE("Text Secret Scrubber recognizes fixed vendor token shapes without matching near misses") {
+    // Assembled at runtime so this fixture never embeds a vendor-key-shaped literal.
+    const std::string stripe_test_key = std::string{"sk_"} + "test_BQokikJOvBiI2HlWgH4olfQ2";
+    const std::string stripe_restricted_key = std::string{"rk_"} + "live_abcdefghijklmnopqrstuvwx";
+    const std::string text =
+        "GitLab glpat-abcdefghij1234567890\n"
+        "Stripe " + stripe_test_key + " " + stripe_restricted_key + "\n"
+        "public Stripe key pk_live_TYooMQauvdEDq54NiTphI7jx\n"
+        "short GitLab glpat-abcdefghij123456789\n"
+        "long GitLab glpat-abcdefghij1234567890x\n"
+        "bad GitLab character glpat-abcdefghij123456789!\n"
+        "short Stripe sk_live_abcdefghijklmnopqrstuvw\n"
+        "bad Stripe character rk_test_abcdefghijklmnopqrstuvw!\n"
+        "embedded xglpat-abcdefghij1234567890";
+    const auto result = scrub_text_secrets(text);
+    REQUIRE(std::holds_alternative<TextSecretScrubberReport>(result));
+    const auto& report = report_of(result);
+
+    REQUIRE(report.findings.size() == 3U);
+    CHECK(has_kind(report, SecretKind::access_token));
+    CHECK(has_kind(report, SecretKind::api_key));
+    CHECK(report.redacted_preview.find("glpat-abcdefghij1234567890") == std::string::npos);
+    CHECK(report.redacted_preview.find(stripe_test_key) == std::string::npos);
+    CHECK(report.redacted_preview.find(stripe_restricted_key) == std::string::npos);
+    CHECK(report.redacted_preview.find("pk_live_TYooMQauvdEDq54NiTphI7jx") != std::string::npos);
+    CHECK(report.redacted_preview.find("glpat-abcdefghij123456789") != std::string::npos);
+    CHECK(report.redacted_preview.find("glpat-abcdefghij1234567890x") != std::string::npos);
+    CHECK(report.redacted_preview.find("sk_live_abcdefghijklmnopqrstuvw") != std::string::npos);
+    CHECK(report.redacted_preview.find("rk_test_abcdefghijklmnopqrstuvw!") != std::string::npos);
+    CHECK(report.redacted_preview.find("xglpat-abcdefghij1234567890") != std::string::npos);
+}
+
 TEST_CASE("Text Secret Scrubber avoids common placeholders and numeric false positives") {
     const std::string text = "api_key=your_api_key password=change-me secret=<redacted> token=short\n"
                              "date 2024-12-31, count 1234567, mail test@localhost, marker sk-short";
