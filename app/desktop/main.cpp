@@ -8,6 +8,7 @@
 #endif
 #endif
 #include "main_ui.h"
+#include "nudglet/diagnostics/universal_code_reader.h"
 
 #include "audio_gap_inspector_workspace.h"
 #include "audio_transcriber_workspace.h"
@@ -214,10 +215,7 @@ std::jthread operation_thread;
 std::stop_source operation_cancellation;
 Fl_Text_Buffer* command_result_buffer{};
 Fl_Text_Buffer* code_reader_result_buffer{};
-Fl_Button* code_reader_copy_button{};
-Fl_Button* code_reader_export_button{};
-Fl_Button* code_reader_screen_capture_button{};
-Fl_Check_Button* code_reader_include_export_payload{};
+
 Fl_Text_Buffer* code_builder_result_buffer{};
 Fl_Text_Buffer* code_builder_stderr_result_buffer{};
 std::mutex command_result_mutex;
@@ -655,14 +653,14 @@ create_private_request_manifest(std::string_view contents,
         maximum_manifest_bytes > (32U << 20U)) return {};
     auto workspace = create_private_request_workspace();
     if (!workspace) return {};
-    auto path_result = (*workspace)->allocate_file_path(nudglet::platform::TemporaryArtifactKind::json);
+    auto path_result = workspace->allocate_file_path(nudglet::platform::TemporaryArtifactKind::json);
     if (std::holds_alternative<nudglet::OperationError>(path_result)) return {};
     const auto path = std::get<std::filesystem::path>(std::move(path_result));
     const auto bytes = std::span<const std::byte>(reinterpret_cast<const std::byte*>(contents.data()),
                                                   contents.size());
     if (!write_private_workspace_file(path, bytes)) return {};
     try {
-        return std::make_shared<PrivateRequestManifest>(path, std::move(*workspace));
+        return std::make_shared<PrivateRequestManifest>(path, std::move(workspace));
     } catch (const std::exception&) {
         return {};
     }
@@ -674,14 +672,14 @@ create_private_code_reader_image(std::span<const std::uint8_t> contents, std::st
         cancellation.stop_requested()) return {};
     auto workspace = create_private_request_workspace();
     if (!workspace) return {};
-    auto path_result = (*workspace)->allocate_file_path(nudglet::platform::TemporaryArtifactKind::png);
+    auto path_result = workspace->allocate_file_path(nudglet::platform::TemporaryArtifactKind::png);
     if (std::holds_alternative<nudglet::OperationError>(path_result)) return {};
     const auto path = std::get<std::filesystem::path>(std::move(path_result));
     const auto bytes = std::span<const std::byte>(reinterpret_cast<const std::byte*>(contents.data()),
                                                   contents.size());
     if (!write_private_workspace_file(path, bytes, cancellation)) return {};
     try {
-        return std::make_shared<PrivateRequestManifest>(path, std::move(*workspace));
+        return std::make_shared<PrivateRequestManifest>(path, std::move(workspace));
     } catch (const std::exception&) {
         return {};
     }
@@ -2332,10 +2330,10 @@ int main() {
     code_reader_result_display->buffer(code_reader_result_buffer);
     code_builder_result_display->buffer(code_builder_result_buffer);
     code_builder_stderr_display->buffer(code_builder_stderr_result_buffer);
-    command_result_display->wrap_mode(FL_WRAP_AT_BOUNDS, 0);
-    code_reader_result_display->wrap_mode(FL_WRAP_AT_BOUNDS, 0);
-    code_builder_result_display->wrap_mode(FL_WRAP_AT_BOUNDS, 0);
-    code_builder_stderr_display->wrap_mode(FL_WRAP_AT_BOUNDS, 0);
+    command_result_display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
+    code_reader_result_display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
+    code_builder_result_display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
+    code_builder_stderr_display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
     code_reader_selection_display->readonly(1);
     code_reader_include_export_payload->value(0);
     code_builder_sheet_preview->readonly(1);
@@ -2388,7 +2386,7 @@ int main() {
     for (const auto category : categories) {
         category_choice->add(std::string(nudglet::capabilities::to_string(category)).c_str());
     }
-    category_choice->insert(0, "All categories");
+    category_choice->insert(0, "All categories", 0, nullptr, nullptr, 0);
     category_choice->value(0);
     code_builder_payload_type->add("Text");
     code_builder_payload_type->add("URL");
