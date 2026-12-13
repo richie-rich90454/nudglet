@@ -184,8 +184,8 @@ TEST_CASE("PDF form and annotation doctor reports incomplete field coverage when
 
     CHECK_FALSE(report.form_tree_complete);
     CHECK(report.field_records_truncated);
-    CHECK(has_kind(report, PdfFormDoctorFindingKind::field_tree_incomplete) ||
-          has_kind(report, PdfFormDoctorFindingKind::traversal_limit));
+    CHECK((has_kind(report, PdfFormDoctorFindingKind::field_tree_incomplete) ||
+           has_kind(report, PdfFormDoctorFindingKind::traversal_limit)));
 }
 
 TEST_CASE("PDF form and annotation doctor treats unsupported field types as unknown values") {
@@ -213,7 +213,8 @@ TEST_CASE("PDF form and annotation doctor does not disclose field values, names,
     }
     for (const auto& field : report.fields) {
         CHECK(field.field_type == "Tx");
-        CHECK(field.duplicate_name_group.empty() || field.duplicate_name_group.starts_with("duplicate-"));
+        CHECK((field.duplicate_name_group.empty() ||
+               field.duplicate_name_group.starts_with("duplicate-")));
     }
 }
 
