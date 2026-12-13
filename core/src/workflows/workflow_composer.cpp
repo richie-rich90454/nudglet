@@ -616,9 +616,10 @@ struct CatalogFailure {
 [[nodiscard]] bool catalog_keys(const CatalogJson& value,
                                 std::initializer_list<std::string_view> allowed) {
     if (!value.is_object()) return false;
-    return std::all_of(value.begin(), value.end(), [&](const auto& item) {
-        return std::find(allowed.begin(), allowed.end(), item.key()) != allowed.end();
-    });
+    for (const auto& item : value.items()) {
+        if (std::find(allowed.begin(), allowed.end(), item.key()) == allowed.end()) return false;
+    }
+    return true;
 }
 
 [[nodiscard]] CatalogJson catalog_value_json(const WorkflowValue& value) {
