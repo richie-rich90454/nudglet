@@ -79,7 +79,7 @@ SearchablePdfWriter local_writer() {
 SearchablePdfOutputVerifier local_verifier(bool same_visuals = true, bool independent = true,
                                           bool searchable_text_matches = true) {
     return {"verifier-local",
-            [same_visuals, independent](std::span<const std::byte> source, std::span<const std::byte> output,
+            [same_visuals, independent, searchable_text_matches](std::span<const std::byte> source, std::span<const std::byte> output,
                                         std::span<const SearchablePdfPageGeometry> geometry,
                                         std::span<const SearchablePdfOcrPage> pages,
                                         std::stop_token) -> OperationResult<SearchablePdfVerificationEvidence> {
