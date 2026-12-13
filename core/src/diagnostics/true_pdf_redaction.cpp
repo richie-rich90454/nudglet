@@ -158,6 +158,94 @@ constexpr std::size_t kCancellationInterval = 128U;
            region.height <= 1.0 && region.x + region.width <= 1.0 && region.y + region.height <= 1.0;
 }
 
+constexpr double kOcrGeometryTolerance = 1e-6;
+constexpr std::size_t kOcrMergeComparisonBudget = 64U << 20U;
+
+void wipe_ocr_text(std::string& value) noexcept {
+    volatile char* data = value.data();
+    for (std::size_t index = 0U; index < value.size(); ++index) data[index] = '\0';
+    value.clear();
+}
+
+// Collapses ASCII whitespace runs to one space and trims. Byte-wise, so UTF-8 sequences are
+// never split because their bytes are all above the ASCII range.
+[[nodiscard]] std::string normalized_ocr_text(std::string_view text) {
+    std::string result;
+    result.reserve(text.size());
+    bool pending_space = false;
+    for (const char character : text) {
+        const auto byte = static_cast<unsigned char>(character);
+        const bool whitespace = byte == ' ' || (byte >= 0x09U && byte <= 0x0dU);
+        if (whitespace) {
+            pending_space = !result.empty();
+        } else {
+            if (pending_space) result.push_back(' ');
+            pending_space = false;
+            result.push_back(character);
+        }
+    }
+    return result;
+}
+
+struct OcrBox {
+    double x0{};
+    double y0{};
+    double x1{};
+    double y1{};
+};
+
+[[nodiscard]] bool ocr_box_less(const OcrBox& left, const OcrBox& right) noexcept {
+    if (left.y0 != right.y0) return left.y0 < right.y0;
+    if (left.x0 != right.x0) return left.x0 < right.x0;
+    if (left.y1 != right.y1) return left.y1 < right.y1;
+    return left.x1 < right.x1;
+}
+
+[[nodiscard]] bool ocr_boxes_intersect(const OcrBox& left, const OcrBox& right) noexcept {
+    return !(left.x1 < right.x0 || right.x1 < left.x0 || left.y1 < right.y0 || right.y1 < left.y0);
+}
+
+[[nodiscard]] OcrBox ocr_box_union(const OcrBox& left, const OcrBox& right) noexcept {
+    return {std::min(left.x0, right.x0), std::min(left.y0, right.y0), std::max(left.x1, right.x1),
+            std::max(left.y1, right.y1)};
+}
+
+// Deterministic pairwise merge of intersecting boxes. Returns false when the comparison budget is
+// exhausted so the caller fails closed instead of guessing.
+[[nodiscard]] bool merge_ocr_boxes(std::vector<OcrBox>& boxes) {
+    std::sort(boxes.begin(), boxes.end(), ocr_box_less);
+    std::size_t comparisons = 0U;
+    bool merged = true;
+    while (merged) {
+        merged = false;
+        for (std::size_t left = 0U; left < boxes.size() && !merged; ++left) {
+            for (std::size_t right = left + 1U; right < boxes.size(); ++right) {
+                if (++comparisons > kOcrMergeComparisonBudget) return false;
+                if (!ocr_boxes_intersect(boxes[left], boxes[right])) continue;
+                boxes[left] = ocr_box_union(boxes[left], boxes[right]);
+                boxes.erase(boxes.begin() + static_cast<std::ptrdiff_t>(right));
+                merged = true;
+                break;
+            }
+        }
+    }
+    std::sort(boxes.begin(), boxes.end(), ocr_box_less);
+    return true;
+}
+
+[[nodiscard]] std::optional<TruePdfNormalizedRegion> normalized_region_from_ocr_box(
+    const OcrBox& box, double page_width, double page_height) noexcept {
+    if (!(page_width > 0.0) || !(page_height > 0.0)) return std::nullopt;
+    const double x0 = std::clamp(box.x0, 0.0, page_width);
+    const double y0 = std::clamp(box.y0, 0.0, page_height);
+    const double x1 = std::clamp(box.x1, 0.0, page_width);
+    const double y1 = std::clamp(box.y1, 0.0, page_height);
+    TruePdfNormalizedRegion region{x0 / page_width, y0 / page_height,
+                                   (x1 - x0) / page_width, (y1 - y0) / page_height};
+    if (!valid_region(region)) return std::nullopt;
+    return region;
+}
+
 [[nodiscard]] OperationResult<bool> validate_request(const TruePdfRedactionRequest& request,
                                                      const TruePdfRedactionWriter& writer,
                                                      const TruePdfRedactionOutputVerifier& verifier,
@@ -448,6 +536,220 @@ OperationResult<TruePdfRedactionReport> redact_pdf_true(
         "This core has no PDF parser, renderer, OCR engine, decryptor, or writer; it cannot preserve or create "
         "digital signatures and does not enforce PDF permissions.";
     return report;
+}
+
+OperationResult<TruePdfOcrTargetDiscovery> discover_ocr_redaction_targets(
+    const TruePdfOcrTargetDiscoveryRequest& request, const TruePdfOcrPageCallback& ocr,
+    std::stop_token cancellation) {
+    if (cancellation.stop_requested()) {
+        return cancelled_error();
+    }
+    if (!ocr) {
+        return unsupported("Image-target OCR is unavailable because no local OCR provider is configured.");
+    }
+    if (request.page_count == 0U || request.page_count > kTruePdfRedactionMaximumPages) {
+        return invalid_input("OCR target discovery requires a bounded nonzero source page count.");
+    }
+    if (request.pages.empty() || request.pages.size() > kTruePdfRedactionMaximumOcrPages) {
+        return invalid_input(
+            "OCR target discovery requires between one and the supported maximum number of rendered pages.");
+    }
+    if (request.selections.size() > kTruePdfRedactionMaximumSelections) {
+        return invalid_input("The selection set exceeds the supported redaction limit.");
+    }
+
+    struct Literal {
+        std::string value;
+        std::optional<std::uint32_t> page_number;
+        std::string selection_id;
+    };
+    struct LiteralGuard {
+        std::vector<Literal>& literals;
+        ~LiteralGuard() {
+            for (auto& literal : literals) wipe_ocr_text(literal.value);
+        }
+    };
+    std::vector<Literal> literals;
+    LiteralGuard literal_guard{literals};
+
+    std::set<std::string> used_ids;
+    std::set<std::string> used_evidence_ids;
+    for (std::size_t index = 0U; index < request.selections.size(); ++index) {
+        if ((index % kCancellationInterval) == 0U && cancellation.stop_requested()) {
+            return cancelled_error();
+        }
+        const auto& selection = request.selections[index];
+        if (!valid_safe_id(selection.id, kTruePdfRedactionMaximumSelectionIdBytes) ||
+            !valid_safe_id(selection.selector_evidence_id, kTruePdfRedactionMaximumSelectionIdBytes) ||
+            !used_ids.insert(selection.id).second ||
+            !used_evidence_ids.insert(selection.selector_evidence_id).second) {
+            return invalid_input("OCR target discovery received malformed or duplicated selection identifiers.");
+        }
+        if (selection.page_number.has_value() &&
+            (*selection.page_number == 0U || *selection.page_number > request.page_count)) {
+            return invalid_input("A selected page number is outside the source document.");
+        }
+        if (selection.kind != TruePdfRedactionSelectionKind::text) {
+            continue;
+        }
+        if (selection.selector_value.empty() ||
+            selection.selector_value.size() > kTruePdfRedactionMaximumSelectorBytes ||
+            selection.selector_value.find('\0') != std::string::npos) {
+            return invalid_input("A text selection is missing a bounded target literal.");
+        }
+        Literal literal{normalized_ocr_text(selection.selector_value), selection.page_number,
+                        selection.id};
+        if (literal.value.empty()) {
+            wipe_ocr_text(literal.value);
+            return invalid_input(
+                "A text selection's target literal is empty after whitespace normalization.");
+        }
+        literals.push_back(std::move(literal));
+    }
+
+    std::set<std::uint32_t> seen_pages;
+    for (const auto& page : request.pages) {
+        if (page.page_number == 0U || page.page_number > request.page_count ||
+            !seen_pages.insert(page.page_number).second) {
+            return invalid_input("OCR pages must have unique one-based page numbers within the document.");
+        }
+        if (page.width_pixels == 0U || page.height_pixels == 0U ||
+            page.width_pixels > kTruePdfRedactionMaximumOcrPageDimension ||
+            page.height_pixels > kTruePdfRedactionMaximumOcrPageDimension ||
+            static_cast<std::size_t>(page.width_pixels) * static_cast<std::size_t>(page.height_pixels) >
+                kTruePdfRedactionMaximumOcrPagePixels) {
+            return invalid_input("An OCR page's pixel dimensions are outside the supported bounds.");
+        }
+        const auto expected_stride = static_cast<std::size_t>(page.width_pixels) * 3U;
+        if (page.row_stride_bytes != expected_stride ||
+            page.rgb24.size() != page.row_stride_bytes * static_cast<std::size_t>(page.height_pixels)) {
+            return invalid_input("An OCR page's RGB24 buffer does not match its declared dimensions.");
+        }
+    }
+
+    TruePdfOcrTargetDiscovery result;
+    result.pages.reserve(request.pages.size());
+    std::set<std::string> generated_ids = used_ids;
+    std::set<std::string> generated_evidence_ids = used_evidence_ids;
+    std::set<std::string> matched_ids;
+    std::size_t total_rectangles = 0U;
+
+    for (const auto& page : request.pages) {
+        if (cancellation.stop_requested()) {
+            return cancelled_error();
+        }
+        std::vector<TruePdfOcrTextRectangle> rectangles;
+        try {
+            auto recognized = ocr(page, cancellation);
+            if (const auto* error = std::get_if<OperationError>(&recognized)) {
+                if (cancellation.stop_requested() || error->code == OperationErrorCode::cancelled) {
+                    return cancelled_error();
+                }
+                return OperationError{OperationErrorCode::io_error,
+                                      "Local OCR of a rendered page failed; no OCR targets were produced."};
+            }
+            rectangles = std::get<std::vector<TruePdfOcrTextRectangle>>(std::move(recognized));
+        } catch (const std::exception&) {
+            return OperationError{OperationErrorCode::io_error,
+                                  "Local OCR of a rendered page failed; no OCR targets were produced."};
+        } catch (...) {
+            return OperationError{OperationErrorCode::io_error,
+                                  "Local OCR of a rendered page failed; no OCR targets were produced."};
+        }
+        struct RectangleGuard {
+            std::vector<TruePdfOcrTextRectangle>& rectangles;
+            ~RectangleGuard() {
+                for (auto& rectangle : rectangles) wipe_ocr_text(rectangle.text);
+            }
+        } rectangle_guard{rectangles};
+
+        if (rectangles.size() > kTruePdfRedactionMaximumOcrRectanglesPerPage ||
+            total_rectangles > kTruePdfRedactionMaximumOcrTotalRectangles - rectangles.size()) {
+            return invalid_input("OCR returned more text rectangles than the supported bound.");
+        }
+        total_rectangles += rectangles.size();
+
+        const double page_width = static_cast<double>(page.width_pixels);
+        const double page_height = static_cast<double>(page.height_pixels);
+        std::size_t page_text_bytes = 0U;
+        std::size_t page_matched = 0U;
+        std::vector<OcrBox> matched_boxes;
+        for (std::size_t index = 0U; index < rectangles.size(); ++index) {
+            if ((index % kCancellationInterval) == 0U && cancellation.stop_requested()) {
+                return cancelled_error();
+            }
+            const auto& rectangle = rectangles[index];
+            if (rectangle.text.size() > kTruePdfRedactionMaximumOcrRectangleTextBytes ||
+                page_text_bytes > kTruePdfRedactionMaximumOcrTextBytesPerPage - rectangle.text.size()) {
+                return invalid_input("OCR returned more recognized text than the supported page bound.");
+            }
+            page_text_bytes += rectangle.text.size();
+            if (!std::isfinite(rectangle.x_pixels) || !std::isfinite(rectangle.y_pixels) ||
+                !std::isfinite(rectangle.width_pixels) || !std::isfinite(rectangle.height_pixels) ||
+                rectangle.x_pixels < 0.0 || rectangle.y_pixels < 0.0 ||
+                rectangle.width_pixels <= 0.0 || rectangle.height_pixels <= 0.0 ||
+                rectangle.x_pixels + rectangle.width_pixels > page_width + kOcrGeometryTolerance ||
+                rectangle.y_pixels + rectangle.height_pixels > page_height + kOcrGeometryTolerance) {
+                return invalid_input("OCR returned a text rectangle outside the rendered page bounds.");
+            }
+            const auto text = normalized_ocr_text(rectangle.text);
+            if (text.empty()) {
+                continue;
+            }
+            bool matched = false;
+            for (const auto& literal : literals) {
+                if (literal.page_number.has_value() && *literal.page_number != page.page_number) {
+                    continue;
+                }
+                if (text.find(literal.value) == std::string::npos) {
+                    continue;
+                }
+                matched = true;
+                matched_ids.insert(literal.selection_id);
+            }
+            if (!matched) {
+                continue;
+            }
+            ++page_matched;
+            matched_boxes.push_back({rectangle.x_pixels, rectangle.y_pixels,
+                                     rectangle.x_pixels + rectangle.width_pixels,
+                                     rectangle.y_pixels + rectangle.height_pixels});
+        }
+        result.rectangle_count += rectangles.size();
+        result.matched_rectangle_count += page_matched;
+
+        if (!merge_ocr_boxes(matched_boxes)) {
+            return invalid_input("OCR text geometry could not be merged within the bounded work limit.");
+        }
+        TruePdfOcrPageSummary summary;
+        summary.page_number = page.page_number;
+        summary.rectangle_count = rectangles.size();
+        summary.matched_rectangle_count = page_matched;
+        for (std::size_t index = 0U; index < matched_boxes.size(); ++index) {
+            const auto region = normalized_region_from_ocr_box(matched_boxes[index], page_width, page_height);
+            if (!region.has_value()) {
+                return invalid_input("OCR text geometry could not be mapped to a bounded page region.");
+            }
+            if (request.selections.size() + result.region_selections.size() >=
+                kTruePdfRedactionMaximumSelections) {
+                return invalid_input("OCR targets exceed the remaining redaction selection budget.");
+            }
+            const std::string base =
+                "ocr_p" + std::to_string(page.page_number) + "_r" + std::to_string(index);
+            const std::string evidence = base + "_evidence";
+            if (!generated_ids.insert(base).second || !generated_evidence_ids.insert(evidence).second) {
+                return invalid_input("OCR target identifiers collide with existing selection identifiers.");
+            }
+            result.region_selections.push_back({base, evidence,
+                                                TruePdfRedactionSelectionKind::image_region,
+                                                "ocr-image-region", page.page_number, region});
+        }
+        summary.region_count = matched_boxes.size();
+        result.pages.push_back(std::move(summary));
+    }
+    result.region_count = result.region_selections.size();
+    result.matched_selection_ids.assign(matched_ids.begin(), matched_ids.end());
+    return result;
 }
 
 std::string_view to_string(TruePdfRedactionSurface surface) noexcept {
