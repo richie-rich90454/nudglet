@@ -832,17 +832,17 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         }
         if (ascii_equal(trimmed, "END:VCARD")) {
             if (!current.has_value()) {
-                add_finding(report, options, VcfFindingKind::unmatched_card_boundary, VcfFindingSeverity.error,
+                add_finding(report, options, VcfFindingKind::unmatched_card_boundary, VcfFindingSeverity::error,
                             0U, 0U, {}, "An end-card marker has no matching beginning marker.");
                 continue;
             }
             if (current->version.empty()) {
                 current->version = "4.0";
-                add_finding(report, options, VcfFindingKind::missing_version, VcfFindingSeverity.warning,
+                add_finding(report, options, VcfFindingKind::missing_version, VcfFindingSeverity::warning,
                             current->index, 0U, "VERSION", "The card has no VERSION property; a version 4.0 preview is offered.");
             }
             if (current->formatted_name.empty()) {
-                add_finding(report, options, VcfFindingKind::missing_formatted_name, VcfFindingSeverity.warning,
+                add_finding(report, options, VcfFindingKind::missing_formatted_name, VcfFindingSeverity::warning,
                             current->index, 0U, "FN", "The card has no non-empty FN property; no name was inferred.");
             }
             if ((current->version == "2.1" || current->version == "3.0") &&
@@ -850,12 +850,12 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
                              [](const VcfContactProperty& property) {
                                  return property.name == "N" && !trim_ascii(property.value).empty();
                              })) {
-                add_finding(report, options, VcfFindingKind::missing_structured_name, VcfFindingSeverity.warning,
+                add_finding(report, options, VcfFindingKind::missing_structured_name, VcfFindingSeverity::warning,
                             current->index, 0U, "N",
                             "This card version normally includes a structured N name; no value was inferred.");
             }
             if (current->version != "2.1" && current->version != "3.0" && current->version != "4.0") {
-                add_finding(report, options, VcfFindingKind::unsupported_version, VcfFindingSeverity.error,
+                add_finding(report, options, VcfFindingKind::unsupported_version, VcfFindingSeverity::error,
                             current->index, 0U, "VERSION", "The card version is not one of the supported vCard versions.");
                 current->structurally_valid = false;
             }
@@ -865,13 +865,13 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         }
         if (!current.has_value()) {
             report.preview_available = false;
-            add_finding(report, options, VcfFindingKind::malformed_line, VcfFindingSeverity.warning, 0U, 0U, {},
+            add_finding(report, options, VcfFindingKind::malformed_line, VcfFindingSeverity::warning, 0U, 0U, {},
                         "A non-empty content line occurs outside a vCard record.");
             continue;
         }
         if (current->properties.size() >= options.maximum_properties_per_contact) {
             current->structurally_valid = false;
-            add_finding(report, options, VcfFindingKind::input_truncated_by_limit, VcfFindingSeverity.error,
+            add_finding(report, options, VcfFindingKind::input_truncated_by_limit, VcfFindingSeverity::error,
                         current->index, current->properties.size() + 1U, {},
                         "The card exceeded the configured property limit; remaining properties were skipped.");
             continue;
@@ -880,7 +880,7 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         auto parsed = parse_property(raw_line.text, parse_error);
         if (!parsed.has_value()) {
             current->structurally_valid = false;
-            add_finding(report, options, VcfFindingKind::malformed_line, VcfFindingSeverity.error, current->index,
+            add_finding(report, options, VcfFindingKind::malformed_line, VcfFindingSeverity::error, current->index,
                         current->properties.size() + 1U, {}, "A content line has invalid property syntax.");
             continue;
         }
@@ -890,7 +890,7 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         if (duplicate_property && property.name != "EMAIL" && property.name != "TEL" &&
             property.name != "ADR" && property.name != "URL" && property.name != "IMPP" && property.name != "PHOTO" &&
             property.name != "X-ABLABEL") {
-            add_finding(report, options, VcfFindingKind::duplicate_property, VcfFindingSeverity.warning,
+            add_finding(report, options, VcfFindingKind::duplicate_property, VcfFindingSeverity::warning,
                         current->index, property_index, property.name,
                         "The card contains multiple instances of this property; source order is preserved.");
         }
@@ -907,7 +907,7 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
             add_finding(report, options,
                         qp ? VcfFindingKind::invalid_quoted_printable
                            : (no_encoding ? VcfFindingKind::invalid_utf8 : VcfFindingKind::unsupported_encoding),
-                        VcfFindingSeverity.error, current->index, property_index, property.name,
+                        VcfFindingSeverity::error, current->index, property_index, property.name,
                         qp ? "Quoted-printable data is malformed or its declared charset is unsupported."
                            : (no_encoding ? "A property value is not valid UTF-8."
                                           : "A property encoding is invalid or unsupported and was not converted."));
@@ -919,32 +919,32 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         } else if (binary) {
             if (!valid_base64_text(property.value)) {
                 current->structurally_valid = false;
-                add_finding(report, options, VcfFindingKind::unsupported_binary_encoding, VcfFindingSeverity.error,
+                add_finding(report, options, VcfFindingKind::unsupported_binary_encoding, VcfFindingSeverity::error,
                             current->index, property_index, property.name,
                             "An opaque binary property is not valid bounded base64 and is excluded from preview output.");
             } else {
-                add_finding(report, options, VcfFindingKind::unsupported_binary_encoding, VcfFindingSeverity.information,
+                add_finding(report, options, VcfFindingKind::unsupported_binary_encoding, VcfFindingSeverity::information,
                             current->index, property_index, property.name,
                             "An opaque binary property was retained verbatim and was not inspected or transcoded.");
             }
         } else {
             if (has_unsupported_controls(property.value)) {
                 current->structurally_valid = false;
-                add_finding(report, options, VcfFindingKind::malformed_line, VcfFindingSeverity.error,
+                add_finding(report, options, VcfFindingKind::malformed_line, VcfFindingSeverity::error,
                             current->index, property_index, property.name,
                             "A decoded property contains control bytes that cannot be serialized safely.");
             }
             if (property.name == "EMAIL" && options.normalize_email_addresses) {
                 const std::string normalized = normalized_email(property.value);
                 if (!normalized.empty() && normalized != property.value) {
-                    add_finding(report, options, VcfFindingKind::email_normalized, VcfFindingSeverity.information,
+                    add_finding(report, options, VcfFindingKind::email_normalized, VcfFindingSeverity::information,
                                 current->index, property_index, property.name,
                                 "A conservative email normalization is shown in the preview.");
                 }
             } else if (property.name == "TEL" && options.normalize_phone_numbers) {
                 const std::string normalized = normalized_phone(property.value);
                 if (!normalized.empty() && normalized != property.value) {
-                    add_finding(report, options, VcfFindingKind::phone_normalized, VcfFindingSeverity.information,
+                    add_finding(report, options, VcfFindingKind::phone_normalized, VcfFindingSeverity::information,
                                 current->index, property_index, property.name,
                                 "A punctuation-only phone normalization is shown in the preview.");
                 }
@@ -961,12 +961,12 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
     }
     if (current.has_value()) {
         current->structurally_valid = false;
-        add_finding(report, options, VcfFindingKind::unmatched_card_boundary, VcfFindingSeverity.error,
+        add_finding(report, options, VcfFindingKind::unmatched_card_boundary, VcfFindingSeverity::error,
                     current->index, 0U, {}, "The card has no matching end-card marker.");
         report.contacts.push_back(std::move(*current));
     }
     if (cards_omitted) {
-        add_finding(report, options, VcfFindingKind::input_truncated_by_limit, VcfFindingSeverity.error, 0U, 0U, {},
+        add_finding(report, options, VcfFindingKind::input_truncated_by_limit, VcfFindingSeverity::error, 0U, 0U, {},
                     "The configured contact limit was reached; later cards were omitted.");
         report.preview_available = false;
     }
@@ -1038,7 +1038,7 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         suggestion.survivor_contact_index = survivor_index + 1U;
         for (const auto member : members) {
             if (member != survivor_index) suggestion.duplicate_contact_indexes.push_back(member + 1U);
-            add_finding(report, options, VcfFindingKind::duplicate_contact, VcfFindingSeverity.warning,
+            add_finding(report, options, VcfFindingKind::duplicate_contact, VcfFindingSeverity::warning,
                         member + 1U, 0U, {}, "This card shares a stable identifier, email address, or phone number with another card.");
         }
         const auto& survivor = report.contacts[survivor_index];
@@ -1126,7 +1126,7 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         suggestion.fields_to_copy.erase(std::unique(suggestion.fields_to_copy.begin(), suggestion.fields_to_copy.end()),
                                         suggestion.fields_to_copy.end());
         if (!suggestion.conflicting_fields.empty()) {
-            add_finding(report, options, VcfFindingKind::conflicting_merge_fields, VcfFindingSeverity.warning,
+            add_finding(report, options, VcfFindingKind::conflicting_merge_fields, VcfFindingSeverity::warning,
                         suggestion.survivor_contact_index, 0U, {},
                         "Some fields have competing non-empty values and are omitted from the merged preview.");
         }
@@ -1144,7 +1144,7 @@ OperationResult<VcfContactRepairReport> repair_vcf_contacts(std::string_view inp
         report.merge_suggestions.push_back(std::move(suggestion));
     }
     if (report.duplicate_scan_truncated) {
-        add_finding(report, options, VcfFindingKind::input_truncated_by_limit, VcfFindingSeverity.warning,
+        add_finding(report, options, VcfFindingKind::input_truncated_by_limit, VcfFindingSeverity::warning,
                     0U, 0U, {}, "Duplicate comparison or merge-preview output reached a configured limit.");
     }
     return report;
