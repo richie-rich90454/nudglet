@@ -171,7 +171,8 @@ struct HttpFetchResult {
         {0xe0000000U, 0xf0000000U}, // Multicast.
         {0xf0000000U, 0xf0000000U}, // Reserved and broadcast.
     }};
-    if (std::any_of(blocked_ranges.begin(), blocked_ranges.end(), in_subnet)) {
+    if (std::any_of(blocked_ranges.begin(), blocked_ranges.end(),
+                    [&](const auto& range) { return in_subnet(range.first, range.second); })) {
         return false;
     }
     return address < 0xffffffffU;
