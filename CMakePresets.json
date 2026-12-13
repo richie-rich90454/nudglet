@@ -14,6 +14,7 @@
       "toolchainFile": "${sourceDir}/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "NUDGLET_BUILD_TESTS": "ON"
       }
     },
@@ -25,7 +26,100 @@
       "toolchainFile": "${sourceDir}/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "NUDGLET_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "debug-local-ocr",
+      "displayName": "Debug with optional local Tesseract OCR worker",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/debug-local-ocr",
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "local-ocr",
+        "NUDGLET_ENABLE_TESSERACT_WORKER": "ON"
+      }
+    },
+    {
+      "name": "debug-searchable-pdf",
+      "displayName": "Debug with optional local Searchable PDF workers",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/debug-searchable-pdf",
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "searchable-pdf",
+        "NUDGLET_ENABLE_TESSERACT_WORKER": "ON",
+        "NUDGLET_ENABLE_PODOFO_WORKER": "ON"
+      }
+    },
+    {
+      "name": "sanitize",
+      "displayName": "Debug with Address and Undefined Behavior Sanitizers",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/sanitize",
+      "cacheVariables": {
+        "NUDGLET_ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/windows-x64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-windows"
+      }
+    },
+    {
+      "name": "windows-arm64",
+      "displayName": "Windows ARM64 cross-build",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/windows-arm64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "arm64-windows"
+      }
+    },
+    {
+      "name": "macos-arm64",
+      "displayName": "macOS Apple Silicon",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/macos-arm64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "arm64-osx",
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
+      }
+    },
+    {
+      "name": "macos-x64",
+      "displayName": "macOS Intel cross-build",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/macos-x64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-osx",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64"
+      }
+    },
+    {
+      "name": "linux-x64",
+      "displayName": "Linux x64",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/linux-x64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux"
+      }
+    },
+    {
+      "name": "linux-arm64",
+      "displayName": "Linux ARM64 cross-build",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/linux-arm64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "arm64-linux"
       }
     }
   ],
@@ -37,6 +131,47 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "debug-local-ocr",
+      "configurePreset": "debug-local-ocr"
+    },
+    {
+      "name": "debug-searchable-pdf",
+      "configurePreset": "debug-searchable-pdf"
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize"
+    },
+    {
+      "name": "package",
+      "configurePreset": "release",
+      "targets": ["package"]
+    },
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64"
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64"
+    },
+    {
+      "name": "macos-arm64",
+      "configurePreset": "macos-arm64"
+    },
+    {
+      "name": "macos-x64",
+      "configurePreset": "macos-x64"
+    },
+    {
+      "name": "linux-x64",
+      "configurePreset": "linux-x64"
+    },
+    {
+      "name": "linux-arm64",
+      "configurePreset": "linux-arm64"
     }
   ],
   "testPresets": [
@@ -50,6 +185,69 @@
     {
       "name": "release",
       "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-local-ocr",
+      "configurePreset": "debug-local-ocr",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-searchable-pdf",
+      "configurePreset": "debug-searchable-pdf",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-arm64",
+      "configurePreset": "macos-arm64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-x64",
+      "configurePreset": "macos-x64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-x64",
+      "configurePreset": "linux-x64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-arm64",
+      "configurePreset": "linux-arm64",
       "output": {
         "outputOnFailure": true
       }
