@@ -164,7 +164,7 @@ inline constexpr std::size_t kMaximumPageTreePages = kPdfGeometryNormalizerMaxim
     return dictionary.getKey("/ByteRange").isArray();
 }
 
-[[nodiscard]] bool page_has_unsupported_features(const QPDFObject& page) {
+[[nodiscard]] bool page_has_unsupported_features(const QPDFObjectHandle& page) {
     const auto annotations = page.getKey("/Annots");
     if (!annotations.isNull()) {
         if (!annotations.isArray()) return true;
@@ -209,7 +209,8 @@ inline constexpr std::size_t kMaximumPageTreePages = kPdfGeometryNormalizerMaxim
         const auto dictionary = object.getDict();
         const auto type = dictionary.getKey("/Type");
         if (type.isNameAndEquals("/ObjStm") || type.isNameAndEquals("/XRef")) continue;
-        const auto data = object.getRawStreamData();
+        QPDFObjectHandle stream_object = object;
+        const auto data = stream_object.getRawStreamData();
         if (!data || data->getSize() > maximum_bytes - total_bytes) return false;
         total_bytes += data->getSize();
         ++stream_count;
@@ -300,7 +301,7 @@ struct ParsedGeometryPdf {
     if (!valid_matrix(matrix)) return std::nullopt;
     std::string result;
     result.reserve(192U);
-    constexpr std::array<double, 6U> values{matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f};
+    const std::array<double, 6U> values{matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f};
     std::array<char, 64U> buffer{};
     for (const auto value : values) {
         const auto converted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
