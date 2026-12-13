@@ -173,7 +173,7 @@ read_bounded_media_file(const std::filesystem::path& path, std::size_t maximum_b
     chooser.options(0);
     chooser.filter("MP4 and QuickTime media\t*.{mp4,m4v,mov,qt}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The native file picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The native file picker could not be opened.";
         return std::nullopt;
     }
     const char* filename = chooser.filename();
