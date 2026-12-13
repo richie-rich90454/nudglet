@@ -187,7 +187,7 @@ using Field = std::pair<std::string, std::string>;
     return fields;
 }
 
-[[nodiscard]] std::optional<WifiCodePayload> parse_wifi(std::string_view text) {
+[[nodiscard]] std::optional<DecodedWifiPayload> parse_wifi(std::string_view text) {
     constexpr std::string_view prefix = "WIFI:";
     if (!starts_with_ascii_case_insensitive(text, prefix)) {
         return std::nullopt;
@@ -197,7 +197,7 @@ using Field = std::pair<std::string, std::string>;
         return std::nullopt;
     }
 
-    WifiCodePayload wifi;
+    DecodedWifiPayload wifi;
     bool has_ssid = false;
     bool has_authentication = false;
     bool has_password = false;
@@ -466,30 +466,30 @@ CodePayloadInterpretation interpret_code_payload(std::string_view text, bool is_
     interpretation.text.assign(text);
 
     if (is_gs1) {
-        interpretation.kind = CodePayloadKind::gs1;
+        interpretation.kind = DecodedPayloadKind::gs1;
         return interpretation;
     }
     if (const auto wifi = parse_wifi(text)) {
-        interpretation.kind = CodePayloadKind::wifi_network;
+        interpretation.kind = DecodedPayloadKind::wifi_network;
         interpretation.wifi = *wifi;
         return interpretation;
     }
     if (const auto contact = parse_vcard(text); contact) {
-        interpretation.kind = CodePayloadKind::contact;
+        interpretation.kind = DecodedPayloadKind::contact;
         interpretation.contact = *contact;
         return interpretation;
     }
     if (const auto contact = parse_mecard(text); contact) {
-        interpretation.kind = CodePayloadKind::contact;
+        interpretation.kind = DecodedPayloadKind::contact;
         interpretation.contact = *contact;
         return interpretation;
     }
     if (is_recognized_uri(text)) {
-        interpretation.kind = CodePayloadKind::url;
+        interpretation.kind = DecodedPayloadKind::url;
         interpretation.url = std::string(text);
         return interpretation;
     }
-    interpretation.kind = CodePayloadKind::text;
+    interpretation.kind = DecodedPayloadKind::text;
     return interpretation;
 }
 
@@ -572,13 +572,13 @@ OperationResult<UniversalCodeReaderReport> decode_universal_codes(const CodeImag
             }
 
             DecodedCode code;
-            code.format = std::string(ZXing::EnumName(barcode.format()));
+            code.format = std::string(ZXing::ToString(barcode.format()));
             code.format_name = std::string(ZXing::Name(barcode.format()));
             code.symbology_identifier = barcode.symbologyIdentifier();
             code.gs1 = is_gs1_content(barcode);
             code.structured_append_index = barcode.sequenceIndex();
             code.structured_append_size = barcode.sequenceSize();
-            code.rotation_degrees = barcode.rotation();
+            code.rotation_degrees = barcode.orientation();
             code.mirrored = barcode.isMirrored();
             code.inverted = barcode.isInverted();
 
@@ -626,19 +626,19 @@ std::string_view to_string(CodeImagePixelFormat format) noexcept {
     return "unknown";
 }
 
-std::string_view to_string(CodePayloadKind kind) noexcept {
+std::string_view to_string(DecodedPayloadKind kind) noexcept {
     switch (kind) {
-    case CodePayloadKind::binary:
+    case DecodedPayloadKind::binary:
         return "binary";
-    case CodePayloadKind::text:
+    case DecodedPayloadKind::text:
         return "text";
-    case CodePayloadKind::url:
+    case DecodedPayloadKind::url:
         return "url";
-    case CodePayloadKind::wifi_network:
+    case DecodedPayloadKind::wifi_network:
         return "wifi_network";
-    case CodePayloadKind::contact:
+    case DecodedPayloadKind::contact:
         return "contact";
-    case CodePayloadKind::gs1:
+    case DecodedPayloadKind::gs1:
         return "gs1";
     }
     return "unknown";
