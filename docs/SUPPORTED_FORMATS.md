@@ -4,7 +4,7 @@ This matrix records the formats each capability advertises, using only explicit 
 
 Conventions:
 
-- **Platforms** restates the registry declaration. The registry declares Windows only for capabilities 31-57, no platform for 58, and Windows, macOS, and Linux for the rest. That is a descriptor declaration, not a statement that other platforms cannot run the code.
+- **Platforms** restates the registry declaration. The registry declares Windows only for capabilities 31-57 and Windows, macOS, and Linux for the rest. That is a descriptor declaration, not a statement that other platforms cannot run the code.
 - **Engines/providers** lists registry dependencies. "(required)" and "(optional)" follow the registry's `optional` flag. Some implementations use additional libraries that the descriptor does not declare; those appear in the notes only when a capability document or the tracker names them.
 - Every capability is currently `in_progress`. A listed format describes the advertised contract, not a verified build.
 - "Not documented" means no source was found. It does not mean "unsupported".
@@ -99,7 +99,7 @@ The registry declares Windows only for this category.
 | 55 | Configuration File Doctor | .env, INI, TOML, YAML, JSON files | Findings; value-redacted report | None declared | Windows (registry) | Other formats are unsupported; project inventory completeness is limited |
 | 56 | Dependency License & SBOM Auditor | npm, Cargo, vcpkg manifests and lockfiles | Dependency graph; license inventory; findings; SPDX or CycloneDX JSON | None declared | Windows (registry) | Export contains values even when the UI conceals them; serialization is not interruptible |
 | 57 | SQL Schema & Migration Diff | SQLite or PostgreSQL schema snapshots or one migration; explicit dialect | Findings; destructive-change classification | None declared | Windows (registry) | Conservative parser subset; SQL is never executed |
-| 58 | Build Log Root-Cause Extractor | Compiler and build log text | Diagnostic summaries; root-cause candidates; cascade relationships | None declared | None declared (registry) | Heuristic; registry metadata is incomplete and no platform is declared |
+| 58 | Build Log Root-Cause Extractor | Compiler and build log text | Diagnostic summaries; root-cause candidates; cascade relationships | None declared | Windows, macOS, Linux | Heuristic; compiler and build-log dialect coverage is limited |
 | 59 | Binary & Hex Inspector | Local binary files | Hex/ASCII views; signatures; comparison; region extraction | None declared | Windows, macOS, Linux | Region extraction creates a new file; views are bounded |
 | 60 | Release Artifact Preflight | Application package directory; expected release metadata | Package findings; bounded preflight report | None declared | Windows, macOS, Linux | Read-only; signature and provenance checks are limited |
 
