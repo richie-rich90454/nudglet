@@ -30,6 +30,7 @@
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Group.H>
+#include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Multiline_Input.H>
 #include <FL/Fl_Native_File_Chooser.H>
@@ -870,7 +871,7 @@ private:
         row += 38;
         caption(inner, row, inner_width, "Validation, preview, or run report"); row += 20;
         report_ = new Fl_Multiline_Input(inner, row, inner_width, 180);
-        report_->readonly(1); report_->textsize(10); report_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        report_->readonly(1); report_->textsize(10); report_->wrap(1);
         report_->maximum_size(static_cast<int>(8U << 20U));
         row += 188;
         auto* footer = new Fl_Box(inner, row, inner_width, 42,
