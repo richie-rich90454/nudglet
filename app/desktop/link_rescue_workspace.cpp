@@ -456,7 +456,8 @@ private:
         consent_->value(0);
         resolve_->deactivate();
         std::string message = "Prepared ";
-        message.append(std::to_string(prepared_urls_.size())).append(" unique destination(s) offline. Review every URL above.");
+        message.append(std::to_string(resolution_review_.targets().size()))
+            .append(" unique destination(s) offline. Review every URL above.");
         if (prepared_duplicate_count_ > 0U) {
             message.append(" ").append(std::to_string(prepared_duplicate_count_)).append(" duplicate destination(s) were omitted.");
         }
