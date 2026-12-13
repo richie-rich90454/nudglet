@@ -696,7 +696,7 @@ private:
 
         prompt_view_ = new Fl_Multiline_Input(x + margin, footer_y + 32, full - 226, 80, "Confirmation");
         prompt_view_->readonly(1);
-        prompt_view_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        prompt_view_->wrap(1);
         prompt_view_->hide();
         confirm_button_ = make_button(x + width - margin - 204, footer_y + 32, 100, "Confirm", true);
         bind(confirm_button_, Action::confirm_prompt, 0U);
@@ -1100,7 +1100,7 @@ private:
                 const auto prompt_id = next_prompt_id(state);
                 const bool user_accepted = state->consent.request(PromptKind::peer_confirmation,
                     format_confirmation_prompt(peer, true), prompt_id, pairing->expires_at(), invite_token);
-                auto approval = pairing->confirm_peer(pairing->confirmation_code(), user_accepted);
+                auto approval = pairing->confirm_peer(peer.confirmation_code, user_accepted);
                 if (std::holds_alternative<nudglet::OperationError>(approval)) {
                     transport->close();
                     pairing->cancel();
