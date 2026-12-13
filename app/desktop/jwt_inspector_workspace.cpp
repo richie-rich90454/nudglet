@@ -279,7 +279,7 @@ public:
         token_input_->align(FL_ALIGN_TOP_LEFT);
         token_input_->textsize(12);
         token_input_->maximum_size(static_cast<int>(jwt::kJwtInspectorMaximumTokenBytes));
-        token_input_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        token_input_->wrap(1);
         token_input_->when(FL_WHEN_CHANGED);
         token_input_->tooltip("Paste a compact token. Decoding is local and does not verify its signature.");
         bind(token_input_, Action::input_changed);
