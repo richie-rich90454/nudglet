@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "workflow_id": "identify-selected-file",
+  "name": "Identify a selected file",
+  "inputs": [
+    { "name": "file", "type": "file_path", "required": true }
+  ],
+  "default_inputs": {
+    "file": { "type": "file_path", "value": "./document.pdf" }
+  },
+  "steps": [
+    {
+      "type": "operation",
+      "step_id": "identify",
+      "operation_id": "nudglet.capability.071",
+      "inputs": {
+        "file": { "reference": { "scope": "workflow_input", "name": "file" } }
+      },
+      "on_failure": "stop_workflow"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "report_json",
+      "type": "text",
+      "source": { "scope": "step_output", "name": "identify", "output_name": "report_json" },
+      "required": true
+    }
+  ]
+}
