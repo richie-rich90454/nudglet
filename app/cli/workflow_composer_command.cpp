@@ -67,9 +67,10 @@ constexpr std::size_t kMaximumInputBytes = 1U << 20U;
 
 [[nodiscard]] bool has_only_keys(const json& value, std::initializer_list<std::string_view> keys) {
     if (!value.is_object()) return false;
-    return std::all_of(value.begin(), value.end(), [&](const auto& item) {
-        return std::find(keys.begin(), keys.end(), item.key()) != keys.end();
-    });
+    for (const auto& item : value.items()) {
+        if (std::find(keys.begin(), keys.end(), item.key()) == keys.end()) return false;
+    }
+    return true;
 }
 
 [[nodiscard]] bool schema_v1(const json& value) {
