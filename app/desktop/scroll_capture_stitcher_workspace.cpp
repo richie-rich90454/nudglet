@@ -543,7 +543,7 @@ void append_little_endian(std::vector<std::uint8_t>& output, std::uint32_t value
     chooser.options(0);
     chooser.filter("Supported screenshots\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local screenshot picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local screenshot picker could not open.";
         return std::nullopt;
     }
     const int count = chooser.count();
@@ -606,7 +606,7 @@ void append_little_endian(std::vector<std::uint8_t>& output, std::uint32_t value
     chooser.filter(format == ExportFormat::pdf ? "PDF document\t*.pdf" :
                    format == ExportFormat::bmp ? "BMP image\t*.bmp" : "PNG image\t*.png");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local output picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local output picker could not open.";
         return std::nullopt;
     }
     const char* raw = chooser.filename();
