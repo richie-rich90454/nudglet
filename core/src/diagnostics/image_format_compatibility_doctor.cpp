@@ -1342,15 +1342,18 @@ void validate_payload(ImageFormatCompatibilityReport& report, std::string_view b
         finding(report, ImageCompatibilityFindingCode::payload_decode_unavailable,
                 std::move(message), ImageCompatibilitySeverity::warning);
     };
+    const bool iso_bmff_still_image = report.container == ImageFormatKind::heif ||
+                                      report.container == ImageFormatKind::avif;
     if (report.container != ImageFormatKind::jpeg && report.container != ImageFormatKind::png &&
         report.container != ImageFormatKind::webp && report.container != ImageFormatKind::tiff &&
-        report.container != ImageFormatKind::gif) {
-        unavailable("No safe first-frame raster decoder is configured for this container; SVG is never evaluated and HEIF/AVIF remain unconfigured.");
+        report.container != ImageFormatKind::gif && !iso_bmff_still_image) {
+        unavailable("No safe first-frame raster decoder is configured for this container; SVG is never evaluated.");
         return;
     }
     RasterImageDecodeOptions decode_options;
     decode_options.maximum_input_bytes = std::min(bytes.size(), kRasterImageDecoderMaximumInputBytes);
     decode_options.validate_only = true;
+    decode_options.allow_iso_bmff_still_image = iso_bmff_still_image;
     const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
     const auto decoded = decode_raster_image_bytes(
         std::span<const std::uint8_t>(data, bytes.size()), decode_options, cancellation);
@@ -1358,7 +1361,7 @@ void validate_payload(ImageFormatCompatibilityReport& report, std::string_view b
         if (error->code == OperationErrorCode::cancelled || cancellation.stop_requested()) return;
         remove_pending_finding();
         if (error->code == OperationErrorCode::unsupported) {
-            unavailable("The linked FFmpeg build has no decoder for this image payload; compressed pixels remain unvalidated.");
+            unavailable("The linked FFmpeg build cannot decode this image container or codec; compressed pixels remain unvalidated.");
             return;
         }
         report.payload_decode_status = ImagePayloadDecodeStatus::failed;
