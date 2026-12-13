@@ -30,4 +30,6 @@ The PDFium executable must be selected explicitly; it is never searched for or d
 nudglet pdf inspect-redactions --input ./submission.pdf --manifest ./redaction-targets.json --pdfium-worker /absolute/path/to/nudglet-worker-pdf
 ```
 
+Embedded attachments are inventoried from `/Names /EmbeddedFiles` and file-attachment annotations: declared size, payload presence, bounded filter names, malformed or duplicate entries, and tree depth. Attachment names are compared against the caller's opaque targets, but only target IDs reach the report, and payload contents are never extracted or scanned. Any attachment therefore adds an explicit `attachment_payload_not_scanned` coverage gap; an incomplete inventory adds `attachment_inventory_incomplete`. A PDF with attachments is never reported as clean.
+
 The backend is local-only. It does not upload source bytes or extracted text, and worker diagnostics are not forwarded into application logs. Report consumers should display the limitations together with the status and must not describe a scoped no-match as proof of successful redaction.
