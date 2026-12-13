@@ -860,6 +860,8 @@ if(NUDGLET_BUILD_TESTS)
         tests/local_camera_bgra_conversion_test.cpp
         tests/email_attachment_extractor_workspace_test.cpp
         tests/workflow_composer_workspace_test.cpp
+        tests/har_privacy_sanitizer_workspace_test.cpp
+        tests/har_timeline_explorer_workspace_test.cpp
         app/desktop/email_thread_cleaner_workspace.cpp
         app/desktop/jwt_inspector_workspace.cpp
         app/desktop/pem_bundle_inspector_workspace.cpp
@@ -870,6 +872,8 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/local_network_drop_address_discovery.cpp
         app/desktop/email_attachment_extractor_workspace.cpp
         app/desktop/workflow_composer_workspace.cpp
+        app/desktop/har_privacy_sanitizer_workspace.cpp
+        app/desktop/har_timeline_explorer_workspace.cpp
         app/desktop/submission_package_validator_workspace.cpp
         app/desktop/http_response_diagnoser_workspace.cpp
         app/desktop/text_compare_workspace.cpp
