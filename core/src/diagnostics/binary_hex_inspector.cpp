@@ -457,8 +457,6 @@ void interpret_jpeg_header(std::string_view bytes, std::vector<BinaryHeaderField
             add_decimal(fields, "WebAssembly version", read_u32_le(bytes, 4U), 4U, 4U);
         }
         break;
-    case BinaryFormat::gif:
-    case BinaryFormat::zip:
     case BinaryFormat::seven_zip:
     case BinaryFormat::rar:
     case BinaryFormat::windows_icon:
