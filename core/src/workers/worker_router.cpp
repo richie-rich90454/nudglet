@@ -28,6 +28,8 @@ constexpr std::array kRoutes{
                 "--protocol-stdio-v1"},
     WorkerRoute{WorkerOperation::archive_list_entries, WorkerFamily::archive,
                 "nudglet-worker-archive", {}},
+    WorkerRoute{WorkerOperation::network_public_http_hop, WorkerFamily::network,
+                "nudglet-worker-network", {}},
 };
 
 [[nodiscard]] bool valid_absolute_normalized_path(const std::filesystem::path& path) {
@@ -108,6 +110,7 @@ std::string_view worker_family_name(WorkerFamily family) noexcept {
     case WorkerFamily::opencv_face_detection: return "OpenCV face-detection";
     case WorkerFamily::podofo_searchable_pdf: return "PoDoFo searchable-PDF";
     case WorkerFamily::archive: return "libarchive";
+    case WorkerFamily::network: return "libcurl";
     }
     return "unknown";
 }
