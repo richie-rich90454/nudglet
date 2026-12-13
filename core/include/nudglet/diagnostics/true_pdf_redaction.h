@@ -22,6 +22,15 @@ inline constexpr std::size_t kTruePdfRedactionMaximumSelectionIdBytes = 64U;
 inline constexpr std::size_t kTruePdfRedactionMaximumSelectorBytes = 4'096U;
 inline constexpr std::size_t kTruePdfRedactionMaximumPages = 100'000U;
 inline constexpr std::size_t kTruePdfRedactionMaximumSurfaces = 7U;
+// Image-target OCR is optional. These bounds apply to pages supplied by a caller's renderer and
+// to the recognized text rectangles returned by a caller's local OCR provider.
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrPages = 1'000U;
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrPageDimension = 16'384U;
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrPagePixels = 16U << 20U;
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrRectanglesPerPage = 4'000U;
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrTotalRectangles = 20'000U;
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrTextBytesPerPage = 128U << 10U;
+inline constexpr std::size_t kTruePdfRedactionMaximumOcrRectangleTextBytes = 4U << 10U;
 
 enum class TruePdfRedactionSurface {
     rendered_page_appearance,
@@ -120,6 +129,69 @@ struct TruePdfRedactionWriter {
     TruePdfRedactionWriterCapabilities capabilities;
     TruePdfRedactionWriterCallback write;
 };
+
+// One rendered page supplied for OCR-based target discovery. The RGB24 bytes are top-down and
+// borrowed for the duration of the call; the core never copies or stores them.
+struct TruePdfOcrImagePage {
+    std::uint32_t page_number{}; // One-based.
+    std::uint32_t width_pixels{};
+    std::uint32_t height_pixels{};
+    std::size_t row_stride_bytes{};
+    std::span<const std::uint8_t> rgb24;
+};
+
+struct TruePdfOcrTextRectangle {
+    // Recognized text is matched locally and is never copied into the result, a report, or an error.
+    std::string text;
+    // Pixels with origin at the displayed page's upper-left corner.
+    double x_pixels{};
+    double y_pixels{};
+    double width_pixels{};
+    double height_pixels{};
+};
+
+using TruePdfOcrPageCallback = std::function<OperationResult<std::vector<TruePdfOcrTextRectangle>>(
+    const TruePdfOcrImagePage& page, std::stop_token cancellation)>;
+
+struct TruePdfOcrTargetDiscoveryRequest {
+    std::size_t page_count{};
+    // Only text selections are matched against recognized text. An image_region is already a
+    // region. A text selection with a page number is matched only on that page; one without is
+    // matched on every supplied OCR page.
+    std::vector<TruePdfRedactionSelection> selections;
+    // One rendered image per image-only page to examine, in caller order.
+    std::vector<TruePdfOcrImagePage> pages;
+};
+
+struct TruePdfOcrPageSummary {
+    std::uint32_t page_number{};
+    std::size_t rectangle_count{};
+    std::size_t matched_rectangle_count{};
+    std::size_t region_count{};
+};
+
+struct TruePdfOcrTargetDiscovery {
+    // Generated image_region selections with opaque, non-sensitive labels. The caller must review
+    // them before redaction and must remove the text selections they replace.
+    std::vector<TruePdfRedactionSelection> region_selections;
+    // Opaque selection IDs that matched recognized text, sorted and unique.
+    std::vector<std::string> matched_selection_ids;
+    std::vector<TruePdfOcrPageSummary> pages;
+    std::size_t rectangle_count{};
+    std::size_t matched_rectangle_count{};
+    std::size_t region_count{};
+};
+
+// Matches caller-selected text literals against bounded OCR rectangles for rendered pages and
+// converts each match into a validated normalized image region. The core performs no rendering or
+// OCR: both are injected by the caller. When ocr is empty this returns an explicit unsupported
+// error. It fails closed when a page or rectangle is malformed or out of bounds, an OCR call
+// fails, merging exceeds its bounded work, or generated targets exceed the selection budget.
+// Matching ignores runs of ASCII whitespace. Only counts, regions, and opaque IDs are returned.
+[[nodiscard]] OperationResult<TruePdfOcrTargetDiscovery>
+discover_ocr_redaction_targets(const TruePdfOcrTargetDiscoveryRequest& request,
+                              const TruePdfOcrPageCallback& ocr,
+                              std::stop_token cancellation = {});
 
 enum class TruePdfRedactionCoverageState { complete, partial, unsupported, failed };
 
