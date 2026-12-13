@@ -136,6 +136,7 @@ add_library(nudglet_core
     core/src/workflows/workflow_composer.cpp
     core/src/workers/worker_protocol.cpp
     core/src/workers/worker_exchange.cpp
+    core/src/workers/worker_router.cpp
     core/src/workers/tesseract_ocr_worker_protocol.cpp
     core/src/workers/opencv_face_detection_worker_protocol.cpp
     core/src/workers/podofo_searchable_pdf_worker_protocol.cpp
@@ -665,6 +666,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/private_file_local_drop_staging_sink_test.cpp
         tests/worker_protocol_test.cpp
         tests/worker_exchange_test.cpp
+        tests/worker_router_test.cpp
         tests/media_compatibility_doctor_test.cpp
         tests/corrupt_media_triage_test.cpp
         tests/audio_video_sync_diagnoser_test.cpp
