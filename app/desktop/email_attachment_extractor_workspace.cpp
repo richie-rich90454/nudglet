@@ -45,6 +45,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void set_active(Fl_Widget* widget, bool active) {
+    if (active) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+} // namespace
 namespace nudglet::desktop {
 namespace {
 
@@ -560,8 +569,8 @@ private:
         } else {
             selected_archive_index_ = -1;
         }
-        remove_archive_button_->activate(archives_.empty() ? 0 : 1);
-        clear_archives_button_->activate(archives_.empty() ? 0 : 1);
+        set_active(remove_archive_button_, (archives_.empty() ? 0 : 1) != 0);
+        set_active(clear_archives_button_, (archives_.empty() ? 0 : 1) != 0);
     }
 
     void add_archives() {
@@ -571,7 +580,7 @@ private:
         chooser.options(0);
         chooser.filter("Email archives\t*.{eml,mbox,mbx}\nAll files\t*");
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status(extraction_status_, "The local archive picker could not be opened.");
+            if (chooser.errmsg() != nullptr) set_status(extraction_status_, "The local archive picker could not be opened.");
             return;
         }
         const int count = chooser.count();
@@ -1034,7 +1043,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status(status, "The local folder picker could not be opened.");
+            if (chooser.errmsg() != nullptr) set_status(status, "The local folder picker could not be opened.");
             return;
         }
         const char* selected = chooser.filename();
@@ -1065,7 +1074,7 @@ private:
         chooser.filter(filter);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status(status, "The local file picker could not be opened.");
+            if (chooser.errmsg() != nullptr) set_status(status, "The local file picker could not be opened.");
             return;
         }
         const char* selected = chooser.filename();
