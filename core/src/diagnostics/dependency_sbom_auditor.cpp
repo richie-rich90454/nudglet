@@ -1249,7 +1249,7 @@ void read_cargo_dependency_table(const toml::node* dependencies, std::string_vie
         if ((visited++ & 0x3FFU) == 0U && cancellation.stop_requested()) {
             throw Cancelled{};
         }
-        const std::string alias = key.str();
+        const std::string alias{key.str()};
         if (!safe_package_name(alias, "cargo")) {
             continue;
         }
@@ -1350,7 +1350,7 @@ void parse_cargo_manifest(const toml::table& root, const DependencySbomDocument&
 
     if (const auto* targets = root.get("target"); targets != nullptr && targets->as_table() != nullptr) {
         for (const auto& [target, target_node] : *targets->as_table()) {
-            const std::string target_name = target.str();
+            const std::string target_name{target.str()};
             for (const auto& [field, usage] : std::array<std::pair<std::string_view, DependencySbomUsage>, 3>{
                      std::pair{"dependencies", DependencySbomUsage::required},
                      std::pair{"dev-dependencies", DependencySbomUsage::development},
@@ -1756,9 +1756,10 @@ void parse_document(const DependencySbomDocument& document, ParsedInput& parsed,
     }
     if (document.format == DependencySbomFormat::cargo_manifest ||
         document.format == DependencySbomFormat::cargo_lock) {
-        auto parsed_toml = toml::parse(std::string(document.contents));
-        if (!parsed_toml) {
-            const auto& error = parsed_toml.error();
+        std::optional<toml::table> parsed_toml;
+        try {
+            parsed_toml = toml::parse(std::string(document.contents));
+        } catch (const toml::parse_error& error) {
             const auto kind = duplicate_toml_error(error) ? DependencySbomFindingKind::duplicate_key
                                                           : DependencySbomFindingKind::malformed_document;
             add_document_finding(parsed, kind, DependencySbomFindingSeverity::error, document, "",
@@ -2252,7 +2253,7 @@ OperationResult<DependencySbomReport> audit_dependency_sbom(std::span<const Depe
 
             std::string missing_key = "manifest:" + dependency.ecosystem + ":" + dependency.group + ":" +
                                       dependency.name + ":" + dependency.install_path + ":" +
-                                      dependency.version_constraint.value_or("");
+                                      dependency.constraint.value_or("");
             auto missing = drafts.find(missing_key);
             if (missing == drafts.end()) {
                 PackageDraft declaration;
