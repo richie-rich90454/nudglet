@@ -240,7 +240,7 @@ private:
         selection_view_->readonly(1);
         selection_view_->textsize(12);
         selection_view_->maximum_size(static_cast<int>(512U << 10U));
-        selection_view_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        selection_view_->wrap(1);
         selection_view_->value("No documents selected. Choose several files at once or add another selection.");
 
         make_caption(left, y + 430, full, "Local analysis report");
@@ -248,7 +248,7 @@ private:
         results_->readonly(1);
         results_->textsize(12);
         results_->maximum_size(static_cast<int>(kMaximumRenderedResultBytes));
-        results_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        results_->wrap(1);
         results_->value("Similarity estimates use NFKC case-folded Unicode word shingles and a 64-value MinHash fingerprint. Review each pair; a score is an estimate, not proof that two documents are identical.");
 
         bind(choose_button_, Action::choose_files, 0U);
@@ -325,7 +325,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The native file picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The native file picker could not open.");
             return;
         }
         const int selected_count = chooser.count();
@@ -381,7 +381,7 @@ private:
         chooser.options(0);
         const int result = chooser.show();
         if (result != 0) {
-            if (chooser.error() != 0) set_status("The PDFium worker picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The PDFium worker picker could not open.");
             return;
         }
         const char* selected = chooser.filename();
@@ -415,7 +415,7 @@ private:
         chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
         chooser.options(0);
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The Tesseract worker picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The Tesseract worker picker could not open.");
             return;
         }
         const char* selected = chooser.filename();
@@ -443,7 +443,7 @@ private:
         chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
         chooser.options(0);
         if (chooser.show() != 0) {
-            if (chooser.error() != 0) set_status("The local tessdata folder picker could not open.");
+            if (chooser.errmsg() != nullptr) set_status("The local tessdata folder picker could not open.");
             return;
         }
         const char* selected = chooser.filename();
