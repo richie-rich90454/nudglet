@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "nudglet/workers/worker_router.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace nudglet;
+using namespace nudglet::workers;
+
+TEST_CASE("worker operation routes map only to implemented executable families") {
+    const auto expect = [](WorkerOperation operation, WorkerFamily family, std::string_view executable,
+                           std::string_view argument) {
+        const auto route = route_worker_operation(operation);
+        REQUIRE(route.has_value());
+        CHECK(route->family == family);
+        CHECK(route->executable_stem == executable);
+        CHECK(route->protocol_argument == argument);
+    };
+    expect(WorkerOperation::pdf_inspect_document, WorkerFamily::pdfium, "nudglet-worker-pdf",
+           "--protocol-stdio-v1");
+    expect(WorkerOperation::pdf_extract_page_text, WorkerFamily::pdfium, "nudglet-worker-pdf",
+           "--protocol-stdio-v1");
+    expect(WorkerOperation::pdf_extract_page_text_layout, WorkerFamily::pdfium, "nudglet-worker-pdf",
+           "--protocol-stdio-v1");
+    expect(WorkerOperation::pdf_render_page_rgb24, WorkerFamily::pdfium, "nudglet-worker-pdf",
+           "--protocol-stdio-v1");
+    expect(WorkerOperation::ocr_list_installed_languages, WorkerFamily::tesseract_ocr,
+           "nudglet-worker-ocr", {});
+    expect(WorkerOperation::ocr_recognize_rgb24, WorkerFamily::tesseract_ocr,
+           "nudglet-worker-ocr", {});
+    expect(WorkerOperation::face_count_rgb24, WorkerFamily::opencv_face_detection,
+           "nudglet-worker-face-detection", {});
+    expect(WorkerOperation::searchable_pdf_add_invisible_text, WorkerFamily::podofo_searchable_pdf,
+           "nudglet-worker-searchable-pdf", "--protocol-stdio-v1");
+
+    CHECK_FALSE(route_worker_operation(static_cast<WorkerOperation>(255)).has_value());
+}
+
+TEST_CASE("worker launch resolution preserves direct argv and reports missing workers truthfully") {
+    const auto application = std::filesystem::current_path() / "bin" / "nudglet";
+    const auto expected_executable = application.parent_path() / "nudglet-worker-pdf";
+    std::vector<std::filesystem::path> probes;
+    const auto installed = [&](const std::filesystem::path& path) {
+        probes.push_back(path);
+        return path.filename() == "nudglet-worker-pdf";
+    };
+
+    const auto resolved = resolve_worker_launch_target(WorkerOperation::pdf_inspect_document,
+                                                       application, {}, installed);
+    REQUIRE(std::holds_alternative<WorkerLaunchTarget>(resolved));
+    const auto& launch = std::get<WorkerLaunchTarget>(resolved);
+    CHECK(launch.executable == expected_executable);
+    CHECK(launch.arguments == std::vector<std::string>{"--protocol-stdio-v1"});
+    REQUIRE(probes.size() == 1U);
+    CHECK(probes.front() == launch.executable);
+
+    const auto absent = resolve_worker_launch_target(WorkerOperation::ocr_list_installed_languages,
+                                                     application, {}, [](const auto&) { return false; });
+    REQUIRE(std::holds_alternative<OperationError>(absent));
+    CHECK(std::get<OperationError>(absent).code == OperationErrorCode::unsupported);
+    CHECK(std::get<OperationError>(absent).message.find("Tesseract OCR") != std::string::npos);
+
+    const auto explicit_missing = resolve_worker_launch_target(
+        WorkerOperation::face_count_rgb24, application, application.parent_path() / "selected-worker",
+        [](const auto&) { return false; });
+    REQUIRE(std::holds_alternative<OperationError>(explicit_missing));
+    CHECK(std::get<OperationError>(explicit_missing).code == OperationErrorCode::not_found);
+
+    const auto relative = resolve_worker_launch_target(
+        WorkerOperation::face_count_rgb24, application, "worker", [](const auto&) { return true; });
+    REQUIRE(std::holds_alternative<OperationError>(relative));
+    CHECK(std::get<OperationError>(relative).code == OperationErrorCode::invalid_input);
+}
+
+TEST_CASE("worker families without a request flag retain an empty argument vector") {
+    const auto resolved = resolve_worker_launch_target(
+        WorkerOperation::face_count_rgb24, std::filesystem::current_path() / "nudglet", {},
+        [](const auto&) { return true; });
+    REQUIRE(std::holds_alternative<WorkerLaunchTarget>(resolved));
+    CHECK(std::get<WorkerLaunchTarget>(resolved).arguments.empty());
+}
