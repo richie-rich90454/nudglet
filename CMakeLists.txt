@@ -815,6 +815,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/release_artifact_preflight_workspace_test.cpp
         tests/build_log_root_cause_workspace_test.cpp
         tests/link_rescue_workspace_test.cpp
+        tests/redirect_chain_auditor_workspace_test.cpp
         tests/sql_schema_migration_diff_workspace_test.cpp
         tests/email_thread_cleaner_workspace_test.cpp
         tests/markdown_repair_workspace_test.cpp
@@ -886,6 +887,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/release_artifact_preflight_workspace.cpp
         app/desktop/build_log_root_cause_workspace.cpp
         app/desktop/link_rescue_workspace.cpp
+        app/desktop/redirect_chain_auditor_workspace.cpp
         app/desktop/sql_schema_migration_diff_workspace.cpp
         app/desktop/markdown_repair_workspace.cpp
         app/desktop/terminology_auditor_workspace.cpp
