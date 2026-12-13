@@ -95,8 +95,8 @@ struct ImageFormatCompatibilityOptions {
     std::size_t maximum_input_bytes{kImageFormatCompatibilityMaximumInputBytes};
     std::size_t maximum_chunks{kImageFormatCompatibilityMaximumChunks};
     std::size_t maximum_svg_scan_bytes{kImageFormatCompatibilityMaximumSvgScanBytes};
-    // Decode and validate a bounded first frame for supported raster formats. SVG and HEIF/AVIF
-    // remain unrendered unless a format-specific safe engine is integrated.
+    // Decode and validate a bounded first frame for supported raster formats. SVG is never
+    // evaluated. HEIF/AVIF are attempted only through the explicit safe FFmpeg still-image path.
     bool decode_payload{};
     // Callers should populate these from the selected decoder/encoder's runtime capability
     // query. HEIF and AVIF remain explicitly unknown when no optional engine is configured.
