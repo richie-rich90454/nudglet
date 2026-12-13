@@ -1233,7 +1233,7 @@ void redact_code_reader_json(nlohmann::json& value, std::string_view safe_input_
     chooser.filter("JSON results\t*.json");
     const int result = chooser.show();
     if (result != 0) {
-        if (chooser.error() != 0) code_reader_status->copy_label("The JSON export picker could not open.");
+        if (chooser.errmsg() != nullptr) code_reader_status->copy_label("The JSON export picker could not open.");
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -1410,7 +1410,7 @@ void choose_code_reader_images(Fl_Widget*, void*) {
     chooser.filter("Raster images and PDFs\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,pdf}");
     const int result = chooser.show();
     if (result != 0) {
-        if (chooser.error() != 0) {
+        if (chooser.errmsg() != nullptr) {
             code_reader_status->copy_label("The file picker could not open. Try again or use the CLI runner.");
         }
         return;
@@ -1791,7 +1791,7 @@ void wifi_authentication_changed(Fl_Widget*, void*) {
     chooser.filter("SVG vector image\t*.svg");
     const int result = chooser.show();
     if (result != 0) {
-        if (chooser.error() != 0) {
+        if (chooser.errmsg() != nullptr) {
             code_builder_status->copy_label("The SVG save picker could not open.");
         }
         return std::nullopt;
