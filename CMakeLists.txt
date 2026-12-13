@@ -554,6 +554,7 @@ add_executable(Nudglet WIN32 MACOSX_BUNDLE
     app/desktop/file_identity_workspace.cpp
     app/desktop/dependency_sbom_auditor_workspace.cpp
     app/desktop/engine_manager_workspace.cpp
+    app/desktop/desktop_settings_workspace.cpp
     app/desktop/exact_duplicate_finder_workspace.cpp
     app/desktop/exif_timestamp_corrector_workspace.cpp
     app/desktop/file_folder_content_diff_workspace.cpp
