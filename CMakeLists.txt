@@ -589,6 +589,7 @@ add_executable(Nudglet WIN32 MACOSX_BUNDLE
     app/desktop/markdown_repair_workspace.cpp
     app/desktop/markdown_asset_auditor_workspace.cpp
     app/desktop/scroll_capture_stitcher_workspace.cpp
+    app/desktop/scan_batch_deskewer_output.cpp
     app/desktop/scan_batch_deskewer_workspace.cpp
     app/desktop/stack_trace_organizer_workspace.cpp
     app/desktop/secret_scanner_workspace.cpp
@@ -664,6 +665,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/screen_table_tesseract_ocr_test.cpp
         tests/scan_batch_deskewer_test.cpp
         tests/scan_batch_deskewer_pdf_test.cpp
+        tests/scan_batch_deskewer_output_test.cpp
         tests/share_check_test.cpp
         tests/share_check_extraction_backend_test.cpp
         tests/visual_difference_alignment_workspace_test.cpp
@@ -853,6 +855,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/cross_device_handoff_inbound_provider.cpp
         app/desktop/json_schema_workbench_workspace.cpp
         app/desktop/quick_capture_shelf_workspace.cpp
+        app/desktop/scan_batch_deskewer_output.cpp
         app/desktop/scan_batch_deskewer_workspace.cpp
         app/desktop/scroll_capture_stitcher_workspace.cpp
         app/desktop/citation_doi_auditor_workspace.cpp
