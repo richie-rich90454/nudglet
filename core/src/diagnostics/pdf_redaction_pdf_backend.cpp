@@ -3,6 +3,10 @@
 
 #include "nudglet/platform/private_temporary_workspace.h"
 
+#include <qpdf/QPDF.hh>
+#include <qpdf/QPDFObjectHandle.hh>
+#include <qpdf/QPDFPageDocumentHelper.hh>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -12,6 +16,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -178,6 +183,283 @@ void fail_qpdf_surface_coverage(PdfRedactionVerifierInput& input, std::size_t pa
     return true;
 }
 
+struct AttachmentCollection {
+    PdfEmbeddedAttachmentInventory inventory;
+    bool was_cancelled{};
+};
+
+// Reads only descriptor values from a file specification. Payload bytes are never requested,
+// decoded, or copied; an embedded file stream is recorded by presence, size, and filter names.
+void describe_embedded_file(const QPDFObjectHandle& file_spec, PdfEmbeddedAttachment& attachment) {
+    const auto embedded = file_spec.getKey("/EF");
+    if (embedded.isNull()) return;
+    if (!embedded.isDictionary()) {
+        attachment.malformed = true;
+        return;
+    }
+    auto stream = embedded.getKey("/F");
+    if (stream.isNull()) stream = embedded.getKey("/UF");
+    if (stream.isNull()) return;
+    if (!stream.isStream()) {
+        attachment.malformed = true;
+        return;
+    }
+    attachment.stream_payload_present = true;
+    const auto dictionary = stream.getDict();
+    const auto declared = dictionary.getKey("/Params").getKeyIfDict("/Size");
+    if (declared.isInteger()) {
+        const auto value = declared.getIntValue();
+        if (value >= 0) attachment.declared_size = static_cast<std::uint64_t>(value);
+    }
+    const auto filter = dictionary.getKey("/Filter");
+    if (filter.isName()) {
+        const auto name = filter.getName();
+        if (name.size() > kPdfRedactionVerifierMaximumAttachmentFilterNameBytes)
+            attachment.filter_names_truncated = true;
+        else
+            attachment.filter_names.push_back(name);
+    } else if (filter.isArray()) {
+        const int count = filter.getArrayNItems();
+        for (int index = 0; index < count; ++index) {
+            if (attachment.filter_names.size() >= kPdfRedactionVerifierMaximumAttachmentFilterNames) {
+                attachment.filter_names_truncated = true;
+                break;
+            }
+            const auto item = filter.getArrayItem(index);
+            if (!item.isName()) {
+                attachment.filter_names_truncated = true;
+                continue;
+            }
+            const auto name = item.getName();
+            if (name.size() > kPdfRedactionVerifierMaximumAttachmentFilterNameBytes) {
+                attachment.filter_names_truncated = true;
+                continue;
+            }
+            attachment.filter_names.push_back(name);
+        }
+    } else if (!filter.isNull()) {
+        attachment.filter_names_truncated = true;
+    }
+}
+
+[[nodiscard]] std::string filespec_attachment_name(const QPDFObjectHandle& file_spec) {
+    for (const auto* key : {"/UF", "/F", "/Desc"}) {
+        const auto value = file_spec.getKey(key);
+        if (value.isString()) return value.getUTF8Value();
+    }
+    return {};
+}
+
+struct AttachmentWalk {
+    PdfEmbeddedAttachmentInventory& inventory;
+    std::stop_token cancellation;
+    std::set<std::string>& name_tree_keys;
+    std::size_t nodes{};
+    bool complete{true};
+    bool cancelled{false};
+
+    void walk(const QPDFObjectHandle& node, std::size_t depth) {
+        if (cancelled) return;
+        if (cancellation.stop_requested()) {
+            cancelled = true;
+            return;
+        }
+        if (node.isNull()) return;
+        inventory.name_tree_depth = std::max(inventory.name_tree_depth, depth);
+        if (depth > kPdfRedactionVerifierMaximumAttachmentNameTreeDepth) {
+            inventory.name_tree_depth = kPdfRedactionVerifierMaximumAttachmentNameTreeDepth + 1U;
+            complete = false;
+            return;
+        }
+        if (++nodes > 50'000U) {
+            complete = false;
+            return;
+        }
+        if (!node.isDictionary()) {
+            inventory.malformed_tree = true;
+            complete = false;
+            return;
+        }
+        const auto names = node.getKey("/Names");
+        const auto kids = node.getKey("/Kids");
+        if (names.isNull() && kids.isNull()) {
+            inventory.malformed_tree = true;
+            complete = false;
+            return;
+        }
+        if (!names.isNull()) {
+            if (!names.isArray() || (names.getArrayNItems() & 1) != 0) {
+                inventory.malformed_tree = true;
+                complete = false;
+            } else {
+                const int count = names.getArrayNItems();
+                for (int index = 0; index < count; index += 2) {
+                    if (cancellation.stop_requested()) {
+                        cancelled = true;
+                        return;
+                    }
+                    if (inventory.attachments.size() >= kPdfRedactionVerifierMaximumAttachments) {
+                        complete = false;
+                        break;
+                    }
+                    const auto key = names.getArrayItem(index);
+                    const auto file_spec = names.getArrayItem(index + 1);
+                    if (!key.isString() || !file_spec.isDictionary()) {
+                        inventory.malformed_tree = true;
+                        complete = false;
+                        continue;
+                    }
+                    PdfEmbeddedAttachment attachment;
+                    attachment.source = PdfEmbeddedAttachmentSource::name_tree;
+                    const auto name = key.getUTF8Value();
+                    if (name.size() > kPdfRedactionVerifierMaximumAttachmentNameBytes) {
+                        attachment.name_over_limit = true;
+                    } else {
+                        attachment.name = name;
+                        if (!name_tree_keys.insert(attachment.name).second)
+                            inventory.duplicate_name_keys = true;
+                    }
+                    describe_embedded_file(file_spec, attachment);
+                    inventory.attachments.push_back(std::move(attachment));
+                }
+            }
+        }
+        if (!kids.isNull()) {
+            if (!kids.isArray()) {
+                inventory.malformed_tree = true;
+                complete = false;
+                return;
+            }
+            const int count = kids.getArrayNItems();
+            for (int index = 0; index < count; ++index) {
+                if (cancelled) return;
+                walk(kids.getArrayItem(index), depth + 1U);
+            }
+        }
+    }
+};
+
+[[nodiscard]] bool collect_attachment_annotations(
+    QPDF& pdf, const TruePdfRedactionQpdfBackendOptions& options,
+    PdfEmbeddedAttachmentInventory& inventory, std::stop_token cancellation, bool& was_cancelled) {
+    const auto pages = QPDFPageDocumentHelper::get(pdf).getAllPages();
+    const std::size_t page_limit = std::min(
+        {pages.size(), static_cast<std::size_t>(options.pdfium.maximum_pages),
+         kTruePdfRedactionQpdfMaximumPages});
+    bool complete = pages.size() <= page_limit;
+    std::size_t annotations = 0U;
+    for (std::size_t page_index = 0U; page_index < page_limit; ++page_index) {
+        if (cancellation.stop_requested()) {
+            was_cancelled = true;
+            return false;
+        }
+        const auto annots = pages[page_index].getKey("/Annots");
+        if (annots.isNull()) continue;
+        if (!annots.isArray()) {
+            inventory.malformed_tree = true;
+            complete = false;
+            continue;
+        }
+        const int count = annots.getArrayNItems();
+        for (int index = 0; index < count; ++index) {
+            if (cancellation.stop_requested()) {
+                was_cancelled = true;
+                return false;
+            }
+            if (++annotations > options.maximum_objects) {
+                complete = false;
+                break;
+            }
+            const auto annotation = annots.getArrayItem(index);
+            if (!annotation.isDictionary()) continue;
+            if (!annotation.getKey("/Subtype").isNameAndEquals("/FileAttachment")) continue;
+            if (inventory.attachments.size() >= kPdfRedactionVerifierMaximumAttachments) {
+                complete = false;
+                break;
+            }
+            const auto file_spec = annotation.getKey("/FS");
+            if (!file_spec.isDictionary()) {
+                inventory.malformed_tree = true;
+                complete = false;
+                continue;
+            }
+            PdfEmbeddedAttachment attachment;
+            attachment.source = PdfEmbeddedAttachmentSource::file_attachment_annotation;
+            const auto name = filespec_attachment_name(file_spec);
+            if (name.size() > kPdfRedactionVerifierMaximumAttachmentNameBytes)
+                attachment.name_over_limit = true;
+            else
+                attachment.name = name;
+            describe_embedded_file(file_spec, attachment);
+            inventory.attachments.push_back(std::move(attachment));
+        }
+    }
+    return complete;
+}
+
+// Enumerates attachment descriptors from the /Names /EmbeddedFiles name tree and file attachment
+// annotations. A parse failure, warning, bound hit, or malformed node leaves enumeration incomplete
+// so the verifier reports partial attachment coverage instead of a clear result.
+[[nodiscard]] AttachmentCollection collect_embedded_attachments(
+    std::span<const std::byte> snapshot, const TruePdfRedactionQpdfBackendOptions& options,
+    std::stop_token cancellation) {
+    AttachmentCollection result;
+    auto& inventory = result.inventory;
+    inventory.reported = true;
+    if (cancellation.stop_requested()) {
+        result.was_cancelled = true;
+        return result;
+    }
+    QPDF pdf;
+    try {
+        pdf.setSuppressWarnings(true);
+        pdf.setMaxWarnings(1'000U);
+        pdf.setAttemptRecovery(false);
+        const auto* data = reinterpret_cast<const char*>(snapshot.data());
+        const char* password =
+            options.decryption_password.empty() ? nullptr : options.decryption_password.c_str();
+        pdf.processMemoryFile("Nudglet local PDF attachment inventory", data, snapshot.size(), password);
+        const auto object_count = pdf.getObjectCount();
+        if (object_count < 0 || static_cast<std::size_t>(object_count) > options.maximum_objects) {
+            inventory.enumeration_complete = false;
+            return result;
+        }
+        const auto root = pdf.getRoot();
+        if (!root.isDictionary()) {
+            inventory.malformed_tree = true;
+            return result;
+        }
+        const auto names = root.getKey("/Names");
+        if (!names.isNull() && !names.isDictionary()) inventory.malformed_tree = true;
+        std::set<std::string> name_tree_keys;
+        AttachmentWalk walk{inventory, cancellation, name_tree_keys};
+        const auto tree = names.getKeyIfDict("/EmbeddedFiles");
+        if (!tree.isNull()) walk.walk(tree, 0U);
+        if (walk.cancelled) {
+            result.was_cancelled = true;
+            return result;
+        }
+        inventory.enumeration_complete =
+            walk.complete && !inventory.malformed_tree && pdf.getWarnings().empty();
+        bool annotations_cancelled = false;
+        const bool annotations_complete = collect_attachment_annotations(
+            pdf, options, inventory, cancellation, annotations_cancelled);
+        if (annotations_cancelled) {
+            result.was_cancelled = true;
+            return result;
+        }
+        inventory.enumeration_complete = inventory.enumeration_complete && annotations_complete;
+    } catch (...) {
+        if (cancellation.stop_requested()) {
+            result.was_cancelled = true;
+            return result;
+        }
+        inventory.enumeration_complete = false;
+        inventory.malformed_tree = true;
+    }
+    return result;
+}
+
 [[nodiscard]] bool valid_ocr_options(const PdfRedactionPdfBackendOcrOptions& options,
                                      std::uint32_t pdfium_max_dpi) {
     if (!valid_path(options.tessdata_directory) || !valid_path(options.private_temporary_root) ||
@@ -326,6 +608,20 @@ OperationResult<PdfRedactionPdfBackendReport> verify_pdf_file_redaction_evidence
             "qpdf evidence is unavailable because a bounded source snapshot could not be read.");
     } else {
         qpdf_source_snapshot.emplace(std::get<std::vector<std::byte>>(std::move(source_snapshot)));
+    }
+
+    if (qpdf_source_snapshot) {
+        auto attachments = collect_embedded_attachments(*qpdf_source_snapshot, qpdf_options, cancellation);
+        if (attachments.was_cancelled) return cancelled();
+        verifier_input.attachments = std::move(attachments.inventory);
+    } else {
+        // Without the bounded snapshot the attachment inventory cannot be enumerated, so the
+        // embedded-attachment surface must stay incomplete rather than appear clear.
+        verifier_input.attachments.reported = true;
+        verifier_input.attachments.enumeration_complete = false;
+        verifier_input.attachments.malformed_tree = true;
+        report.limitations.push_back(
+            "Embedded attachment descriptors could not be enumerated without a bounded source snapshot.");
     }
 
     auto inspected = inspect(input_pdf, request_id("inspect"), cancellation);
@@ -559,6 +855,9 @@ OperationResult<PdfRedactionPdfBackendReport> verify_pdf_file_redaction_evidence
                 report.input_size_cross_checked = false;
                 text_complete = false;
                 text_state = PdfCoverageState::failed;
+                // The attachment inventory came from the pre-change snapshot and no longer
+                // describes the current source with confidence.
+                verifier_input.attachments.enumeration_complete = false;
                 if (options.ocr) {
                     ocr_complete = false;
                     ocr_state = PdfCoverageState::failed;
