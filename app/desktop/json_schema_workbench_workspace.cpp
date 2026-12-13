@@ -129,7 +129,7 @@ read_local_json_file(const std::filesystem::path& path, std::string_view label) 
 [[nodiscard]] std::string escape_single_line(std::string_view text) {
     constexpr char digits[] = "0123456789ABCDEF";
     std::string escaped;
-    escaped.reserve(std::min(text.size(), 4'096U));
+    escaped.reserve(std::min<std::size_t>(text.size(), 4'096U));
     for (std::size_t index = 0U; index < text.size();) {
         const auto value = static_cast<unsigned char>(text[index]);
         if (value < 0x20U || value == 0x7FU) {
