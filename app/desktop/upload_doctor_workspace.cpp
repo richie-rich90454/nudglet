@@ -896,9 +896,9 @@ template <typename T, typename ParseValue>
     suggested += std::filesystem::u8path(normalized);
     const auto suggested_utf8 = suggested.u8string();
     const std::string suggested_text(reinterpret_cast<const char*>(suggested_utf8.data()), suggested_utf8.size());
-    chooser.filename(suggested_text.c_str());
+    chooser.preset_file(suggested_text.c_str());
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local output picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local output picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -932,7 +932,7 @@ template <typename T, typename ParseValue>
     chooser.options(0);
     chooser.filter("JSON manifests\t*.{json,JSON}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local manifest picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local manifest picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -962,7 +962,7 @@ template <typename T, typename ParseValue>
     chooser.options(0);
     chooser.filter("Supported file types\t*.{pdf,PDF,jpg,JPG,jpeg,JPEG,png,PNG,tif,TIF,tiff,TIFF,docx,DOCX,docm,DOCM,dotx,Dotx,xlsx,XLSX,xlsm,XLSM,xltx,XLTX,pptx,PPTX,pptm,PPTM,potx,POTX,odt,ODT,ods,ODS,odp,ODP,txt,TXT,csv,CSV,md,MD,log,LOG}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local file picker could not open.";
+        if (chooser.errmsg() != nullptr) error = "The local file picker could not open.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
