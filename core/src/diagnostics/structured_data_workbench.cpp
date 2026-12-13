@@ -454,10 +454,10 @@ struct IniDocument {
                                         std::stop_token cancellation) {
     check_work_limits(depth, nodes, cancellation);
     if (node.is_table()) {
-        const auto& table = node.as_table();
+        const auto* table = node.as_table();
         std::vector<std::pair<std::string, std::string>> entries;
-        entries.reserve(table.size());
-        for (const auto& [key, value] : table) {
+        entries.reserve(table->size());
+        for (const auto& [key, value] : *table) {
             entries.emplace_back(key.str(), toml_semantic(value, depth + 1U, nodes, cancellation));
         }
         std::sort(entries.begin(), entries.end());
@@ -476,9 +476,9 @@ struct IniDocument {
         return result;
     }
     if (node.is_array()) {
-        const auto& array = node.as_array();
+        const auto* array = node.as_array();
         std::string result = "array[";
-        for (const auto& value : array) {
+        for (const auto& value : *array) {
             const auto semantic_value = toml_semantic(value, depth + 1U, nodes, cancellation);
             result += std::to_string(semantic_value.size());
             result.push_back(':');
@@ -496,9 +496,11 @@ struct IniDocument {
 [[nodiscard]] ParseOutcome parse_toml(std::string_view input, std::stop_token cancellation) {
     ParseOutcome outcome;
     try {
-        auto parsed = toml::parse(std::string(input));
-        if (!parsed) {
-            const auto& position = parsed.error().source().begin;
+        std::optional<toml::table> parsed;
+        try {
+            parsed = toml::parse(std::string(input));
+        } catch (const toml::parse_error& error) {
+            const auto& position = error.source().begin;
             const auto line = static_cast<std::size_t>(position.line);
             const auto column = static_cast<std::size_t>(position.column);
             outcome.error =
