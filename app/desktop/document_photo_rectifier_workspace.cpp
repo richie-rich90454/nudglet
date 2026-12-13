@@ -103,7 +103,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter("Still images\t*.{png,jpg,jpeg,bmp,tif,tiff,webp,PNG,JPG,JPEG,BMP,TIF,TIFF,WEBP}\nAll files\t*");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local image picker could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local image picker could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
@@ -133,7 +133,7 @@ struct Completion {
     chooser.options(0);
     chooser.filter("PNG or portable pixmap\t*.{png,ppm,PNG,PPM}");
     if (chooser.show() != 0) {
-        if (chooser.error() != 0) error = "The local save dialog could not be opened.";
+        if (chooser.errmsg() != nullptr) error = "The local save dialog could not be opened.";
         return std::nullopt;
     }
     const char* selected = chooser.filename();
