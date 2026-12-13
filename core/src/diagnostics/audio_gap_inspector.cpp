@@ -48,6 +48,7 @@ struct WaveLayout {
     std::uint16_t block_align{};
     std::uint32_t sample_rate{};
     std::string_view sample_data;
+    std::vector<std::string_view> sample_segments;
     bool big_endian{};
     bool trim_output_supported{true};
     std::string container_format{"RIFF/WAVE"};
@@ -296,7 +297,9 @@ struct RepeatCandidate {
     std::uint32_t sample_rate{};
     std::uint32_t byte_rate{};
     std::uint16_t valid_bits_per_sample{};
-    std::string_view sample_data;
+    std::string_view first_format_data;
+    std::vector<std::string_view> sample_segments;
+    std::uint64_t sample_data_size{};
     std::size_t cursor = 12U;
     std::size_t chunk_count{};
 
@@ -335,61 +338,69 @@ struct RepeatCandidate {
 
         if (has_fourcc(bytes, cursor, "fmt ")) {
             if (have_format) {
-                return unsupported("Multiple WAVE format chunks are not supported.");
-            }
-            if (chunk_size < 16U) {
-                return invalid("WAVE format chunk is shorter than the required 16 bytes.");
-            }
-            format_tag = read_u16_ordered(bytes, payload_start, big_endian);
-            channels = read_u16_ordered(bytes, payload_start + 2U, big_endian);
-            sample_rate = read_u32_ordered(bytes, payload_start + 4U, big_endian);
-            byte_rate = read_u32_ordered(bytes, payload_start + 8U, big_endian);
-            block_align = read_u16_ordered(bytes, payload_start + 12U, big_endian);
-            bits_per_sample = read_u16_ordered(bytes, payload_start + 14U, big_endian);
-            valid_bits_per_sample = bits_per_sample;
-            if (format_tag == kWaveExtensible) {
-                if (big_endian) {
-                    return unsupported("WAVE_FORMAT_EXTENSIBLE in RIFX is not supported.");
+                if (bytes.substr(payload_start, chunk_size) != first_format_data) {
+                    return unsupported("Repeated WAVE format chunks have conflicting descriptions.");
                 }
-                if (chunk_size < 40U) {
-                    return invalid("WAVE_FORMAT_EXTENSIBLE format data is shorter than 40 bytes.");
+            } else {
+                if (chunk_size < 16U) {
+                    return invalid("WAVE format chunk is shorter than the required 16 bytes.");
                 }
-                const std::uint16_t extension_size = read_u16_le(bytes, payload_start + 16U);
-                if (extension_size < 22U || extension_size > chunk_size - 18U) {
-                    return invalid("WAVE_FORMAT_EXTENSIBLE extension size is inconsistent with its chunk.");
-                }
-                valid_bits_per_sample = read_u16_le(bytes, payload_start + 18U);
-                const std::uint32_t channel_mask = read_u32_le(bytes, payload_start + 20U);
-                if (channel_mask != 0U && std::popcount(channel_mask) != channels) {
-                    return invalid("WAVE_FORMAT_EXTENSIBLE channel mask does not match the channel count.");
-                }
-                static constexpr std::array<std::uint8_t, 12U> kGuidTail{{
-                    0x00U, 0x00U, 0x10U, 0x00U, 0x80U, 0x00U,
-                    0x00U, 0xAAU, 0x00U, 0x38U, 0x9BU, 0x71U}};
-                const std::uint32_t subformat = read_u32_le(bytes, payload_start + 24U);
-                for (std::size_t index = 0U; index < kGuidTail.size(); ++index) {
-                    if (byte_at(bytes, payload_start + 28U + index) != kGuidTail[index]) {
-                        return unsupported("WAVE_FORMAT_EXTENSIBLE subformat GUID is not PCM or IEEE float.");
+                first_format_data = bytes.substr(payload_start, chunk_size);
+                format_tag = read_u16_ordered(bytes, payload_start, big_endian);
+                channels = read_u16_ordered(bytes, payload_start + 2U, big_endian);
+                sample_rate = read_u32_ordered(bytes, payload_start + 4U, big_endian);
+                byte_rate = read_u32_ordered(bytes, payload_start + 8U, big_endian);
+                block_align = read_u16_ordered(bytes, payload_start + 12U, big_endian);
+                bits_per_sample = read_u16_ordered(bytes, payload_start + 14U, big_endian);
+                valid_bits_per_sample = bits_per_sample;
+                if (format_tag == kWaveExtensible) {
+                    if (big_endian) {
+                        return unsupported("WAVE_FORMAT_EXTENSIBLE in RIFX is not supported.");
                     }
+                    if (chunk_size < 40U) {
+                        return invalid("WAVE_FORMAT_EXTENSIBLE format data is shorter than 40 bytes.");
+                    }
+                    const std::uint16_t extension_size = read_u16_le(bytes, payload_start + 16U);
+                    if (extension_size < 22U || extension_size > chunk_size - 18U) {
+                        return invalid("WAVE_FORMAT_EXTENSIBLE extension size is inconsistent with its chunk.");
+                    }
+                    valid_bits_per_sample = read_u16_le(bytes, payload_start + 18U);
+                    const std::uint32_t channel_mask = read_u32_le(bytes, payload_start + 20U);
+                    if (channel_mask != 0U && std::popcount(channel_mask) != channels) {
+                        return invalid("WAVE_FORMAT_EXTENSIBLE channel mask does not match the channel count.");
+                    }
+                    static constexpr std::array<std::uint8_t, 12U> kGuidTail{{
+                        0x00U, 0x00U, 0x10U, 0x00U, 0x80U, 0x00U,
+                        0x00U, 0xAAU, 0x00U, 0x38U, 0x9BU, 0x71U}};
+                    const std::uint32_t subformat = read_u32_le(bytes, payload_start + 24U);
+                    for (std::size_t index = 0U; index < kGuidTail.size(); ++index) {
+                        if (byte_at(bytes, payload_start + 28U + index) != kGuidTail[index]) {
+                            return unsupported("WAVE_FORMAT_EXTENSIBLE subformat GUID is not PCM or IEEE float.");
+                        }
+                    }
+                    if (subformat != kWavePcm && subformat != kWaveIeeeFloat) {
+                        return unsupported("WAVE_FORMAT_EXTENSIBLE subformat is not PCM or IEEE float.");
+                    }
+                    format_tag = static_cast<std::uint16_t>(subformat);
                 }
-                if (subformat != kWavePcm && subformat != kWaveIeeeFloat) {
-                    return unsupported("WAVE_FORMAT_EXTENSIBLE subformat is not PCM or IEEE float.");
-                }
-                format_tag = static_cast<std::uint16_t>(subformat);
+                have_format = true;
             }
-            have_format = true;
         } else if (has_fourcc(bytes, cursor, "data")) {
-            if (have_data) {
-                return unsupported("Multiple WAVE data chunks are not supported.");
+            if (rf64 && have_data) {
+                return unsupported("Multiple RF64 data chunks are not supported by its single data-size field.");
             }
-            sample_data = bytes.substr(payload_start, chunk_size);
+            if (chunk_size_u64 > std::numeric_limits<std::uint64_t>::max() - sample_data_size) {
+                return invalid("Combined WAVE data size overflows its supported representation.");
+            }
+            sample_data_size += chunk_size_u64;
+            sample_segments.push_back(bytes.substr(payload_start, chunk_size));
             have_data = true;
         }
         cursor = static_cast<std::size_t>(next_chunk_u64);
     }
 
     if (!have_format || !have_data) {
-        return invalid("RIFF/WAVE must contain one format chunk and one data chunk.");
+        return invalid("RIFF/WAVE must contain a format chunk and at least one data chunk.");
     }
     AudioSampleEncoding encoding{};
     if (format_tag == kWavePcm) {
@@ -427,8 +438,10 @@ struct RepeatCandidate {
     if (block_align == 0U || expected_align != block_align || expected_rate != byte_rate) {
         return invalid("WAVE block alignment or byte rate does not match its channel and sample format.");
     }
-    if (sample_data.size() % block_align != 0U) {
-        return invalid("WAVE sample data ends in a partial interleaved frame.");
+    for (const auto segment : sample_segments) {
+        if (segment.size() % block_align != 0U) {
+            return invalid("A WAVE data chunk ends in a partial interleaved frame.");
+        }
     }
 
     WaveLayout layout;
@@ -438,11 +451,17 @@ struct RepeatCandidate {
     layout.channels = channels;
     layout.block_align = block_align;
     layout.sample_rate = sample_rate;
-    layout.sample_data = sample_data;
+    layout.sample_segments = std::move(sample_segments);
+    if (layout.sample_segments.size() == 1U) {
+        layout.sample_data = layout.sample_segments.front();
+    }
     layout.big_endian = big_endian;
-    layout.trim_output_supported = !big_endian && !rf64;
+    // The trim writer understands all three native WAVE byte layouts. Keep
+    // previews disabled for inputs with bytes outside the declared container,
+    // since the writer only republishes a complete, self-contained WAVE file.
+    layout.trim_output_supported = riff_end == bytes.size();
     layout.container_format = rf64 ? "RF64/WAVE" : (big_endian ? "RIFX/WAVE" : "RIFF/WAVE");
-    if (rf64 && rf64_sample_count != 0U && rf64_sample_count != sample_data.size() / block_align) {
+    if (rf64 && rf64_sample_count != 0U && rf64_sample_count != sample_data_size / block_align) {
         return invalid("RF64 ds64 sample count does not match the decoded data chunk.");
     }
     return layout;
@@ -740,6 +759,26 @@ OperationResult<AudioGapInspectorReport> inspect_audio_gaps(std::string_view byt
             wave_requires_media_decoder = true;
         } else {
             layout = std::get<WaveLayout>(parsed);
+            if (layout.sample_segments.size() > 1U) {
+                std::size_t combined_size{};
+                for (const auto segment : layout.sample_segments) {
+                    if (segment.size() > std::numeric_limits<std::size_t>::max() - combined_size) {
+                        return invalid("Combined WAVE data chunks exceed the addressable analysis size.");
+                    }
+                    combined_size += segment.size();
+                }
+                decoded_sample_storage.reserve(combined_size);
+                constexpr std::size_t kJoinStride = 64U << 10U;
+                for (const auto segment : layout.sample_segments) {
+                    for (std::size_t offset = 0U; offset < segment.size();) {
+                        if (is_cancelled(cancellation)) return cancelled_error();
+                        const std::size_t count = std::min(kJoinStride, segment.size() - offset);
+                        decoded_sample_storage.append(segment.data() + offset, count);
+                        offset += count;
+                    }
+                }
+                layout.sample_data = decoded_sample_storage;
+            }
         }
     }
     if (!wave_container || wave_requires_media_decoder) {
