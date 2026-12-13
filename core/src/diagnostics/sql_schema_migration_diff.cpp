@@ -936,7 +936,7 @@ class StatementParser final {
             }
         }
         if (constraint.key.empty()) {
-            constraint.key = "unnamed:" + category + ":" +
+            constraint.key = std::string("unnamed:") + category + ":" +
                              canonical_tokens(statement_, TokenRange{index, entry.last}, dialect_);
         }
         constraint.signature = canonical_tokens(statement_, TokenRange{index, entry.last}, dialect_);
