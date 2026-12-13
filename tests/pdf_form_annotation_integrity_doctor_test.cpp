@@ -18,6 +18,7 @@ namespace {
 
 using nudglet::OperationError;
 using nudglet::OperationResult;
+using nudglet::diagnostics::PdfAnnotationAppearanceStatus;
 using nudglet::diagnostics::PdfFormDoctorFindingKind;
 using nudglet::diagnostics::PdfFormDoctorOptions;
 using nudglet::diagnostics::PdfFormDoctorReport;
@@ -34,38 +35,58 @@ OperationError error_of(const OperationResult<PdfFormDoctorReport>& result) {
     return std::get<OperationError>(result);
 }
 
-std::string sample_pdf(std::string_view acroform =
-                           "<< /Fields [4 0 R 5 0 R] /NeedAppearances true >>",
-                       std::string_view annotation_array = "[6 0 R 7 0 R]") {
+std::string assemble_pdf(const std::vector<std::string>& bodies) {
     std::string pdf = "%PDF-1.7\n";
-    std::vector<std::size_t> offsets(8U, 0U);
-    const auto append_object = [&pdf, &offsets](std::size_t number, std::string_view body) {
-        offsets[number] = pdf.size();
-        pdf += std::to_string(number) + " 0 obj\n";
-        pdf += body;
+    std::vector<std::size_t> offsets(bodies.size() + 1U, 0U);
+    for (std::size_t index = 0U; index < bodies.size(); ++index) {
+        offsets[index + 1U] = pdf.size();
+        pdf += std::to_string(index + 1U) + " 0 obj\n";
+        pdf += bodies[index];
         pdf += "\nendobj\n";
-    };
-    append_object(1U, "<< /Type /Catalog /Pages 2 0 R /AcroForm " + std::string(acroform) + " >>");
-    append_object(2U, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    append_object(3U, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots " +
-                            std::string(annotation_array) + " >>");
-    append_object(4U, "<< /FT /Tx /T (Sensitive Field Name) /Ff 2 /Kids [6 0 R] >>");
-    append_object(5U, "<< /FT /Tx /T (Sensitive Field Name) /V (private form value) >>");
-    append_object(6U, "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [0 0 30 10] /F 2 "
-                       "/A << /S /JavaScript /JS (private action text) >> >>");
-    append_object(7U, "<< /Type /Annot /Subtype /Link /Rect [30 0 80 10] /F 0 "
-                       "/Dest [4 0 R /Fit] >>");
-
+    }
     const auto xref_offset = pdf.size();
     std::ostringstream xref;
-    xref << "xref\n0 8\n0000000000 65535 f \n";
+    xref << "xref\n0 " << offsets.size() << "\n0000000000 65535 f \n";
     for (std::size_t number = 1U; number < offsets.size(); ++number) {
         xref << std::setw(10) << std::setfill('0') << offsets[number] << " 00000 n \n";
     }
     pdf += xref.str();
-    pdf += "trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n";
+    pdf += "trailer\n<< /Size " + std::to_string(offsets.size()) + " /Root 1 0 R >>\nstartxref\n";
     pdf += std::to_string(xref_offset) + "\n%%EOF\n";
     return pdf;
+}
+
+std::string sample_pdf(std::string_view acroform =
+                           "<< /Fields [4 0 R 5 0 R] /NeedAppearances true >>",
+                       std::string_view annotation_array = "[6 0 R 7 0 R]") {
+    return assemble_pdf({
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm " + std::string(acroform) + " >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots " +
+            std::string(annotation_array) + " >>",
+        "<< /FT /Tx /T (Sensitive Field Name) /Ff 2 /Kids [6 0 R] >>",
+        "<< /FT /Tx /T (Sensitive Field Name) /V (private form value) >>",
+        "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [0 0 30 10] /F 2 "
+        "/A << /S /JavaScript /JS (private action text) >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [30 0 80 10] /F 0 "
+        "/Dest [4 0 R /Fit] >>",
+    });
+}
+
+constexpr std::string_view kNonemptyAppearance{
+    "<< /Type /XObject /Subtype /Form /BBox [0 0 30 10] /Length 1 >>\nstream\nq\nendstream"};
+
+std::string widget_appearance_pdf(std::string_view appearance_entry,
+                                  std::string_view appearance_object = kNonemptyAppearance) {
+    return assemble_pdf({
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R] >>",
+        "<< /FT /Tx /T (Sensitive Field Name) /V (private form value) /Kids [5 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [0 0 30 10] /F 0 " +
+            std::string(appearance_entry) + " >>",
+        std::string(appearance_object),
+    });
 }
 
 std::vector<std::byte> bytes_of(std::string_view text) {
@@ -111,6 +132,7 @@ TEST_CASE("PDF form and annotation doctor inspects duplicate fields, missing val
     CHECK(has_kind(report, PdfFormDoctorFindingKind::duplicate_field_name));
     CHECK(has_kind(report, PdfFormDoctorFindingKind::missing_field_value));
     CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_missing));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::appearance_stream_missing_for_value));
     CHECK(has_kind(report, PdfFormDoctorFindingKind::need_appearances_enabled));
     CHECK(has_kind(report, PdfFormDoctorFindingKind::hidden_annotation));
     CHECK(has_kind(report, PdfFormDoctorFindingKind::embedded_action));
@@ -193,4 +215,64 @@ TEST_CASE("PDF form and annotation doctor does not disclose field values, names,
         CHECK(field.field_type == "Tx");
         CHECK(field.duplicate_name_group.empty() || field.duplicate_name_group.starts_with("duplicate-"));
     }
+}
+
+TEST_CASE("PDF form and annotation doctor reports a missing widget appearance when a field value exists") {
+    auto pdf = bytes_of(widget_appearance_pdf(""));
+    const auto report = report_of(inspect_pdf_forms_and_annotations(std::span<const std::byte>(pdf)));
+
+    REQUIRE(report.fields.size() == 1U);
+    CHECK(report.fields[0].value_status == PdfFormFieldValueStatus::present);
+    CHECK(report.annotation_count == 1U);
+    CHECK(report.hidden_annotation_count == 0U);
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_missing));
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_stream_missing_for_value));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::hidden_annotation));
+    CHECK_FALSE(report.appearance_freshness_validated);
+}
+
+TEST_CASE("PDF form and annotation doctor reports a missing normal appearance entry") {
+    auto pdf = bytes_of(widget_appearance_pdf("/AP << /R 6 0 R >>"));
+    const auto report = report_of(inspect_pdf_forms_and_annotations(std::span<const std::byte>(pdf)));
+
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_normal_missing));
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_stream_missing_for_value));
+    CHECK_FALSE(report.appearance_freshness_validated);
+}
+
+TEST_CASE("PDF form and annotation doctor reports an empty normal appearance state dictionary") {
+    auto pdf = bytes_of(widget_appearance_pdf("/AP << /N << >> >>"));
+    const auto report = report_of(inspect_pdf_forms_and_annotations(std::span<const std::byte>(pdf)));
+
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_normal_missing));
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_stream_missing_for_value));
+}
+
+TEST_CASE("PDF form and annotation doctor reports missing appearance resources when a value exists") {
+    auto pdf = bytes_of(widget_appearance_pdf("/AP << /N 6 0 R >>"));
+    const auto report = report_of(inspect_pdf_forms_and_annotations(std::span<const std::byte>(pdf)));
+
+    REQUIRE(report.annotations.size() == 1U);
+    CHECK(report.annotations[0].appearance_status == PdfAnnotationAppearanceStatus::present);
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_resources_missing));
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_freshness_unknown));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::appearance_stream_missing_for_value));
+    CHECK_FALSE(report.appearance_freshness_validated);
+}
+
+TEST_CASE("PDF form and annotation doctor accepts appearance resources and keeps freshness unsupported") {
+    auto pdf = bytes_of(widget_appearance_pdf(
+        "/AP << /N 6 0 R >>",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 30 10] "
+        "/Resources << /ProcSet [/PDF] >> /Length 1 >>\nstream\nq\nendstream"));
+    const auto report = report_of(inspect_pdf_forms_and_annotations(std::span<const std::byte>(pdf)));
+
+    REQUIRE(report.annotations.size() == 1U);
+    CHECK(report.annotations[0].appearance_status == PdfAnnotationAppearanceStatus::present);
+    CHECK(has_kind(report, PdfFormDoctorFindingKind::appearance_freshness_unknown));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::appearance_resources_missing));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::appearance_stream_missing_for_value));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::appearance_normal_missing));
+    CHECK_FALSE(has_kind(report, PdfFormDoctorFindingKind::appearance_malformed));
+    CHECK_FALSE(report.appearance_freshness_validated);
 }
