@@ -840,7 +840,7 @@ private:
         cancel_->deactivate();
         prompt_ = new Fl_Multiline_Input(x + margin, footer_y + 30, full - 216, 66, "Confirmation");
         prompt_->readonly(1);
-        prompt_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        prompt_->wrap(1);
         prompt_->hide();
         accept_ = make_button(x + width - margin - 202, footer_y + 31, 96, "Confirm", true);
         decline_ = make_button(x + width - margin - 96, footer_y + 31, 96, "Decline");
@@ -879,7 +879,7 @@ private:
         const int content_h = std::max(54, std::min(120, height / 4));
         content_ = new Fl_Multiline_Input(left, y + 68, inner, content_h, "Text, URL, or JSON content");
         content_->maximum_size(static_cast<int>(kMaximumResultBytes));
-        content_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        content_->wrap(1);
 
         const int action_y = y + 76 + content_h;
         add_ = make_button(left, action_y, 108, "Add typed item");
@@ -907,7 +907,7 @@ private:
         contexts_[6] = {this, Action::select_item};
         preview_ = new Fl_Multiline_Input(left, list_y + list_h + 5, inner, 76, "Review selected item");
         preview_->readonly(1);
-        preview_->wrap(Fl_Multiline_Input::WRAP_AT_BOUNDS, 0);
+        preview_->wrap(1);
 
         const int footer = list_y + list_h + 86;
         make_caption(left, footer, 92, "Invitation");
@@ -1292,7 +1292,7 @@ private:
 
     void start_send() {
         if (is_busy() || drafts_.empty()) return;
-        const std::string invitation = invitation_->value() ? invitation_->value() : "";
+        std::string invitation = invitation_->value() ? invitation_->value() : "";
         const std::string device = device_name_->value() ? device_name_->value() : "";
         if (!outbound_ && (invitation.empty() || invitation.size() > kMaximumInviteBytes || device.empty())) {
             set_status("Paste the receiver's short-lived QR invitation and enter a device name."); return;
@@ -1309,7 +1309,7 @@ private:
             })) {
             set_status("Restricted content cannot be sent through Cross-Device Handoff."); return;
         }
-        const auto drafts = drafts_;
+        auto drafts = drafts_;
         const auto external_transport = outbound_;
         auto state = state_;
         const bool sensitive_confirmed = !has_sensitive || sensitive_->value();
