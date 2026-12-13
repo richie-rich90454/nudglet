@@ -49,10 +49,10 @@ TEST_CASE("Image Format Compatibility workspace exposes bounded HEIF and AVIF ru
         REQUIRE(std::holds_alternative<nudglet::diagnostics::ImageFormatCompatibilityReport>(result));
         auto report = std::get<nudglet::diagnostics::ImageFormatCompatibilityReport>(result);
         CHECK(report.container == format);
-        CHECK(report.engine.decoder == nudglet::diagnostics::ImageEngineStatus::available ||
-              report.engine.decoder == nudglet::diagnostics::ImageEngineStatus::unavailable);
-        CHECK(report.payload_decode_status == ImagePayloadDecodeStatus::failed ||
-              report.payload_decode_status == ImagePayloadDecodeStatus::unavailable);
+        CHECK((report.engine.decoder == nudglet::diagnostics::ImageEngineStatus::available ||
+               report.engine.decoder == nudglet::diagnostics::ImageEngineStatus::unavailable));
+        CHECK((report.payload_decode_status == ImagePayloadDecodeStatus::failed ||
+               report.payload_decode_status == ImagePayloadDecodeStatus::unavailable));
         CHECK_FALSE(report.payload_decoded);
 
         const auto runtime_summary =
