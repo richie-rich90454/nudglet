@@ -104,7 +104,8 @@ class MemoryStagingSink final : public LocalDropStagingSink {
 
 LocalDropManifest hello_manifest() {
     LocalDropManifest manifest;
-    manifest.reference_id = "payload-42";
+    // A non-empty reference_id marks receiver-approved handoff content, so a plain transfer
+    // leaves it empty; the handoff adapter test covers the reference_id consent path.
     manifest.payload_kind = LocalDropManifest::PayloadKind::operation_result;
     manifest.display_name = "hello.txt";
     manifest.media_type = "text/plain";
@@ -164,7 +165,11 @@ TEST_CASE("local drop pairing authenticates the QR, requires both confirmations,
     CHECK(host_secure->peer_device_name() == "Tablet");
     CHECK(join_secure->peer_device_name() == "Desktop");
     CHECK(host_secure->peer_device_id().size() == 64U);
-    CHECK(host_secure->peer_device_id() == join_secure->peer_device_id());
+    // Each session reports the fingerprint of the ephemeral key of *its* peer, so the host sees
+    // the joiner's key and the joiner sees the host's key: equal ids would mean a session exposed
+    // its own key instead of the peer's.
+    CHECK(join_secure->peer_device_id().size() == 64U);
+    CHECK(host_secure->peer_device_id() != join_secure->peer_device_id());
     CHECK(host_secure->paired_peer_verified());
     CHECK(host_secure->peer_explicitly_confirmed());
     CHECK(host_secure->encrypted_transport());
@@ -264,7 +269,7 @@ TEST_CASE("local drop streams encrypted chunks and commits only after matching s
     REQUIRE(std::holds_alternative<LocalDropTransferProgress>(complete));
     CHECK(std::get<LocalDropTransferProgress>(complete).state == LocalDropTransferState::completed);
     CHECK(sink.committed);
-    CHECK(sink.manifest.reference_id == "payload-42");
+    CHECK(sink.manifest.reference_id.empty());
     CHECK(sink.manifest.payload_kind == LocalDropManifest::PayloadKind::operation_result);
     CHECK((sink.data == std::vector<std::uint8_t>{'h', 'e', 'l', 'l', 'o'}));
     const auto receipt = receiver.completion_receipt(now + 11s);
