@@ -37,7 +37,8 @@ TEST_CASE("Loudness Auditor desktop offers selected-file FFmpeg media decoding w
 
     REQUIRE(source_choice != nullptr);
     REQUIRE(layout_choice != nullptr);
-    REQUIRE(source_choice->size() == 3);
+    // Fl_Menu_::size() returns the item array size, which includes the terminating NULL entry.
+    REQUIRE(source_choice->size() == 4);
     CHECK(std::string_view(source_choice->text(2)) == "FFmpeg media");
     CHECK(layout_choice->active());
     CHECK(bounded_decode_disclosure);
