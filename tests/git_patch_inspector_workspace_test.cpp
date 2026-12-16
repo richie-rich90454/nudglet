@@ -206,7 +206,7 @@ TEST_CASE("Git Patch workspace applies conflict resolution only to mapped in-mem
                               "-ours value\n"
                               "-=======\n"
                               "-theirs value\n"
-                              ">>>>>>> theirs\n"
+                              "->>>>>>> theirs\n"
                               "+resolved private content\n"
                               " omega\n";
     write_bytes(source_path, source);
