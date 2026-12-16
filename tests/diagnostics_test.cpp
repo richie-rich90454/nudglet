@@ -200,8 +200,9 @@ TEST_CASE("Capability registry searches names, keywords, and categories") {
     const auto category_matches = nudglet::capabilities::search_capabilities("PDF and document diagnostics");
     const auto empty_matches = nudglet::capabilities::search_capabilities("");
 
-    REQUIRE(unicode_matches.size() == 1);
-    CHECK(unicode_matches.front()->descriptor.identifier == "nudglet.capability.031");
+    REQUIRE(unicode_matches.size() == 2);
+    CHECK(unicode_matches[0]->descriptor.identifier == "nudglet.capability.031");
+    CHECK(unicode_matches[1]->descriptor.identifier == "nudglet.capability.063");
     CHECK(category_matches.size() == 10);
     CHECK(empty_matches.empty());
 }
