@@ -178,6 +178,8 @@ TEST_CASE("CSV locale normalization accepts French space grouping and rejects ma
     const std::string input = "amount\n1 234 567,89\n1 23,45\n";
     CsvLocaleNormalizerOptions options;
     options.source_locale = CsvLocale::french;
+    // French decimal commas cannot double as the CSV field separator here.
+    options.delimiter = ';';
     options.columns = {{0U, CsvColumnType::number}};
 
     const auto result = normalize_csv_locale(input, options);
