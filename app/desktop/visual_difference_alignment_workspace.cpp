@@ -1152,7 +1152,7 @@ private:
         pdf_dpi_->tooltip("PDF page rendering is limited to 36–600 DPI, 8,192 pixels per axis, and 16 million pixels.");
         pdf_dpi_->callback(input_changed, this);
         auto* pdf_note = new Fl_Box(left + 160, y + 162, std::max(160, full - 160), 25,
-            "PDF pages render and may extract selected-page text through the isolated PDFium worker. Embedded text can include invisible or out-of-crop content.");
+            "PDFs render through the separately installed isolated PDFium worker, which may also extract selected-page text. Unsupported or incomplete pages are refused. Embedded text can include invisible or out-of-crop content.");
         pdf_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         pdf_note->labelsize(9);
 
