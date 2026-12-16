@@ -7,10 +7,11 @@ set(request_file "${TEST_DIRECTORY}/request.http")
 set(response_file "${TEST_DIRECTORY}/response.http")
 set(report_file "${TEST_DIRECTORY}/report.json")
 set(host_report_file "${TEST_DIRECTORY}/report-with-host.json")
-file(WRITE "${request_file}"
-    "GET /private HTTP/1.1\r\nHost: api.example.test\r\nOrigin: https://app.example.test\r\n\r\n")
-file(WRITE "${response_file}"
-    "HTTP/1.1 302 Found\r\nLocation: https://private.example.test/private/customer-123?token=secret#frag\r\nX-Api-Key: header-secret\r\n\r\nbody-secret")
+# CMake text mode rewrites bare LF on Windows, so copy exact CRLF HTTP messages.
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/fixtures/http_request_crlf.http" DESTINATION "${TEST_DIRECTORY}")
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/fixtures/http_response_crlf.http" DESTINATION "${TEST_DIRECTORY}")
+file(RENAME "${TEST_DIRECTORY}/http_request_crlf.http" "${request_file}")
+file(RENAME "${TEST_DIRECTORY}/http_response_crlf.http" "${response_file}")
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" project diagnose-http
