@@ -918,7 +918,7 @@ private:
         auto* full_image = new Fl_Button(x + margin, y + 378, 120, 28, "Use full image");
         bind_action(full_image, Action::use_full_region, 3U);
         region_label_ = new Fl_Box(x + margin + 126, y + 378, left_width - 126, 28,
-                                   "Raster crop: none");
+                                   "Raster crop: no image loaded");
         region_label_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
         auto* candidate_title = new Fl_Box(x + margin, y + 412, left_width, 22, "Ranked table candidates");
