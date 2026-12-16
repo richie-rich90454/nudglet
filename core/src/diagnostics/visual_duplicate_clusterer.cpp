@@ -181,7 +181,7 @@ struct RasterLayout {
     const auto crop_offset_q16 = (65'536U - crop_scale_q16) / 2U;
     const auto crop_coordinate_q16 = static_cast<std::uint64_t>(crop_offset_q16) +
         ((static_cast<std::uint64_t>(coordinate_q16) * crop_scale_q16 + 32'768U) >> 16U);
-    return (crop_coordinate_q16 * (extent - 1U) + 32'768U) >> 16U;
+    return crop_coordinate_q16 * (extent - 1U);
 }
 
 [[nodiscard]] std::array<std::uint8_t, kHashSampleCount>
