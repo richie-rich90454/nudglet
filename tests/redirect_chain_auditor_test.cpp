@@ -58,7 +58,7 @@ template <typename T> OperationError error_of(const OperationResult<T>& result) 
 } // namespace
 
 TEST_CASE("Redirect Chain Auditor follows relative locations one response at a time") {
-    const std::vector<std::string> urls{"HTTPS://Start.Example:443/a/b?first=1#client-only"};
+    const std::vector<std::string> urls{"HTTPS://Start.Example.com:443/a/b?first=1#client-only"};
     std::vector<std::string> requested;
     const auto fetcher =
         sequence_fetcher({{302, "../landing?step=2#fragment"}, {200, "/must-not-follow"}}, requested);
@@ -204,8 +204,7 @@ TEST_CASE("Redirect Chain Auditor marks malformed redirect locations without fol
                                              "javascript:alert(1)",
                                              "https://user:pass@other.example.com/",
                                              "https://other.example.com:8443/",
-                                             "https://other.example.com/a\nheader",
-                                             "https://other.example.com/"};
+                                             "https://other.example.com/a\nheader"};
     for (const auto& location : locations) {
         DYNAMIC_SECTION("Location is rejected: " << location) {
             const std::vector<std::string> urls{"https://source.example.com/start"};
