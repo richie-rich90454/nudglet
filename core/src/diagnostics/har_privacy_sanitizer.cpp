@@ -7,7 +7,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <new>
 #include <optional>
 #include <set>
@@ -180,7 +179,9 @@ void append_candidate(std::vector<Candidate>& candidates, Candidate candidate) {
 }
 
 [[nodiscard]] Json parse_bounded(std::string_view text, std::stop_token cancellation) {
-    std::map<int, std::set<std::string, std::less<>>> object_keys;
+    // One entry per open object: nlohmann reports key events one level deeper than
+    // object_start/object_end, so a depth-keyed map would never clear between siblings.
+    std::vector<std::set<std::string, std::less<>>> object_keys;
     std::size_t parsed_nodes = 0U;
     const auto callback = [cancellation, &object_keys, &parsed_nodes](int depth, Json::parse_event_t event,
                                                                       Json& parsed) {
@@ -197,13 +198,15 @@ void append_candidate(std::vector<Candidate>& candidates, Candidate candidate) {
             }
         }
         if (event == Json::parse_event_t::object_start) {
-            object_keys[depth].clear();
+            object_keys.emplace_back();
         } else if (event == Json::parse_event_t::key) {
-            if (!object_keys[depth].insert(parsed.get<std::string>()).second) {
+            if (object_keys.empty() || !object_keys.back().insert(parsed.get<std::string>()).second) {
                 throw InvalidHar{};
             }
         } else if (event == Json::parse_event_t::object_end) {
-            object_keys.erase(depth);
+            if (!object_keys.empty()) {
+                object_keys.pop_back();
+            }
         }
         return true;
     };
@@ -1497,10 +1500,12 @@ class Sanitizer final {
             }
         }
         auto url = request.find("url");
-        if (url == request.end() || !url->is_string()) {
-            throw InvalidHar{};
+        if (url != request.end()) {
+            if (!url->is_string()) {
+                throw InvalidHar{};
+            }
+            sanitize_url(url->get_ref<std::string&>(), key_path(path, "url"));
         }
-        sanitize_url(url->get_ref<std::string&>(), key_path(path, "url"));
         auto post_data = request.find("postData");
         if (post_data != request.end()) {
             sanitize_request_body(*post_data, key_path(path, "postData"));
