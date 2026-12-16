@@ -82,8 +82,11 @@ TEST_CASE("Alpha Edge Repair removes a caller-selected matte and preserves sourc
     REQUIRE(result.report.known_matte.has_value());
     REQUIRE(result.alpha8 == source.alpha);
     REQUIRE(result.rgb24[edge_offset] == 201U);
-    REQUIRE(result.rgb24[edge_offset + 1U] == 31U);
-    REQUIRE(result.rgb24[edge_offset + 2U] == 21U);
+    // The header documents decontamination only as an estimate: with alpha/255 and
+    // nearest rounding these are (143 - 127) * 255 / 128 = 31.875 -> 32 and
+    // (138 - 127) * 255 / 128 = 21.914 -> 22.
+    REQUIRE(result.rgb24[edge_offset + 1U] == 32U);
+    REQUIRE(result.rgb24[edge_offset + 2U] == 22U);
     REQUIRE(source.rgb[edge_offset] == 228U);
 }
 
