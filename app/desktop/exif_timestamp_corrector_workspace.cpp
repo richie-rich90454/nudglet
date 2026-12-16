@@ -130,7 +130,6 @@ struct CorrectionSettings {
 [[nodiscard]] std::string image_label(std::size_t index) {
     std::string label{"Image "};
     if (index + 1U < 10U) label.push_back('0');
-    if (index + 1U < 100U) label.push_back('0');
     label += std::to_string(index + 1U);
     return label;
 }
@@ -519,7 +518,7 @@ private:
         queue_browser_ = new Fl_Hold_Browser(left, y + 112, std::max(180, options_x - left - 20), 96);
         queue_browser_->textsize(11);
 
-        make_caption(options_x, y + 78, options_width, "Correction settings — offsets in minutes; all DST adjustments are manual");
+        make_caption(options_x, y + 78, options_width, "Correction settings — offsets in minutes; all DST adjustments are manual; no regional rules are inferred");
         const std::array<const char*, 4U> row1{{"Source offset", "Target offset", "Source DST", "Target DST"}};
         const std::array<const char*, 4U> row2{{"Clock drift sec", "Correction sec", "Date shift days", "—"}};
         std::array<Fl_Input**, 8U> fields{{&source_offset_, &target_offset_, &source_dst_, &target_dst_,
