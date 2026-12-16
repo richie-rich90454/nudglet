@@ -58,7 +58,7 @@ TEST_CASE("Share Check reports sensitive text and structural categories without 
         "Contact alice@example.test or +1 (415) 555-0132\n"
         "api_key=sk-proj-0123456789abcdefghijklmnop password=correct-horse-battery";
     const std::array<ShareCheckTextSurface, 1U> surfaces{{
-        {"body_0", ShareCheckTextSource::document_text, text},
+        {"text_0", ShareCheckTextSource::document_text, text},
     }};
     const std::array<ShareCheckMetadataField, 2U> metadata{{
         {"meta_0", "GPSLatitude", "37.7749", false},
@@ -184,7 +184,7 @@ TEST_CASE("Share Check rejects unsafe IDs, oversized input, and invalid limits")
     const std::array<ShareCheckFileView, 0U> no_files{};
     CHECK(error_of(inspect_for_sharing(no_files)).code == OperationErrorCode::invalid_input);
     const std::array<ShareCheckTextSurface, 1U> valid_surface{{
-        {"body_0", ShareCheckTextSource::document_text, text},
+        {"text_0", ShareCheckTextSource::document_text, text},
     }};
     const std::array<ShareCheckFileView, 1U> valid_files{{
         {"file_0", {}, valid_surface, {}, structure},
