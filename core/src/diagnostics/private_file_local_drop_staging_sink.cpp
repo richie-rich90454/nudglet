@@ -27,6 +27,7 @@
 #endif
 #include <windows.h>
 #include <aclapi.h>
+#include <winternl.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -196,9 +197,19 @@ struct PrivateCreationSecurity {
     SECURITY_ATTRIBUTES attributes{};
 
     [[nodiscard]] bool initialize() noexcept {
+        HANDLE raw_token{};
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw_token) == 0) return false;
+        UniqueHandle token(raw_token);
+        alignas(8) std::array<unsigned char, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE> user_storage{};
+        DWORD user_bytes{};
+        if (GetTokenInformation(token.value, TokenUser, user_storage.data(),
+                                static_cast<DWORD>(user_storage.size()), &user_bytes) == 0) {
+            return false;
+        }
+        const auto* user = reinterpret_cast<const TOKEN_USER*>(user_storage.data());
         DWORD sid_bytes = static_cast<DWORD>(sid.size());
-        if (CreateWellKnownSid(WinSelfSid, nullptr, sid.data(), &sid_bytes) == 0 ||
-            InitializeAcl(reinterpret_cast<PACL>(acl.data()), static_cast<DWORD>(acl.size()), ACL_REVISION) == 0 ||
+        if (CopySid(sid_bytes, sid.data(), user->User.Sid) == 0) return false;
+        if (InitializeAcl(reinterpret_cast<PACL>(acl.data()), static_cast<DWORD>(acl.size()), ACL_REVISION) == 0 ||
             AddAccessAllowedAce(reinterpret_cast<PACL>(acl.data()), ACL_REVISION, FILE_ALL_ACCESS,
                                 reinterpret_cast<PSID>(sid.data())) == 0 ||
             InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) == 0 ||
@@ -215,6 +226,45 @@ struct PrivateCreationSecurity {
 
 [[nodiscard]] OperationErrorCode windows_error_code(DWORD code) noexcept {
     return system_error_code(static_cast<int>(code));
+}
+
+// SetFileInformationByHandle(FileRenameInfo) rejects a non-NULL RootDirectory on current
+// Windows, so resolve the native rename entry point directly and keep the target anchored to
+// the retained directory handle instead of falling back to a racy full path.
+[[nodiscard]] bool rename_by_handle(HANDLE file, HANDLE directory, std::wstring_view name,
+                                   DWORD& native_error) noexcept {
+    using NtSetInformationFileFunction = LONG(NTAPI*)(HANDLE, IO_STATUS_BLOCK*, void*, ULONG, ULONG);
+    using RtlNtStatusToDosErrorFunction = ULONG(WINAPI*)(LONG);
+    constexpr ULONG file_rename_information = 10UL;
+
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto set_information =
+        ntdll == nullptr ? nullptr
+                         : reinterpret_cast<NtSetInformationFileFunction>(
+                               reinterpret_cast<void*>(GetProcAddress(ntdll, "NtSetInformationFile")));
+    if (set_information == nullptr) {
+        native_error = ERROR_CALL_NOT_IMPLEMENTED;
+        return false;
+    }
+    const std::size_t name_bytes = name.size() * sizeof(wchar_t);
+    const std::size_t storage_size = offsetof(FILE_RENAME_INFO, FileName) + name_bytes;
+    std::vector<std::byte> storage(storage_size);
+    auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
+    std::memset(rename_info, 0, storage_size);
+    rename_info->ReplaceIfExists = FALSE;
+    rename_info->RootDirectory = directory;
+    rename_info->FileNameLength = static_cast<DWORD>(name_bytes);
+    std::memcpy(rename_info->FileName, name.data(), name_bytes);
+
+    IO_STATUS_BLOCK status{};
+    const LONG result = set_information(file, &status, rename_info, static_cast<ULONG>(storage_size),
+                                        file_rename_information);
+    if (result >= 0) return true;
+    const auto status_to_error =
+        reinterpret_cast<RtlNtStatusToDosErrorFunction>(
+            reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlNtStatusToDosError")));
+    native_error = status_to_error != nullptr ? status_to_error(result) : ERROR_GEN_FAILURE;
+    return false;
 }
 
 #else
@@ -597,27 +647,13 @@ OperationResult<bool> PrivateFileLocalDropStagingSink::commit() {
         impl_->fail_locked();
         return error(OperationErrorCode::invalid_input, "The safe output basename is too long.");
     }
-    const auto file_name_bytes = final_native.size() * sizeof(wchar_t);
-    constexpr std::size_t rename_name_capacity = 180U * sizeof(wchar_t);
-    if (file_name_bytes > rename_name_capacity) {
-        impl_->fail_locked();
-        return error(OperationErrorCode::invalid_input, "The safe output basename is too long.");
-    }
-    alignas(FILE_RENAME_INFO)
-        std::array<std::byte, offsetof(FILE_RENAME_INFO, FileName) + rename_name_capacity> rename_storage{};
-    auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(rename_storage.data());
-    std::memset(rename_info, 0, offsetof(FILE_RENAME_INFO, FileName) + file_name_bytes);
-    rename_info->ReplaceIfExists = FALSE;
-    rename_info->RootDirectory = impl_->directory_handle.value;
-    rename_info->FileNameLength = static_cast<DWORD>(file_name_bytes);
-    std::memcpy(rename_info->FileName, final_native.data(), file_name_bytes);
     if (impl_->cancelled()) {
         impl_->fail_locked();
         return error(OperationErrorCode::cancelled, "The private staging transfer was cancelled.");
     }
-    if (SetFileInformationByHandle(impl_->stage_handle.value, FileRenameInfo, rename_info,
-                                   static_cast<DWORD>(offsetof(FILE_RENAME_INFO, FileName) + file_name_bytes)) == 0) {
-        const auto native_error = GetLastError();
+    DWORD native_error{};
+    if (!rename_by_handle(impl_->stage_handle.value, impl_->directory_handle.value, final_native,
+                          native_error)) {
         impl_->fail_locked();
         return error(windows_error_code(native_error),
                      native_error == ERROR_ALREADY_EXISTS || native_error == ERROR_FILE_EXISTS
