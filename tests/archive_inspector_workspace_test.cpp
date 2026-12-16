@@ -273,10 +273,12 @@ public:
         auto* cancel = find_widget<Fl_Button>(*page, "Cancel");
         REQUIRE(inspect != nullptr);
         REQUIRE(cancel != nullptr);
-        const int expected = script->inspect_calls.load(std::memory_order_relaxed) + 1;
+        // Every inspect attempt starts by reading the archive; a scripted read failure correctly
+        // returns before the inspect service runs, so completion is keyed on the read call.
+        const int expected = script->read_calls.load(std::memory_order_relaxed) + 1;
         inspect->do_callback();
         REQUIRE(pump_until([&] {
-            return script->inspect_calls.load(std::memory_order_relaxed) >= expected && !cancel->active();
+            return script->read_calls.load(std::memory_order_relaxed) >= expected && !cancel->active();
         }));
     }
 
