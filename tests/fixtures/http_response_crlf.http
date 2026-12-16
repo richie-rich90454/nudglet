@@ -1,0 +1,5 @@
+HTTP/1.1 302 Found
+Location: https://private.example.test/private/customer-123?token=secret#frag
+X-Api-Key: header-secret
+
+body-secret
