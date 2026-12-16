@@ -51,13 +51,14 @@ constexpr std::string_view kDescription{"Nudglet PDF Structure Doctor"};
         return PdfStructureFindingKind::damaged_object_stream;
     }
     if (lower.find("xref") != std::string::npos || lower.find("cross-reference") != std::string::npos ||
-        lower.find("cross reference") != std::string::npos) {
+        lower.find("cross reference") != std::string::npos || lower.find("file is damaged") != std::string::npos) {
         return PdfStructureFindingKind::broken_xref;
     }
     if (lower.find("dangling") != std::string::npos || lower.find("reference") != std::string::npos ||
         lower.find("object id") != std::string::npos || lower.find("can't find object") != std::string::npos ||
         lower.find("cannot find object") != std::string::npos || lower.find("unable to find object") != std::string::npos ||
-        lower.find("object does not exist") != std::string::npos || lower.find("missing object") != std::string::npos) {
+        lower.find("object does not exist") != std::string::npos || lower.find("missing object") != std::string::npos ||
+        lower.find("page tree") != std::string::npos) {
         return PdfStructureFindingKind::invalid_object_reference;
     }
     if (lower.find("trailer") != std::string::npos || lower.find("/root") != std::string::npos) {
