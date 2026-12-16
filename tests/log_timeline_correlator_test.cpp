@@ -165,7 +165,8 @@ TEST_CASE("Log Timeline accepts epoch timestamps and leaves malformed timestamps
 TEST_CASE("Log Timeline output ordering and occurrence order are deterministic") {
     const std::string same = "2024-01-01T00:00:00Z same event\n";
     const std::string other = "2024-01-01T00:00:00Z other event\n";
-    const std::vector<LogTimelineSourceView> sources{{"z.log", same + other, 0}, {"a.log", same, 0}};
+    const std::string combined = same + other;
+    const std::vector<LogTimelineSourceView> sources{{"z.log", combined, 0}, {"a.log", same, 0}};
     const auto first = correlate_log_timeline(sources);
     const auto second = correlate_log_timeline(sources);
     REQUIRE(std::holds_alternative<LogTimelineReport>(first));
