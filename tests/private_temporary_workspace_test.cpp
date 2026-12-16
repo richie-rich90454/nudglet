@@ -15,7 +15,8 @@ namespace {
 std::filesystem::path make_test_root() {
     const auto canonical_temp = std::filesystem::canonical(std::filesystem::temp_directory_path());
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto path = canonical_temp / ("nudglet-private-workspace-" + std::to_string(nonce));
+    // Short prefix keeps the 65-level traversal fixture under the legacy Windows MAX_PATH limit.
+    const auto path = canonical_temp / ("npw-" + std::to_string(nonce));
     std::filesystem::create_directory(path);
 #if !defined(_WIN32)
     std::filesystem::permissions(path, std::filesystem::perms::owner_all,
