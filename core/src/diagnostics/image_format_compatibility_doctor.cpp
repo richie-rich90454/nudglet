@@ -634,7 +634,7 @@ enum class GifSubblockScan { complete, truncated, limit_reached, cancelled };
         const auto introducer = u8(bytes, offset++);
         if (introducer == 0x3BU) {
             report.metadata_scan_complete = true;
-            return report;
+            break;
         }
         if (introducer == 0x21U) {
             if (offset >= bytes.size()) return invalid("A GIF extension header is truncated.");
@@ -742,10 +742,10 @@ enum class GifSubblockScan { complete, truncated, limit_reached, cancelled };
         return true;
     case ImageFormatKind::avif:
     case ImageFormatKind::heif:
+        // The HEIF/AVIF parser initializes and fills the optional profile/transparency
+        // facts itself; setting them again here would discard its results.
         report.format_supports_embedded_color_profiles = true;
-        report.embedded_color_profile_present = std::nullopt;
         report.format_supports_transparency = true;
-        report.transparency_present = std::nullopt;
         return true;
     case ImageFormatKind::gif:
         report.format_supports_embedded_color_profiles = false;
@@ -1126,7 +1126,12 @@ void mark_heif_incomplete(ImageFormatCompatibilityReport& report, std::string me
     }
     if (avif) report.container = ImageFormatKind::avif;
     else if (heif) report.container = ImageFormatKind::heif;
-    else return invalid("The ISO base media file type is not a recognized HEIF or AVIF brand.");
+    else {
+        // Not a HEIF/AVIF brand: leave the container unknown so the caller emits the
+        // generic unrecognized-format finding instead of a structural error.
+        report.metadata_scan_complete = false;
+        return report;
+    }
     report.format_supports_embedded_color_profiles = true;
     report.format_supports_transparency = true;
     report.embedded_color_profile_present = std::nullopt;
@@ -1446,10 +1451,9 @@ OperationResult<ImageFormatCompatibilityReport> inspect_image_format_compatibili
         } else if (bytes.size() >= 12U && at(bytes, 4U, "ftyp")) {
             auto heif_result = parse_heif_family(bytes, report, options.maximum_chunks, cancellation);
             if (std::holds_alternative<OperationError>(heif_result)) {
-                report.container = ImageFormatKind::unknown;
-            } else {
-                report = std::get<ImageFormatCompatibilityReport>(std::move(heif_result));
+                return std::get<OperationError>(std::move(heif_result));
             }
+            report = std::get<ImageFormatCompatibilityReport>(std::move(heif_result));
         }
     }
 
