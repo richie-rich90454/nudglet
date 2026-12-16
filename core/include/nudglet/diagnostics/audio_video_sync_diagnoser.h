@@ -114,7 +114,7 @@ struct AudioVideoSyncReport {
     std::size_t video_timestamp_count{};
     // Positive means corresponding video events occur later than audio events.
     std::optional<double> median_video_minus_audio_offset_ms;
-    // Linear fit of (video_time - audio_time) against the paired-event midpoint time. The model
+    // Linear fit of (video_time - audio_time) against the audio presentation time. The model
     // is offset_at_reference + (time-reference)*drift_ppm/1,000,000.
     std::optional<double> fitted_video_minus_audio_offset_ms;
     std::optional<double> fitted_drift_ppm;
