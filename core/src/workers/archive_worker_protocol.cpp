@@ -11,7 +11,6 @@
 #include <limits>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -56,16 +55,19 @@ using Json = nlohmann::json;
 // Rejects duplicate object members anywhere in the document before the shape checks trust sizes.
 [[nodiscard]] OperationResult<Json> parse_document(std::string_view payload) {
     bool duplicate_member = false;
-    std::unordered_map<int, std::unordered_set<std::string>> object_members;
-    const Json::parser_callback_t callback = [&duplicate_member, &object_members](int depth,
+    // Key events are reported one level deeper than their enclosing object's start/end events,
+    // so track the innermost open object on a stack instead of indexing by depth.
+    std::vector<std::unordered_set<std::string>> object_members;
+    const Json::parser_callback_t callback = [&duplicate_member, &object_members](int,
                                                                                  Json::parse_event_t event,
                                                                                  Json& parsed) {
         if (event == Json::parse_event_t::object_start) {
-            object_members[depth].clear();
+            object_members.emplace_back();
         } else if (event == Json::parse_event_t::key) {
-            if (!object_members[depth].insert(parsed.get<std::string>()).second) duplicate_member = true;
+            if (!object_members.empty() &&
+                !object_members.back().insert(parsed.get<std::string>()).second) duplicate_member = true;
         } else if (event == Json::parse_event_t::object_end) {
-            object_members.erase(depth);
+            if (!object_members.empty()) object_members.pop_back();
         }
         return true;
     };
