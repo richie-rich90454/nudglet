@@ -158,9 +158,9 @@ TEST_CASE("Local archive engine installation persists complete verified metadata
     CHECK(listed.front().metadata.version == metadata.version);
     CHECK(listed.front().verification.checksum.hexadecimal_digest == metadata.checksum->hexadecimal_digest);
 
-    const auto activation_result = store->activate(installed);
+    auto activation_result = store->activate(installed);
     REQUIRE(std::holds_alternative<std::shared_ptr<void>>(activation_result));
-    auto activation = std::get<std::shared_ptr<void>>(activation_result);
+    auto activation = std::get<std::shared_ptr<void>>(std::move(activation_result));
     auto lease = std::static_pointer_cast<InstalledEngineDirectoryLease>(activation);
     CHECK(lease->path() == installed.install_path);
     CHECK(lease->metadata().id == metadata.id);
