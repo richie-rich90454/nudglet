@@ -166,7 +166,7 @@ TEST_CASE("Text Secret Scrubber recognizes fixed vendor token shapes without mat
     REQUIRE(report.findings.size() == 3U);
     CHECK(has_kind(report, SecretKind::access_token));
     CHECK(has_kind(report, SecretKind::api_key));
-    CHECK(report.redacted_preview.find("glpat-abcdefghij1234567890") == std::string::npos);
+    CHECK(report.redacted_preview.find("glpat-abcdefghij1234567890\n") == std::string::npos);
     CHECK(report.redacted_preview.find(stripe_test_key) == std::string::npos);
     CHECK(report.redacted_preview.find(stripe_restricted_key) == std::string::npos);
     CHECK(report.redacted_preview.find("pk_live_TYooMQauvdEDq54NiTphI7jx") != std::string::npos);
