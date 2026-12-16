@@ -286,7 +286,9 @@ TEST_CASE("File and Folder Diff desktop enforces entered bounds and reports boun
     harness.choose_both();
     std::vector<Fl_Input*> inputs;
     collect_widgets(*harness.page, inputs);
-    REQUIRE(inputs.size() == 8U);
+    // 2 root pickers + 6 numeric limits + the read-only details view, which is an
+    // Fl_Multiline_Input and therefore also matches Fl_Input.
+    REQUIRE(inputs.size() == 9U);
     inputs[2]->value("65");
     inputs[2]->do_callback();
     harness.start_comparison();
