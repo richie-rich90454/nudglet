@@ -69,7 +69,7 @@ public:
             return;
         }
         temporary_ = parent / std::filesystem::path(temporary_name());
-        handle_ = CreateFileW(temporary_.c_str(), GENERIC_READ | GENERIC_WRITE,
+        handle_ = CreateFileW(temporary_.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE,
                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                               CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_OPEN_REPARSE_POINT,
                               nullptr);
