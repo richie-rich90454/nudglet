@@ -345,8 +345,8 @@ OperationResult<AuthorizedWatermarkCleanupResult> cleanup_authorized_visible_wat
         source.rgb24_row_stride > kAuthorizedWatermarkCleanupMaximumInputBytes ||
         source.rgb24_row_stride > std::numeric_limits<std::size_t>::max() / source.height)
         return invalid("RGB input row stride is invalid.");
-    const auto required_rgb_size = (static_cast<std::size_t>(source.height) - 1U) *
-                                       source.rgb24_row_stride + minimum_stride;
+    const auto required_rgb_size =
+        static_cast<std::size_t>(source.height) * source.rgb24_row_stride;
     if (required_rgb_size > source.rgb24.size() ||
         source.rgb24.size() > kAuthorizedWatermarkCleanupMaximumInputBytes)
         return invalid("RGB input buffer is truncated or exceeds the input byte limit.");
