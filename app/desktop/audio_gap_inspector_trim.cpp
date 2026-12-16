@@ -272,7 +272,7 @@ OperationResult<std::string> make_audio_gap_trimmed_wave(
         return unsupported("The trimmed RIFF-family WAVE exceeds its 32-bit size limit.");
     }
 
-    std::string trimmed;
+    std::string trimmed(source.data(), 12U);
     trimmed.reserve(output_size);
     std::size_t source_cursor = 12U;
     for (auto& data_chunk : data_chunks) {
