@@ -66,6 +66,15 @@ void add_finding(PdfFontAuditorReport& report, const PdfFontAuditorOptions& opti
     return value.isName() ? value.getName() : std::string{};
 }
 
+// qpdf's dictionary maps may expose resource keys without the leading PDF name slash.
+[[nodiscard]] std::string normalized_pdf_name(std::string_view raw) {
+    std::string name;
+    name.reserve(raw.size() + 1U);
+    if (raw.empty() || raw.front() != '/') name.push_back('/');
+    name.append(raw);
+    return name;
+}
+
 [[nodiscard]] std::string export_name(std::string_view raw, PdfFontAuditorReport& report) {
     constexpr char kHex[] = "0123456789ABCDEF";
     std::string safe;
@@ -92,11 +101,11 @@ void add_finding(PdfFontAuditorReport& report, const PdfFontAuditorOptions& opti
 [[nodiscard]] std::string combine_resource_path(std::string_view parent, std::string_view child,
                                                 PdfFontAuditorReport& report) {
     std::string path;
-    path.reserve(std::min(kPdfFontAuditorMaximumResourcePathBytes, parent.size() + child.size() + 1U));
+    path.reserve(std::min(kPdfFontAuditorMaximumResourcePathBytes, parent.size() + child.size() + 2U));
     if (!parent.empty()) {
         path.append(parent);
-        path.push_back('/');
     }
+    path.push_back('/');
     const auto component = !child.empty() && child.front() == '/' ? child.substr(1U) : child;
     path.append(component);
     if (path.size() > kPdfFontAuditorMaximumResourcePathBytes) {
@@ -110,7 +119,8 @@ void add_finding(PdfFontAuditorReport& report, const PdfFontAuditorOptions& opti
 }
 
 [[nodiscard]] bool has_subset_prefix(std::string_view base_font) noexcept {
-    if (base_font.size() < 8U || base_font[7U] != '+') {
+    if (!base_font.empty() && base_font.front() == '/') base_font.remove_prefix(1U);
+    if (base_font.size() < 7U || base_font[6U] != '+') {
         return false;
     }
     return std::all_of(base_font.begin(), base_font.begin() + 6,
@@ -439,7 +449,7 @@ class Inspector {
                 incomplete_resources("A reachable Form XObject has no readable /Resources dictionary.", page_number);
                 continue;
             }
-            const auto safe_name = export_name(resource_name, report_);
+            const auto safe_name = export_name(normalized_pdf_name(resource_name), report_);
             const std::string child_path = combine_resource_path(parent_path, safe_name, report_);
             inspect_resources(form_resources, page_number, child_path, form_depth + 1U, forms_on_page);
         }
@@ -449,7 +459,7 @@ class Inspector {
                       const std::string& resource_name, const std::string& parent_path) {
         PdfFontAuditorFontUse use;
         use.page_number = page_number;
-        use.resource_name = export_name(resource_name, report_);
+        use.resource_name = export_name(normalized_pdf_name(resource_name), report_);
         use.resource_path = combine_resource_path(parent_path, use.resource_name, report_);
         if (!font.isDictionary()) {
             ++report_.font_resource_uses;
