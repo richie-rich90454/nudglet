@@ -135,7 +135,8 @@ TEST_CASE("Configuration File Doctor reports malformed syntax without retaining 
             ".env", ConfigurationFileFormat::env, "TOKEN=\"value\\\"\n"}};
         const auto report = report_of(inspect_configuration_files(documents));
         REQUIRE(count_kind(report, ConfigurationFindingKind::malformed_value) == 1U);
-        CHECK(report.findings.front().message.find("value") == std::string::npos);
+        // The generic message may say "value"; the quoted source fragment must never be echoed.
+        CHECK(report.findings.front().message.find("\"value") == std::string::npos);
     }
 
     SECTION("Empty environment reference expressions are reported without echoing contents") {
