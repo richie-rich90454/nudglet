@@ -383,7 +383,7 @@ struct ReadResult {
         filename.starts_with(".env.")) {
         return true;
     }
-    constexpr std::array<std::string_view, 70U> kExtensions{
+    constexpr std::array<std::string_view, 71U> kExtensions{
         ".txt",   ".md",   ".markdown", ".rst",   ".adoc",  ".log",        ".json", ".jsonc",  ".yaml",
         ".yml",   ".toml", ".ini",      ".cfg",   ".conf",  ".properties", ".xml",  ".html",   ".htm",
         ".css",   ".js",   ".jsx",      ".ts",    ".tsx",   ".mjs",        ".cjs",  ".py",     ".pyi",
@@ -391,7 +391,7 @@ struct ReadResult {
         ".cpp",   ".hpp",  ".cs",       ".php",   ".rb",    ".pl",         ".sh",   ".bash",   ".zsh",
         ".ps1",   ".bat",  ".cmd",      ".sql",   ".swift", ".scala",      ".vue",  ".svelte", ".cmake",
         ".proto", ".dart", ".gradle",   ".tf",    ".hcl",   ".lua",        ".ex",   ".exs",    ".erl",
-        ".hrl",   ".r",    ".lock",     ".envrc", ".pem",   ".key",        ".crt"};
+        ".hrl",   ".r",    ".lock",     ".envrc", ".pem",   ".key",        ".crt",  ".env"};
     const auto extension = lower_ascii(path_utf8(path.extension()));
     if (std::find(kExtensions.begin(), kExtensions.end(), extension) != kExtensions.end()) {
         return true;
@@ -793,13 +793,24 @@ void scan_high_entropy(std::string_view line, std::vector<Candidate>& candidates
         return;
     }
     for (std::size_t index = 0U; index < line.size();) {
-        if (!is_entropy_byte(static_cast<unsigned char>(line[index]))) {
+        // '=' is only part of a value as trailing base64 padding, never as a separator or a
+        // leading byte; otherwise a `label=value` prefix would be folded into the value.
+        if (line[index] == '=' || !is_entropy_byte(static_cast<unsigned char>(line[index]))) {
             ++index;
             continue;
         }
         const auto start = index;
-        while (index < line.size() && is_entropy_byte(static_cast<unsigned char>(line[index]))) {
+        while (index < line.size() && line[index] != '=' &&
+               is_entropy_byte(static_cast<unsigned char>(line[index]))) {
             ++index;
+        }
+        auto padding_end = index;
+        while (padding_end < line.size() && line[padding_end] == '=') {
+            ++padding_end;
+        }
+        if (padding_end > index &&
+            (padding_end == line.size() || !is_entropy_byte(static_cast<unsigned char>(line[padding_end])))) {
+            index = padding_end;
         }
         const auto value = line.substr(start, index - start);
         if (value.size() >= options.minimum_high_entropy_value_bytes &&
@@ -1037,15 +1048,38 @@ void add_skipped(SecretScanReport& report, std::string path, SecretScanSkipReaso
 }
 
 [[nodiscard]] bool has_symlink_component(const std::filesystem::path& path, std::error_code& error) {
-    std::filesystem::path current;
-    for (const auto& component : path) {
-        current /= component;
-        const auto status = std::filesystem::symlink_status(current, error);
-        if (error) {
+    error.clear();
+    std::error_code status_error;
+    const auto is_link = [&](const std::filesystem::path& current) {
+        const auto status = std::filesystem::symlink_status(current, status_error);
+        if (status_error) {
+            // A missing component is not a symlink; the caller's root checks report it.
+            if (status_error != std::errc::no_such_file_or_directory) {
+                error = status_error;
+            }
             return false;
         }
-        if (is_symlink_or_reparse(current, status)) {
+        return is_symlink_or_reparse(current, status);
+    };
+
+    auto current = path.root_path();
+    if (is_link(current)) {
+        return true;
+    }
+    if (error) {
+        return false;
+    }
+    for (const auto& component : path) {
+        // The root name ("C:") and root directory ("/") are already part of current.
+        if (component.empty() || component.has_root_name() || component.has_root_directory()) {
+            continue;
+        }
+        current /= component;
+        if (is_link(current)) {
             return true;
+        }
+        if (error) {
+            return false;
         }
     }
     return false;
