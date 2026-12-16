@@ -9,6 +9,7 @@
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Multiline_Input.H>
 #include <FL/Fl_Multiline_Output.H>
+#include <FL/Fl_Output.H>
 #include <FL/Fl_Tabs.H>
 #include <FL/Fl_Widget.H>
 
@@ -69,7 +70,8 @@ void collect_settings_inputs(Fl_Group& group, std::vector<Fl_Input*>& inputs) {
         auto* child = group.child(index);
         if (child == nullptr) continue;
         if (auto* input = dynamic_cast<Fl_Input*>(child); input != nullptr &&
-            dynamic_cast<Fl_Multiline_Input*>(input) == nullptr) {
+            dynamic_cast<Fl_Multiline_Input*>(input) == nullptr &&
+            dynamic_cast<Fl_Output*>(input) == nullptr) {
             inputs.push_back(input);
         }
         if (auto* nested = dynamic_cast<Fl_Group*>(child); nested != nullptr)
