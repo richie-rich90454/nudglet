@@ -60,16 +60,20 @@ inline constexpr std::size_t kMaximumJsonNestingDepth = 64U;
 
 [[nodiscard]] OperationResult<Json> parse_json_document(std::string_view input) {
     bool duplicate_member = false;
-    std::unordered_map<int, std::unordered_set<std::string>> object_members;
-    const Json::parser_callback_t callback = [&duplicate_member, &object_members](int depth, Json::parse_event_t event,
+    // One member set per open object. The parser reports object_start and its keys at
+    // different depths, so a depth-indexed map cannot associate them reliably.
+    std::vector<std::unordered_set<std::string>> object_members;
+    const Json::parser_callback_t callback = [&duplicate_member, &object_members](int, Json::parse_event_t event,
                                                                                   Json& parsed) {
         if (event == Json::parse_event_t::object_start) {
-            object_members[depth].clear();
+            object_members.emplace_back();
         } else if (event == Json::parse_event_t::key) {
-            const auto inserted = object_members[depth].insert(parsed.get<std::string>()).second;
-            if (!inserted) duplicate_member = true;
+            if (!object_members.empty() &&
+                !object_members.back().insert(parsed.get<std::string>()).second) {
+                duplicate_member = true;
+            }
         } else if (event == Json::parse_event_t::object_end) {
-            object_members.erase(depth);
+            if (!object_members.empty()) object_members.pop_back();
         }
         return true;
     };
