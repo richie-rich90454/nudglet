@@ -474,8 +474,12 @@ void add_finding(ScanState& state, AiProvenanceFindingKind kind, AiProvenanceSta
     state.report.findings.push_back(std::move(finding));
     switch (kind) {
     case AiProvenanceFindingKind::digital_source_type:
-    case AiProvenanceFindingKind::generation_tool:
         state.generation_seen = true;
+        break;
+    case AiProvenanceFindingKind::generation_tool:
+        // A generator or software name is also an embedded tool identifier.
+        state.generation_seen = true;
+        state.tools_seen = true;
         break;
     case AiProvenanceFindingKind::editing_history:
         state.editing_seen = true;
@@ -804,12 +808,14 @@ void record_property(ScanState& state, std::string_view source, std::string_view
 }
 
 void scan_xmp_block(ScanState& state, std::size_t offset, std::size_t count, std::string_view source) {
-    if (count == 0U || !fits(state.input.size(), offset, count)) {
+    if (!fits(state.input.size(), offset, count)) {
         add_unsupported(state, source, "empty or out-of-bounds XMP packet", offset, count, true, true, true);
         state.provenance_reference_seen = true;
         state.report.metadata_scan_complete = false;
         return;
     }
+    // An empty packet contains no metadata to miss, so it is not an incomplete scan.
+    if (count == 0U) return;
     const auto* data = reinterpret_cast<const char*>(state.input.data() + offset);
     std::string_view packet(data, count);
     while (!packet.empty() && packet.back() == '\0') packet.remove_suffix(1U);
