@@ -21,8 +21,8 @@ struct RasterFixture {
     std::uint32_t width{5U};
     std::uint32_t height{5U};
     std::size_t stride{width * 3U + 7U};
-    std::vector<std::uint8_t> rgb{stride * height, 0U};
-    std::vector<std::uint8_t> alpha{width * height, 173U};
+    std::vector<std::uint8_t> rgb = std::vector<std::uint8_t>(stride * height, 0U);
+    std::vector<std::uint8_t> alpha = std::vector<std::uint8_t>(width * height, 173U);
 
     RasterFixture() {
         for (std::uint32_t y = 0U; y < height; ++y) {
