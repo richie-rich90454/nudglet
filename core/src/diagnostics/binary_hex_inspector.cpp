@@ -424,7 +424,7 @@ void interpret_jpeg_header(std::string_view bytes, std::vector<BinaryHeaderField
         if (bytes.size() >= 64U) {
             const auto pe_offset = static_cast<std::size_t>(read_u32_le(bytes, 60U));
             add_decimal(fields, "PE header offset", pe_offset, 60U, 4U);
-            if (pe_offset <= bytes.size() && bytes.size() - pe_offset >= 24U &&
+            if (pe_offset <= bytes.size() && bytes.size() - pe_offset >= 22U &&
                 bytes.substr(pe_offset, 4U) == std::string_view("PE\0\0", 4U)) {
                 format = BinaryFormat::portable_executable;
                 add_hex(fields, "Machine", read_u16_le(bytes, pe_offset + 4U), pe_offset + 4U, 2U);
