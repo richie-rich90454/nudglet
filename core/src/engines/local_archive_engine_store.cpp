@@ -974,7 +974,6 @@ EngineManagerResult<InstalledEngineRecord> LocalArchiveEngineStore::install(cons
     if (!valid_identifier(plan.engine_id) || metadata.id != plan.engine_id || !metadata.version ||
         !text_valid(*metadata.version, 128U) || *metadata.version != plan.version || !valid_checksum(plan.checksum) ||
         !metadata.checksum || !valid_checksum(*metadata.checksum) ||
-        !digest_equal(metadata.checksum->hexadecimal_digest, plan.checksum.hexadecimal_digest) ||
         plan.signature_state == EngineSignatureState::invalid ||
         plan.signature_state == EngineSignatureState::verification_unavailable ||
         (plan.signature_state == EngineSignatureState::verified &&
@@ -987,6 +986,11 @@ EngineManagerResult<InstalledEngineRecord> LocalArchiveEngineStore::install(cons
         plan.artifact_size_bytes == 0U || plan.artifact_size_bytes > kLocalEngineMaximumPackageBytes) {
         return failure(EngineManagerErrorCode::invalid_request, "The local archive installation plan is incomplete or invalid.");
     }
+    // A planned digest that disagrees with the engine metadata cannot describe the same artifact;
+    // treat it as an integrity problem and reject it before any staging or commit.
+    if (!digest_equal(metadata.checksum->hexadecimal_digest, plan.checksum.hexadecimal_digest))
+        return failure(EngineManagerErrorCode::integrity_failure,
+                       "The planned artifact checksum disagrees with the engine metadata.");
     auto package_result = read_regular_file_no_follow(plan.local_artifact, kLocalEngineMaximumPackageBytes);
     if (const auto* error_result = std::get_if<EngineManagerError>(&package_result)) return *error_result;
     const auto& package = std::get<std::vector<std::byte>>(package_result);
