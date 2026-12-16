@@ -923,9 +923,6 @@ OperationResult<SearchablePdfWorkflowReport> make_searchable_pdf_from_file(
     workers::TesseractOcrWorkerClient tesseract(std::move(tesseract_options));
     workers::PodofoSearchablePdfWorkerClient podofo(std::move(podofo_options));
 
-    auto initial_progress = emit_progress(progress, SearchablePdfWorkflowStage::preflight, 0U, 0U, 0U);
-    if (const auto* error = std::get_if<OperationError>(&initial_progress)) return *error;
-
     auto source_bytes_result = read_bounded_regular_file(request.source_pdf_path,
                                                          kMaximumWorkflowSourceBytes, cancellation);
     if (const auto* error = std::get_if<OperationError>(&source_bytes_result)) return *error;
@@ -937,6 +934,10 @@ OperationResult<SearchablePdfWorkflowReport> make_searchable_pdf_from_file(
     if (const auto* error = std::get_if<OperationError>(&output_path_result)) return *error;
     const auto output_path = std::get<fs::path>(output_path_result);
 
+    // Emit preflight only after the request's source and new-output paths are proven usable, so a
+    // rejected request reports no progress at all.
+    auto initial_progress = emit_progress(progress, SearchablePdfWorkflowStage::preflight, 0U, 0U, 0U);
+    if (const auto* error = std::get_if<OperationError>(&initial_progress)) return *error;
     auto font_bytes_result = read_bounded_regular_file(request.font_file_path, kMaximumWorkflowFontBytes,
                                                        cancellation);
     if (const auto* error = std::get_if<OperationError>(&font_bytes_result)) return *error;
