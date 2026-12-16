@@ -61,7 +61,7 @@ std::string field_value(const BinaryInspectorReport& report, std::string_view na
 }
 
 TEST_CASE("Binary inspector renders bounded hex rows with stable absolute offsets and printable ASCII") {
-    const std::string bytes{"A\0\x1f~\xffBCD", 8U};
+    const std::string bytes{"A\0\x1f~\xff" "BCD", 8U};
     const auto original = bytes;
     const BinaryInspectorOptions options{2U, 5U, 8U};
     const auto report = report_of(inspect_binary_bytes(bytes, options));
@@ -70,7 +70,7 @@ TEST_CASE("Binary inspector renders bounded hex rows with stable absolute offset
     CHECK(report.total_bytes == bytes.size());
     CHECK(report.view_offset == 2U);
     CHECK(report.bytes_shown == 5U);
-    CHECK_FALSE(report.view_truncated);
+    CHECK(report.view_truncated);
     REQUIRE(report.rows.size() == 1U);
     CHECK(report.rows[0].offset == 2U);
     CHECK(report.rows[0].byte_count == 5U);
@@ -301,7 +301,7 @@ TEST_CASE("Binary comparison reports exact offsets, missing bytes, and bounded d
 
     const BinaryComparisonOptions bounded_options{0U, 6U, 1U};
     const auto bounded = comparison_of(compare_binary_bytes("abcdef", "XbYdZe", bounded_options));
-    CHECK(bounded.difference_count == 3U);
+    CHECK(bounded.difference_count == 4U);
     CHECK(bounded.differences.size() == 1U);
     CHECK(bounded.difference_list_truncated);
 }
@@ -312,7 +312,7 @@ TEST_CASE("Binary comparison supports offset windows and reports incomplete cove
     CHECK(empty.compared_range_equal);
 
     const auto same_window =
-        comparison_of(compare_binary_bytes("prefix-abc-tail", "other-abc-end", {7U, 3U, 10U}));
+        comparison_of(compare_binary_bytes("prefix-abc-tail", "others-abc-end", {7U, 3U, 10U}));
     CHECK(same_window.bytes_compared == 3U);
     CHECK(same_window.compared_range_equal);
     CHECK_FALSE(same_window.inputs_identical.has_value());
@@ -330,7 +330,7 @@ TEST_CASE("Binary comparison supports offset windows and reports incomplete cove
 }
 
 TEST_CASE("Binary region extraction copies exactly the selected bytes without modifying input") {
-    const std::string input{"A\0B\xffC", 5U};
+    const std::string input{"A\0B\xff" "C", 5U};
     const auto original = input;
     const auto extracted = extract_binary_region(input, 1U, 3U);
     REQUIRE(std::holds_alternative<nudglet::diagnostics::BinaryRegion>(extracted));
