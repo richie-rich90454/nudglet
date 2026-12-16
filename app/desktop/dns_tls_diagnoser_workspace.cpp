@@ -370,7 +370,7 @@ private:
     }
 
     [[nodiscard]] std::string consent_disclosure(const RunSnapshot& snapshot) const {
-        std::string text = "If you authorize, Nudglet sends the entered hostname to the DNS resolver configured on this device and requests A, AAAA, CNAME, MX, and TXT records. The resolver may forward or log those queries.\n\n";
+        std::string text = "If you authorize, Nudglet sends the entered hostname (" + snapshot.hostname + ") to the DNS resolver configured on this device and requests A, AAAA, CNAME, MX, and TXT records. The resolver may forward or log those queries.\n\n";
         text.append("If DNS returns eligible globally routable A/AAAA addresses, Nudglet may attempt a TLS handshake on port 443 with up to ")
             .append(std::to_string(snapshot.maximum_tls_addresses)).append(" pinned address(es), within ")
             .append(std::to_string(snapshot.maximum_duration_seconds)).append(" seconds. The hostname is sent as TLS SNI. The destination address is checked again when the socket opens. Private/reserved answers are not used.\n\n");
@@ -537,7 +537,6 @@ private:
             if (busy_) {
                 cancellation_.request_stop();
                 if (worker_.joinable()) worker_.request_stop();
-                cancel_button_->deactivate();
                 set_status("Cancellation requested. The resolver/TLS operation is stopping; partial results will be discarded.");
             }
             break;
