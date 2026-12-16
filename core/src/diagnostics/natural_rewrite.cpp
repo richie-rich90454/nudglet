@@ -174,8 +174,12 @@ constexpr std::array<PhraseRule, 9> kPhraseRules{{
                (text[next] == '\"' || text[next] == '\'' || text[next] == '(' || text[next] == '[')) {
             ++next;
         }
-        if (next < text.size() && is_ascii_lower_letter(text[next])) {
-            starts.push_back(next);
+        if (next < text.size()) {
+            auto cursor = static_cast<int32_t>(next);
+            UChar32 code_point = 0;
+            U8_NEXT(reinterpret_cast<const std::uint8_t*>(text.data()), cursor,
+                    static_cast<int32_t>(text.size()), code_point);
+            if (code_point >= 0 && u_islower(code_point)) starts.push_back(next);
         }
     }
     return starts;
