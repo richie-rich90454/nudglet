@@ -810,7 +810,7 @@ private:
         facts_tab_ = new Fl_Group(left, y + 124, full, std::max(170, height - 136), "Facts manifest");
         facts_tab_->begin();
         auto* facts_note = new Fl_Box(left + 10, y + 130, std::max(150, full - 20), 40,
-            "Every page box, rotation, UserUnit, and source digest below is caller-supplied. This caller-facts preview does not parse or write PDF bytes; loading a manifest does not open its referenced PDF.");
+            "Every page box, rotation, UserUnit, and source digest below is caller-supplied. These are facts supplied by you or a configured PDF provider and are never verified against a PDF here. This caller-facts preview does not parse or write PDF bytes; loading a manifest does not open its referenced PDF.");
         facts_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         facts_note->labelsize(11);
         choose_facts_button_ = new Fl_Button(left + 10, y + 174, 190, 32, "Open facts manifest…");
@@ -875,6 +875,7 @@ private:
         local_pdf_note->labelsize(11);
         choose_pdf_button_ = new Fl_Button(left + 10, y + 190, 170, 32, "Open local PDF…");
         inspect_pdf_button_ = new Fl_Button(left + 190, y + 190, 150, 32, "Inspect PDF");
+        inspect_pdf_button_->deactivate();
         save_copy_button_ = new Fl_Button(left + 350, y + 190, 210, 32, "Save normalized copy…");
         save_copy_button_->deactivate();
         local_pdf_status_ = new Fl_Box(left + 10, y + 228, std::max(120, full - 20), 36,
