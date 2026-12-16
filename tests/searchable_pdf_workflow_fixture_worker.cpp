@@ -183,7 +183,8 @@ int worker_mode(int argc, char** argv) {
         }
         if (!write_exclusive(output_path, body)) return 51;
         if (!write_frame(WorkerMessageType::progress, messages[1].request_id,
-                         Json{{"completed_pages", request.at("pages").size()},
+                         Json{{"phase", "write_text_layer"},
+                              {"completed_pages", request.at("pages").size()},
                               {"total_pages", request.at("pages").size()}})) return 52;
         const Json response{{"operation", operation}, {"protocol_version", 1U},
             {"podofo_api_release", "1.1.3"}, {"source_bytes", input_bytes},
