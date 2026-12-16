@@ -1,0 +1,4 @@
+GET /private HTTP/1.1
+Host: api.example.test
+Origin: https://app.example.test
+
