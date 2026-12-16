@@ -77,7 +77,9 @@ TEST_CASE("Loudness auditor measures PCM peaks, gated loudness, and exact window
     CHECK(report.sample_peak_dbfs == Catch::Approx(-20.0).margin(0.02));
     CHECK(report.true_peak_dbtp >= report.sample_peak_dbfs);
     REQUIRE(report.integrated_loudness_lufs.has_value());
-    CHECK(*report.integrated_loudness_lufs == Catch::Approx(-20.7).margin(0.5));
+    // BS.1770 K-weighting adds about 0.69 dB at 1 kHz; a stereo 1 kHz sine at -20 dBFS
+    // peak therefore measures near -20.0 LUFS (-23.01 dBFS RMS + 3.01 channel sum + 0.69 - 0.69).
+    CHECK(*report.integrated_loudness_lufs == Catch::Approx(-20.0).margin(0.5));
     REQUIRE(report.channel_rms_spread_db.has_value());
     CHECK(*report.channel_rms_spread_db == Catch::Approx(0.0).margin(0.001));
     CHECK(report.integrated_loudness_block_count == 7U);
