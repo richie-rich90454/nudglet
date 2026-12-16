@@ -798,7 +798,6 @@ private:
             if (busy_) {
                 cancellation_.request_stop();
                 if (worker_.joinable()) worker_.request_stop();
-                cancel_button_->deactivate();
                 set_status("Cancellation requested. The preflight is stopping; the directory remains untouched.");
             }
             break;
