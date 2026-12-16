@@ -196,7 +196,6 @@ void sample_rgb(const DocumentPhotoRasterView& image, double x, double y,
     }
 
     std::array<double, grid_width * grid_height> background{};
-    double global_background = 0.0;
     for (std::size_t cell = 0U; cell < histograms.size(); ++cell) {
         std::uint64_t count = 0U;
         for (const auto value : histograms[cell]) count += value;
@@ -209,9 +208,13 @@ void sample_rgb(const DocumentPhotoRasterView& image, double x, double y,
             if (cumulative >= target) break;
         }
         background[cell] = static_cast<double>(std::min<std::size_t>(level, 255U));
-        global_background += background[cell];
     }
-    global_background /= static_cast<double>(background.size());
+    // The paper reference must be robust to cells dominated by dark content: averaging every
+    // cell percentile would drag the reference below the actual paper level and darken clean
+    // paper. The median of the cell estimates stays on the paper level.
+    auto sorted_background = background;
+    std::sort(sorted_background.begin(), sorted_background.end());
+    const double global_background = sorted_background[sorted_background.size() / 2U];
     if (global_background < 32.0) return true;
 
     for (std::uint32_t y = 0U; y < image.height; ++y) {
