@@ -35,6 +35,7 @@ using nudglet::diagnostics::export_code_svg;
 using nudglet::diagnostics::export_printable_code_sheet;
 
 CodeBuilderArtifact artifact_of(const OperationResult<CodeBuilderArtifact>& result) {
+    if (const auto* failure = std::get_if<OperationError>(&result)) FAIL(failure->message);
     REQUIRE(std::holds_alternative<CodeBuilderArtifact>(result));
     return std::get<CodeBuilderArtifact>(result);
 }
