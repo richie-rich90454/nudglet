@@ -650,8 +650,10 @@ void remove_published_candidate_if_matches(const std::filesystem::path& path,
                                       std::stop_token cancellation) {
     std::error_code error_code;
     const auto output_status = std::filesystem::symlink_status(output, error_code);
-    if (!error_code && output_status.type() != std::filesystem::file_type::not_found) return false;
+    if (output_status.type() != std::filesystem::file_type::not_found) return false;
     if (error_code && error_code != std::errc::no_such_file_or_directory) return false;
+    // A missing output path still reports ENOENT here; do not let it poison the parent check.
+    error_code.clear();
     const auto parent = output.parent_path().empty() ? std::filesystem::current_path(error_code)
                                                       : output.parent_path();
     if (error_code || !std::filesystem::is_directory(parent, error_code) || error_code) return false;
