@@ -43,11 +43,15 @@ TEST_CASE("worker operation routes map only to implemented executable families")
 
 TEST_CASE("worker launch resolution preserves direct argv and reports missing workers truthfully") {
     const auto application = std::filesystem::current_path() / "bin" / "nudglet";
+#if defined(_WIN32)
+    const auto expected_executable = application.parent_path() / "nudglet-worker-pdf.exe";
+#else
     const auto expected_executable = application.parent_path() / "nudglet-worker-pdf";
+#endif
     std::vector<std::filesystem::path> probes;
     const auto installed = [&](const std::filesystem::path& path) {
         probes.push_back(path);
-        return path.filename() == "nudglet-worker-pdf";
+        return path.filename() == expected_executable.filename();
     };
 
     const auto resolved = resolve_worker_launch_target(WorkerOperation::pdf_inspect_document,
