@@ -364,6 +364,8 @@ class ShareCheckWorkspace::Impl final {
         disposition_->value(0);
         apply_ = make_button(x + 400, page_->y() + page_->h() - 32, 160, "Apply disposition");
         apply_->deactivate();
+        make_caption(x + 568, page_->y() + page_->h() - 26, std::max(80, width - 568),
+                     "A missing report is not a clear result.");
         review_page->end();
 
         auto* coverage_page = new Fl_Group(x, page_->y() + 348, width, page_->h() - 363, "Coverage");
