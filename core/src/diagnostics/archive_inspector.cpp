@@ -281,9 +281,12 @@ struct NormalizedPath {
 }
 
 [[nodiscard]] OperationResult<std::string> entry_path_utf8(struct archive_entry* entry) {
-    const char* path = archive_entry_pathname_utf8(entry);
+    // The header contract promises the member path exactly as stored (UTF-8). The UTF-8 accessor
+    // re-encodes the stored bytes through the current locale, which mangles non-ASCII names, so
+    // prefer the raw name and validate it as UTF-8 ourselves.
+    const char* path = archive_entry_pathname(entry);
     if (path == nullptr) {
-        path = archive_entry_pathname(entry);
+        path = archive_entry_pathname_utf8(entry);
     }
     if (path == nullptr) {
         return failure(OperationErrorCode::invalid_input, "An archive entry has no usable path name.");
