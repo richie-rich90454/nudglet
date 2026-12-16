@@ -319,8 +319,11 @@ OperationResult<SerializedPayload> serialize_payload(const CodeBuildRequest& req
     }, request.payload);
 
     if (!valid) return OperationError{OperationErrorCode::invalid_input, "Payload is invalid or exceeds its limit."};
-    const bool supported_linear_payload = request.symbology == CodeSymbology::code_128 &&
-        (output.kind == CodePayloadKind::plain_text || output.kind == CodePayloadKind::product_identifier);
+    const bool supported_linear_payload =
+        (request.symbology == CodeSymbology::code_128 &&
+         (output.kind == CodePayloadKind::plain_text || output.kind == CodePayloadKind::product_identifier)) ||
+        ((request.symbology == CodeSymbology::ean_13 || request.symbology == CodeSymbology::upc_a) &&
+         output.kind == CodePayloadKind::product_identifier);
     if (request.symbology != CodeSymbology::qr_code && !supported_linear_payload) {
         return OperationError{OperationErrorCode::invalid_input,
                               "EAN-13 and UPC-A require product identifiers; Code 128 accepts printable ASCII text or identifiers."};
@@ -403,7 +406,8 @@ OperationResult<CodeBuilderArtifact> build_serialized(const CodeBuildRequest& re
                            static_cast<std::size_t>(artifact.width), CodeImagePixelFormat::luminance8};
         UniversalCodeReaderOptions reader_options;
         reader_options.maximum_symbols = 2U;
-        reader_options.maximum_payload_bytes = std::max<std::size_t>(payload.text.size(), 1U);
+        // One extra byte lets a UPC-A symbol be reported in its equivalent 13-digit EAN-13 form.
+        reader_options.maximum_payload_bytes = std::max<std::size_t>(payload.text.size() + 1U, 1U);
         auto decoded = decode_universal_codes(view, reader_options, cancellation);
         if (const auto* error = std::get_if<OperationError>(&decoded)) {
             return OperationError{error->code, error->code == OperationErrorCode::cancelled
@@ -413,6 +417,11 @@ OperationResult<CodeBuilderArtifact> build_serialized(const CodeBuildRequest& re
         const auto& report = std::get<UniversalCodeReaderReport>(decoded);
         const auto matches_payload = [&](const DecodedCode& code) {
             if (code.text == payload.text) return true;
+            // A UPC-A symbol is an EAN-13 symbol with a leading zero; readers may report either form.
+            if (request.symbology == CodeSymbology::upc_a && code.text.size() == payload.text.size() + 1U &&
+                code.text.front() == '0' && code.text.substr(1U) == payload.text) {
+                return true;
+            }
             if (code.raw_payload.size() != payload.text.size()) return false;
             return std::equal(code.raw_payload.begin(), code.raw_payload.end(), payload.text.begin(),
                               [](std::uint8_t left, char right) {
