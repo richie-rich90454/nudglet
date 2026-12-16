@@ -80,6 +80,8 @@ std::string make_gif() {
     append_le16(bytes, 1U);
     append_le16(bytes, 1U);
     bytes.push_back('\x80');
+    bytes.push_back('\0'); // Background color index.
+    bytes.push_back('\0'); // Pixel aspect ratio.
     bytes.append("\0\0\0\xFF\xFF\xFF", 6U);
     bytes.append("\x21\xFF\x0BNETSCAPE2.0\x03\x01\0\0\0", 19U);
     bytes += gif_frame(0U, 5U);
@@ -93,6 +95,8 @@ std::string make_valid_gif() {
     append_le16(bytes, 1U);
     append_le16(bytes, 1U);
     bytes.push_back('\x80');
+    bytes.push_back('\0'); // Background color index.
+    bytes.push_back('\0'); // Pixel aspect ratio.
     bytes.append("\0\0\0\xFF\xFF\xFF", 6U);
     bytes.append("\x21\xFF\x0BNETSCAPE2.0\x03\x01\0\0\0", 19U);
     bytes += gif_frame(10U, 0U);
