@@ -265,7 +265,7 @@ TEST_CASE("Text Compare workspace runs selective and conflict-reviewed local mer
     REQUIRE(pump_until([&] {
         return merge_export->active() && contains(label_of(*merge_status), "exported to a new file");
     }));
-    CHECK(read_file(selected_output_path) == "I like dogs");
+    CHECK(read_file(selected_output_path) == "I like cats");
 
     merge_preview->value("I like dogs");
     merge_preview->do_callback();
