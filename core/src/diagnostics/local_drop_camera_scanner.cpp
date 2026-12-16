@@ -8,6 +8,7 @@
 #include <limits>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -48,6 +49,19 @@ struct DecodedCodesWiper final {
         }
     }
 };
+
+// ZXing's display name for a symbology has changed between releases ("QRCode" in older
+// versions, "QR Code" in current ones). Compare a normalized token so the invitation filter
+// depends on the symbology, not on its spelling.
+[[nodiscard]] bool is_qr_code_format(std::string_view format) noexcept {
+    std::string compact;
+    compact.reserve(format.size());
+    for (const char value : format) {
+        if (value == ' ' || value == '-' || value == '_') continue;
+        compact.push_back(value >= 'A' && value <= 'Z' ? static_cast<char>(value - 'A' + 'a') : value);
+    }
+    return compact == "qrcode";
+}
 
 [[nodiscard]] OperationError invalid_frame() {
     return {OperationErrorCode::invalid_input,
@@ -131,7 +145,7 @@ decode_local_drop_camera_frame(const LocalDropCameraFrame& frame, std::stop_toke
     if (report.results_truncated) return std::optional<std::string>{};
     std::optional<std::string> invitation;
     for (const auto& code : report.codes) {
-        if (code.format != "QRCode" || code.payload_truncated || code.text.empty() ||
+        if (!is_qr_code_format(code.format) || code.payload_truncated || code.text.empty() ||
             code.text.size() > kLocalDropMaximumQrPayloadBytes) continue;
         if (invitation) return std::optional<std::string>{};
         invitation = code.text;
