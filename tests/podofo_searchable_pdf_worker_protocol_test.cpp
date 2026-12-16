@@ -96,10 +96,12 @@ TEST_CASE("PoDoFo searchable-PDF worker fails closed for unsupported OCR states 
     REQUIRE(std::holds_alternative<nudglet::OperationError>(partial_result));
     CHECK(std::get<nudglet::OperationError>(partial_result).code == nudglet::OperationErrorCode::unsupported);
 
-    auto invalid_utf8_text = valid_request();
-    invalid_utf8_text["pages"][0]["blocks"][0]["text"] = std::string("bad\xC0\xAF", 5U);
+    auto invalid_utf8_payload = valid_request().dump();
+    const auto text_key = invalid_utf8_payload.find("\"text\":");
+    REQUIRE(text_key != std::string::npos);
+    invalid_utf8_payload.insert(text_key + 7U, "\"\xC0\xAF");
     CHECK(std::holds_alternative<nudglet::OperationError>(
-        nudglet::workers::decode_podofo_searchable_pdf_worker_request(invalid_utf8_text.dump())));
+        nudglet::workers::decode_podofo_searchable_pdf_worker_request(invalid_utf8_payload)));
 }
 
 TEST_CASE("PoDoFo searchable-PDF worker accepts only explicit empty no-text results") {
