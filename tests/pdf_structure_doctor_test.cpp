@@ -50,10 +50,10 @@ std::string minimal_pdf(std::string_view version = "1.4", bool stream_with_bad_l
     append_object(1U, "<< /Type /Catalog /Pages 2 0 R >>");
     append_object(2U, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
     if (stream_with_bad_length) {
-        append_object(3U, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>");
+        append_object(3U, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>");
         append_object(4U, "<< /Length /notAnInteger >>\nstream\nBT ET\nendstream");
     } else {
-        append_object(3U, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>");
+        append_object(3U, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>");
     }
 
     const std::size_t object_count = stream_with_bad_length ? 5U : 4U;
