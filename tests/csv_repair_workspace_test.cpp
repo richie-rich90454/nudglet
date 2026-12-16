@@ -11,13 +11,13 @@
 
 namespace {
 
-[[nodiscard]] bool contains_label(const Fl_Group& group, std::string_view wanted) {
+[[nodiscard]] bool contains_label(const Fl_Group& group, std::string_view wanted, bool exact = true) {
     for (int index = 0; index < group.children(); ++index) {
         const Fl_Widget* child = group.child(index);
         const std::string_view label = child->label() == nullptr ? "" : child->label();
-        if (label == wanted) return true;
+        if (exact ? label == wanted : label.find(wanted) != std::string_view::npos) return true;
         if (const auto* nested = dynamic_cast<const Fl_Group*>(child); nested != nullptr &&
-            contains_label(*nested, wanted)) {
+            contains_label(*nested, wanted, exact)) {
             return true;
         }
     }
@@ -43,5 +43,6 @@ TEST_CASE("CSV Repair desktop workspace exposes bounded review and separate outp
     CHECK(contains_label(*page, "Settings:"));
     CHECK(contains_label(*page, "Rows and preview"));
     CHECK(contains_label(*page, "Findings and validation"));
-    CHECK(contains_label(*page, "The source file is never changed"));
+    // This disclosure is the tail of the intro sentence, so match it as a fragment.
+    CHECK(contains_label(*page, "The source file is never changed", false));
 }
