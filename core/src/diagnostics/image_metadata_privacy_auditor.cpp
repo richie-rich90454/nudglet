@@ -1789,7 +1789,9 @@ void append_standalone_tiff_report(AuditState& state, const std::vector<FindingD
         cursor += 6U;
         const auto name_length = static_cast<std::size_t>(byte_at(state.input, cursor));
         ++cursor;
-        const auto padded_name_length = name_length + 1U + ((name_length + 1U) & 1U);
+        // Pascal name field after the length byte: the name plus a pad byte when
+        // the length byte and name together are odd.
+        const auto padded_name_length = name_length + ((name_length + 1U) & 1U);
         if (!range_fits(end, cursor, padded_name_length + 4U)) return false;
         cursor += padded_name_length;
         const auto resource_length = static_cast<std::size_t>(read_u32_be(state.input, cursor));
