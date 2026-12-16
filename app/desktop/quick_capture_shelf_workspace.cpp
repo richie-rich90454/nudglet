@@ -314,7 +314,7 @@ private:
         const int split = x + std::max(280, width * 42 / 100);
         auto* items_label = new Fl_Box(x + 12, y + 168, split - x - 24, 24, "Shelf items");
         items_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        browser_ = new Fl_Browser(x + 12, y + 194, split - x - 24, std::max(120, height - 298));
+        browser_ = new Fl_Browser(x + 12, y + 194, split - x - 24, std::max(120, height - 298), "Shelf items");
         browser_->callback([](Fl_Widget*, void* data) {
             auto* self = static_cast<Impl*>(data);
             self->refresh_details();
