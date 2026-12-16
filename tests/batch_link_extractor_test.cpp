@@ -142,7 +142,7 @@ TEST_CASE("Batch Link Extractor enforces source, aggregate, candidate, and uniqu
     CHECK(error_of(extract_batch_links(source, bytes_limit)).code == OperationErrorCode::invalid_input);
 
     BatchLinkExtractOptions aggregate_limit;
-    aggregate_limit.maximum_input_bytes = 16U;
+    aggregate_limit.maximum_input_bytes = 15U;
     const std::vector<BatchLinkTextSource> two_sources{{"one", "12345678"}, {"two", "12345678"}};
     CHECK(error_of(extract_batch_links(two_sources, aggregate_limit)).code ==
           OperationErrorCode::invalid_input);
