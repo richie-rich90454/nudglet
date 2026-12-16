@@ -753,6 +753,10 @@ void append_entry(TreeSnapshot& tree, FolderSnapshotEntry entry, const FolderSna
                 !add_bounded(total_path_bytes, relative_path.size() + 1U, kMaximumTotalPathBytes)) {
                 fail(OperationErrorCode::invalid_input, "Directory paths exceed the supported size limit.");
             }
+            const auto child_depth = directory.depth + 1U;
+            if (child_depth > options.maximum_depth) {
+                fail(OperationErrorCode::invalid_input, "The directory exceeds the configured depth limit.");
+            }
             const auto status = child.symlink_status(error);
             if (error) {
                 fail(filesystem_error_code(error), "A directory entry could not be inspected.");
@@ -769,10 +773,6 @@ void append_entry(TreeSnapshot& tree, FolderSnapshotEntry entry, const FolderSna
                 entry.modified_time_unix_ns = metadata.modified_time_unix_ns;
                 append_entry(tree, std::move(entry), options);
                 ++tree.directories;
-                const auto child_depth = directory.depth + 1U;
-                if (child_depth > options.maximum_depth) {
-                    fail(OperationErrorCode::invalid_input, "The directory exceeds the configured depth limit.");
-                }
                 child_directories.push_back(
                     DirectoryWork{absolute_path, relative_path, child_depth, metadata.modified_time_unix_ns});
             } else if (std::filesystem::is_regular_file(status)) {
