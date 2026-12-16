@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -121,9 +120,6 @@ TEST_CASE("Image Color Profile workspace extracts a validated ICC profile to a n
     write_bytes(image_path, image);
 
     auto result = nudglet::desktop::extract_embedded_icc_profile_to_new_file(image_path, output_path);
-    if (const auto* debug_error = std::get_if<nudglet::OperationError>(&result))
-        std::fprintf(stderr, "ICC DBG code=%s message=%s\n",
-                     std::string(nudglet::to_string(debug_error->code)).c_str(), debug_error->message.c_str());
     REQUIRE(std::holds_alternative<nudglet::desktop::EmbeddedIccExtractionSummary>(result));
     const auto& summary = std::get<nudglet::desktop::EmbeddedIccExtractionSummary>(result);
     CHECK(summary.profile_exported);
