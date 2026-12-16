@@ -166,6 +166,8 @@ std::string make_gif() {
     append_le16(result, 1U);
     append_le16(result, 1U);
     result.push_back('\x80'); // Global color table, two colors.
+    result.push_back('\0');   // Background color index.
+    result.push_back('\0');   // Pixel aspect ratio.
     result.append("\0\0\0\xFF\xFF\xFF", 6U);
     result.append("\x21\xF9\x04\x01\0\0\0\0", 8U); // Transparent palette index.
     result.push_back('\x2C');
