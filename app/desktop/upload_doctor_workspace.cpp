@@ -1140,7 +1140,7 @@ private:
         title->labelfont(FL_BOLD);
         title->labelsize(17);
         auto* intro = new Fl_Box(left, y + 38, full, 46,
-            "Inspect a selected local file (32 MiB maximum) or evaluate caller facts against a profile. Only supported, profile-compliant byte-for-byte extension copies may be offered; conversion and other repairs are unavailable.");
+            "Inspect a selected local file (32 MiB maximum) or evaluate caller facts against a profile. Only supported, profile-compliant byte-for-byte extension copies may be offered; cryptographic signatures and trust are not validated, and conversion and other repairs are unavailable.");
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         intro->labelsize(11);
 
