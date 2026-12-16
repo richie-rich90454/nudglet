@@ -422,7 +422,7 @@ void append_bounded(std::string& target, std::string_view text, bool& clipped) {
     summary << "Base: " << base_bytes << " bytes; local: " << local_bytes << " bytes; incoming: "
             << incoming_bytes << " bytes\nApplied local changes: " << report.applied_local_change_count
             << "; applied incoming changes: " << report.applied_incoming_change_count
-            << "; conflicts: " << report.conflicts.size()
+            << "; Conflicts: " << report.conflicts.size()
             << "\nNon-conflicting changes are in the preview. Base text remains in conflict spans until you edit it.\n";
     append_bounded(result, summary.str(), clipped);
     for (std::size_t i = 0U; i < report.conflicts.size(); ++i) {
@@ -597,7 +597,7 @@ private:
     void build_compare(int x, int y, int w, int h) {
         const int left = x + 12, full = std::max(100, w - 24);
         auto* intro = new Fl_Box(left, y + 5, full, 36,
-            "Compare UTF-8 locally at word, sentence, or paragraph granularity. Inputs are limited to 1 MiB; bounded token and edit-distance limits can reject complex diffs. Windows network paths are rejected; some mounted network volumes may not be identifiable.");
+            "Compare UTF-8 locally at word, sentence, or paragraph granularity; inputs are limited to 1 MiB; bounded token and edit-distance limits can reject complex diffs. Windows network paths are rejected; some mounted network volumes may not be identifiable.");
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         intro->labelsize(12);
         intro->labelcolor(fl_rgb_color(79U, 91U, 96U));
@@ -746,6 +746,10 @@ private:
         label(merge_status_, message);
     }
 
+    void status(std::string_view message, bool three_way) {
+        label(three_way ? merge_status_ : compare_status_, message);
+    }
+
     void set_busy(bool value) {
         busy_ = value;
         for (auto* widget : lockables_) {
@@ -792,13 +796,13 @@ private:
         refresh();
     }
 
-    void launch(std::string message, Job job) {
+    void launch(bool three_way, std::string message, Job job) {
         if (busy_) return;
         if (worker_.joinable()) worker_.join();
         { std::lock_guard lock(completion_mutex_); completion_.reset(); }
         cancellation_ = std::stop_source{};
         const auto token = cancellation_.get_token();
-        set_busy(true); status(message);
+        set_busy(true); status(message, three_way);
         try {
             worker_ = std::jthread([this, token, job = std::move(job)](std::stop_token thread_stop) mutable {
                 Completion result;
@@ -813,7 +817,7 @@ private:
             });
             schedule_poll();
         } catch (const std::exception&) {
-            set_busy(false); status("The local operation worker could not be started.");
+            set_busy(false); status("The local operation worker could not be started.", three_way);
         }
     }
 
@@ -821,9 +825,9 @@ private:
         if (busy_) return;
         std::string error;
         const auto path = choose_path(false, error);
-        if (!path) { if (!error.empty()) status(error); return; }
+        if (!path) { if (!error.empty()) status(error, is_merge); return; }
         const auto selected = *path;
-        launch("Reading selected local UTF-8 text…", [selected, is_merge, slot](std::stop_token stop) {
+        launch(is_merge, "Reading selected local UTF-8 text…", [selected, is_merge, slot](std::stop_token stop) {
             Completion result;
             result.kind = Completion::Kind::load;
             result.load_is_three_way = is_merge;
@@ -857,12 +861,12 @@ private:
         if (busy_) return;
         std::string error;
         auto selected_options = options(false, error);
-        if (!selected_options) { status(error); return; }
+        if (!selected_options) { status(error, false); return; }
         comparison_.reset(); compare_preview_ready_ = false;
         compare_report_->value("Comparing bounded UTF-8 revisions locally…");
         compare_preview_->value("Comparison is running.");
         auto original = compare_text_[0], revision = compare_text_[1];
-        launch("Comparing revisions locally…", [original = std::move(original), revision = std::move(revision),
+        launch(false, "Comparing revisions locally…", [original = std::move(original), revision = std::move(revision),
                                                   opts = *selected_options](std::stop_token stop) mutable {
             opts.cancellation = stop;
             auto result = tc::compare_text_revisions(original, revision, opts);
@@ -883,9 +887,9 @@ private:
     void build_selective_preview() {
         if (busy_ || !comparison_) return;
         auto changes_result = parse_ids(input_value(change_ids_), comparison_->changes.size(), "Change IDs");
-        if (const auto* issue = std::get_if<std::string>(&changes_result)) { status(*issue); return; }
+        if (const auto* issue = std::get_if<std::string>(&changes_result)) { status(*issue, false); return; }
         auto groups_result = parse_ids(input_value(group_ids_), comparison_->group_count, "Group IDs");
-        if (const auto* issue = std::get_if<std::string>(&groups_result)) { status(*issue); return; }
+        if (const auto* issue = std::get_if<std::string>(&groups_result)) { status(*issue, false); return; }
         auto changes = std::get<std::vector<std::size_t>>(std::move(changes_result));
         auto groups = std::get<std::vector<std::size_t>>(std::move(groups_result));
         auto original = compare_text_[0];
@@ -893,7 +897,7 @@ private:
         auto report = *comparison_;
         compare_preview_ready_ = false;
         compare_preview_->value("Building a selective preview locally…");
-        launch("Building selective merge preview…",
+        launch(false, "Building selective merge preview…",
                [original = std::move(original), revision = std::move(revision), report = std::move(report),
                 changes = std::move(changes), groups = std::move(groups)](std::stop_token stop) mutable {
             Completion done; done.kind = Completion::Kind::preview;
@@ -923,13 +927,13 @@ private:
         if (busy_) return;
         std::string error;
         auto selected_options = options(true, error);
-        if (!selected_options) { status(error); return; }
+        if (!selected_options) { status(error, true); return; }
         merge_.reset(); merge_ack_->value(0);
         merge_report_->value("Building a bounded three-way merge locally…");
         merge_preview_->value("Three-way merge is running.");
         auto base = merge_text_[0], local = merge_text_[1], incoming = merge_text_[2];
         const auto base_size = base.size(), local_size = local.size(), incoming_size = incoming.size();
-        launch("Building three-way merge locally…",
+        launch(true, "Building three-way merge locally…",
                [base = std::move(base), local = std::move(local), incoming = std::move(incoming),
                 opts = *selected_options, base_size, local_size, incoming_size](std::stop_token stop) mutable {
             opts.cancellation = stop;
@@ -961,29 +965,29 @@ private:
         if (busy_) return;
         if (three_way) {
             if (!merge_ || (!merge_->conflicts.empty() && merge_ack_->value() == 0)) {
-                status("Build a merge and explicitly review every conflict before exporting.");
+                status("Build a merge and explicitly review every conflict before exporting.", true);
                 return;
             }
         } else if (!comparison_ || !compare_preview_ready_) {
-            status("Build and review a selective preview before exporting.");
+            status("Build and review a selective preview before exporting.", false);
             return;
         }
         auto* editor = three_way ? merge_preview_ : compare_preview_;
         const char* value = editor->value();
         const std::string preview = value == nullptr ? "" : value;
         if (preview.size() > kInputLimit || !displayable_utf8(preview)) {
-            status("The edited preview must be valid displayable UTF-8 and no larger than 1 MiB.");
+            status("The edited preview must be valid displayable UTF-8 and no larger than 1 MiB.", three_way);
             return;
         }
         std::string error;
         const auto path = output_path_chooser_
             ? output_path_chooser_(error)
             : choose_path(true, error);
-        if (!path) { if (!error.empty()) status(error); return; }
+        if (!path) { if (!error.empty()) status(error, three_way); return; }
         std::vector<std::filesystem::path> sources;
         if (three_way) sources.assign(merge_paths_.begin(), merge_paths_.end());
         else sources.assign(compare_paths_.begin(), compare_paths_.end());
-        launch("Writing reviewed text to a new local file…",
+        launch(three_way, "Writing reviewed text to a new local file…",
                [path = *path, preview, sources = std::move(sources), three_way](std::stop_token stop) {
             Completion done;
             done.kind = three_way ? Completion::Kind::export_three_way : Completion::Kind::export_compare;
@@ -1012,19 +1016,19 @@ private:
                 const auto value = count == 1U ? std::string("1") : "1-" + std::to_string(count);
                 change_ids_->value(value.c_str()); group_ids_->value("");
                 compare_preview_ready_ = false; refresh();
-                status("All change IDs selected. Build the preview to review the result.");
+                status("All change IDs selected. Build the preview to review the result.", false);
             }
             break;
         case Action::reject_all:
             change_ids_->value(""); group_ids_->value(""); compare_preview_ready_ = false;
-            refresh(); status("All changes are rejected. Build a preview to review the original text.");
+            refresh(); status("All changes are rejected. Build a preview to review the original text.", false);
             break;
         case Action::export_compare: export_text(false); break;
         case Action::copy_compare:
             if (compare_preview_ready_ && compare_preview_->value() != nullptr) {
                 const char* value = compare_preview_->value();
                 Fl::copy(value, static_cast<int>(std::char_traits<char>::length(value)), 1);
-                status("Reviewed selective preview copied to the clipboard.");
+                status("Reviewed selective preview copied to the clipboard.", false);
             }
             break;
         case Action::merge_three_way: merge_three_way(); break;
@@ -1033,7 +1037,7 @@ private:
             if (merge_ && merge_preview_->value() != nullptr) {
                 const char* value = merge_preview_->value();
                 Fl::copy(value, static_cast<int>(std::char_traits<char>::length(value)), 1);
-                status("Reviewed three-way result copied to the clipboard.");
+                status("Reviewed three-way result copied to the clipboard.", true);
             }
             break;
         case Action::cancel:
@@ -1051,7 +1055,7 @@ private:
                     compare_text_[i] = value == nullptr ? "" : value;
                 }
                 invalidate_compare("Inputs changed. Compare revisions again.");
-                status("Inputs changed. Run Compare revisions again before accepting changes.");
+                status("Inputs changed. Run Compare revisions again before accepting changes.", false);
             }
             break;
         case Action::three_way_input_changed:
@@ -1061,7 +1065,7 @@ private:
                     merge_text_[i] = value == nullptr ? "" : value;
                 }
                 invalidate_merge("Inputs changed. Build a new three-way merge.");
-                status("Three-way inputs changed. Build a new merge before reviewing or exporting.");
+                status("Three-way inputs changed. Build a new merge before reviewing or exporting.", true);
             }
             break;
         case Action::selection_changed:
@@ -1070,17 +1074,17 @@ private:
             refresh();
             break;
         case Action::compare_option_changed:
-            if (!updating_) { invalidate_compare("Comparison options changed. Compare revisions again."); status("Comparison options changed. Compare again."); }
+            if (!updating_) { invalidate_compare("Comparison options changed. Compare revisions again."); status("Comparison options changed. Compare again.", false); }
             break;
         case Action::three_way_option_changed:
-            if (!updating_) { invalidate_merge("Granularity changed. Build a new merge."); status("Granularity changed. Build a new three-way merge."); }
+            if (!updating_) { invalidate_merge("Granularity changed. Build a new merge."); status("Granularity changed. Build a new three-way merge.", true); }
             break;
         case Action::three_way_ack_changed: refresh(); break;
         case Action::three_way_preview_changed:
             if (!updating_ && merge_ && !merge_->conflicts.empty()) {
                 merge_ack_->value(0);
                 refresh();
-                status("The merged result changed. Review it again and re-acknowledge the conflicts before export.");
+                status("The merged result changed. Review it again and re-acknowledge the conflicts before export.", true);
             }
             break;
         }
@@ -1154,7 +1158,10 @@ private:
         case Completion::Kind::none:
             break;
         }
-        status(result->status);
+        const bool three_way_result = result->kind == Completion::Kind::three_way ||
+            result->kind == Completion::Kind::export_three_way ||
+            (result->kind == Completion::Kind::load && result->load_is_three_way);
+        status(result->status, three_way_result);
         refresh();
         page_->redraw();
     }
