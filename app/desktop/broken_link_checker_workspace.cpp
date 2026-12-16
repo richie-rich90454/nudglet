@@ -332,7 +332,7 @@ std::string format_broken_link_checker_workspace_summary(const BrokenLinkChecker
 
 std::string broken_link_checker_workspace_error(const nudglet::OperationError& error) {
     if (error.code == nudglet::OperationErrorCode::cancelled) {
-        return "Link checking was cancelled. Partial results and pending authorization were discarded.";
+        return "Link checking was cancelled; partial results and pending authorization were discarded.";
     }
     return "Link checking failed. Partial results and pending authorization were discarded; source paths and URLs are hidden.";
 }
