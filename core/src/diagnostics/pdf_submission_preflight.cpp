@@ -318,7 +318,8 @@ class Inspector {
                         PdfSubmissionFindingSeverity::error, "The PDF catalog is missing or invalid.");
             return;
         }
-        walk_page_tree(root.getKey("/Pages"), 0U, {}, {}, {});
+        walk_page_tree(root.getKey("/Pages"), 0U, QPDFObjectHandle::newNull(), QPDFObjectHandle::newNull(),
+                       QPDFObjectHandle::newNull());
         if (cancellation_.stop_requested()) return;
         inspect_metadata(root);
         if (cancellation_.stop_requested()) return;
