@@ -90,12 +90,12 @@ TEST_CASE("Domain Homograph Inspector finds mixed scripts and an ASCII skeleton 
     CHECK(report.labels[0].has_mixed_scripts);
     CHECK(has_finding(report, DomainHomographFindingKind::mixed_scripts));
     CHECK(has_finding(report, DomainHomographFindingKind::confusable_character));
-    CHECK(report.visual_skeleton == "paypal.example");
+    CHECK(report.visual_skeleton == "paypal.exarnple"); // UTS #39 folds m to rn
     CHECK(report.visual_skeleton_is_ascii_domain_candidate);
     const auto* candidate = find_finding(report, DomainHomographFindingKind::ascii_skeleton_candidate);
     REQUIRE(candidate != nullptr);
     CHECK(candidate->confidence == DomainHomographConfidence::high);
-    CHECK(candidate->detail == "paypal.example");
+    CHECK(candidate->detail == "paypal.exarnple");
     CHECK(candidate->explanation.find("not evidence") != std::string::npos);
 }
 
