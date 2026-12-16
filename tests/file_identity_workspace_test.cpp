@@ -298,11 +298,13 @@ TEST_CASE("File identity workspace clear invalidates a stale in-flight report") 
     nudglet::desktop::FileIdentityWorkspace workspace(parent_tabs, std::move(services));
     auto* choose = find_widget<Fl_Button>(parent_tabs, "Choose a local file…");
     auto* inspect = find_widget<Fl_Button>(parent_tabs, "Inspect locally");
+    auto* cancel = find_widget<Fl_Button>(parent_tabs, "Cancel inspection");
     auto* clear = find_widget<Fl_Button>(parent_tabs, "Clear");
     auto* report = find_widget<Fl_Multiline_Input>(parent_tabs, "Signature and structure findings");
     auto* status = find_widget<Fl_Box>(parent_tabs, "Choose one local file to inspect.");
     REQUIRE(choose != nullptr);
     REQUIRE(inspect != nullptr);
+    REQUIRE(cancel != nullptr);
     REQUIRE(clear != nullptr);
     REQUIRE(report != nullptr);
     REQUIRE(status != nullptr);
@@ -311,7 +313,9 @@ TEST_CASE("File identity workspace clear invalidates a stale in-flight report") 
     inspect->do_callback();
     REQUIRE(pump_until([&] { return started.load(std::memory_order_acquire); }));
     clear->do_callback();
-    REQUIRE(pump_until([&] { return inspect->active(); }));
+    // Clear also removes the selected path, so the inspect button correctly stays disabled;
+    // the cancel button tracks the in-flight run and deactivates once the worker has finished.
+    REQUIRE(pump_until([&] { return !cancel->active(); }));
     CHECK(widget_value(report).empty());
     CHECK(std::string_view(status->label()).find("Choose one local file") != std::string_view::npos);
     CHECK(std::string_view(status->label()).find(directory.path().string()) == std::string_view::npos);
