@@ -1257,10 +1257,10 @@ class ExtractionEngine final {
         if (depth > options_.maximum_nesting_depth) {
             return fail(OperationErrorCode::invalid_input, "An email MIME message exceeds its nesting depth limit.");
         }
-        if (++parts_scanned_ > options_.maximum_mime_parts) {
+        if (++parts_scanned_ >= options_.maximum_mime_parts) {
             return fail(OperationErrorCode::invalid_input, "Email MIME entities exceed the configured part limit.");
         }
-        if (++current_part_number_ > options_.maximum_mime_parts) {
+        if (++current_part_number_ >= options_.maximum_mime_parts) {
             return fail(OperationErrorCode::invalid_input, "An email message exceeds the configured MIME part limit.");
         }
         ParsedValue content_type;
@@ -1483,22 +1483,20 @@ OperationResult<std::string> serialize_email_attachment_manifest(EmailAttachment
     if (maximum_bytes == 0U || maximum_bytes > kEmailAttachmentMaximumManifestBytes) {
         return failure(OperationErrorCode::invalid_input, "The email attachment manifest output limit is invalid.");
     }
-    if (manifest.sha256.empty()) {
-        manifest.sha256.assign(64U, '0');
+    const auto without_digest = manifest_json_without_digest(manifest);
+    const auto computed_digest = sha256(without_digest);
+    if (!valid_sha256(computed_digest)) {
+        return failure(OperationErrorCode::internal_error, "The email attachment manifest checksum could not be computed.");
     }
+    if (!manifest.sha256.empty() && manifest.sha256 != computed_digest) {
+        return failure(OperationErrorCode::invalid_input, "The email attachment manifest checksum does not match its contents.");
+    }
+    manifest.sha256 = computed_digest;
     auto validated = validate_manifest(manifest, kEmailAttachmentMaximumRecords);
     if (std::holds_alternative<OperationError>(validated)) {
         return std::get<OperationError>(std::move(validated));
     }
-    if (sha256(manifest_json_without_digest(manifest)) != manifest.sha256) {
-        return failure(OperationErrorCode::invalid_input, "The email attachment manifest checksum does not match its contents.");
-    }
     try {
-        const auto without_digest = manifest_json_without_digest(manifest);
-        manifest.sha256 = sha256(without_digest);
-        if (!valid_sha256(manifest.sha256)) {
-            return failure(OperationErrorCode::internal_error, "The email attachment manifest checksum could not be computed.");
-        }
         Json root = Json::parse(without_digest);
         root["manifest_sha256"] = manifest.sha256;
         std::string serialized = root.dump(2);
