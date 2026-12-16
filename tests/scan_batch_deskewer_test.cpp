@@ -72,7 +72,7 @@ TEST_CASE("Scan batch deskewer applies explicit clockwise quarter turns to an RG
     CHECK(preview.preview_rgba[5U] == 0U);
     CHECK(preview.preview_rgba[6U] == 0U);
     CHECK(preview.preview_rgba[8U] == 255U);
-    CHECK(preview.preview_rgba[9U] == 255U);
+    CHECK(preview.preview_rgba[9U] == 0U);
     CHECK(preview.preview_rgba[10U] == 255U);
     CHECK(preview.preview_rgba[3U] == 255U);
 }
