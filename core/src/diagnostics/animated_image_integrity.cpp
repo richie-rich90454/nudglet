@@ -582,7 +582,7 @@ enum class GifBlocksResult { complete, truncated, limit };
                 cursor += length + 12U;
                 if (cursor != bytes.size()) return malformed("PNG contains bytes after IEND.");
                 break;
-            } else if ((static_cast<unsigned char>(name[0]) & 0x20U) == 0U && name != "PLTE") {
+            } else if ((static_cast<unsigned char>(name[0]) & 0x20U) == 0U && name != "IHDR" && name != "PLTE") {
                 return fail(OperationErrorCode::unsupported, "APNG contains an unsupported critical PNG chunk.");
             }
         }
