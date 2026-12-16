@@ -664,7 +664,7 @@ OperationResult<VerifiedFileManifest> parse_verified_file_manifest(std::string_v
         const auto root = Json::parse(json.begin(), json.end(), nullptr, true, false);
         std::uint64_t version = 0U;
         std::uint64_t chunk_size = 0U;
-        if (!root.is_object() || root.size() != 6U || root.value("format", std::string{}) != kManifestFormat ||
+        if (!root.is_object() || root.size() != 5U || root.value("format", std::string{}) != kManifestFormat ||
             !root.contains("version") || !read_unsigned_integer(root["version"], version) || version != 1U ||
             !root.contains("original") ||
             !root["original"].is_object() || root["original"].size() != 5U ||
