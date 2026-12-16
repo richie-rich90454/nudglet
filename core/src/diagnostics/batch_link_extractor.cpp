@@ -589,8 +589,21 @@ class BoundedOutput final {
                 return false;
             }
         } else if (value_byte < 0x20U) {
-            if (!output.append("\\u00") || !output.push(kHex[value_byte >> 4U]) ||
-                !output.push(kHex[value_byte & 0x0fU])) {
+            const char* short_escape = nullptr;
+            switch (value_byte) {
+            case '\b': short_escape = "\\b"; break;
+            case '\f': short_escape = "\\f"; break;
+            case '\n': short_escape = "\\n"; break;
+            case '\r': short_escape = "\\r"; break;
+            case '\t': short_escape = "\\t"; break;
+            default: break;
+            }
+            if (short_escape != nullptr) {
+                if (!output.append(short_escape)) {
+                    return false;
+                }
+            } else if (!output.append("\\u00") || !output.push(kHex[value_byte >> 4U]) ||
+                       !output.push(kHex[value_byte & 0x0fU])) {
                 return false;
             }
         } else if (!output.push(static_cast<char>(value_byte))) {
