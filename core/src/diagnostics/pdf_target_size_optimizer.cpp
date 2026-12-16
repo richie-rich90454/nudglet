@@ -440,7 +440,11 @@ verify_pdf_target_size_output(const PdfTargetOptimizationInput& input,
             *writer_evidence.final_pdf_bytes == plan.estimated_output_bytes;
         verification.target_met = *writer_evidence.final_pdf_bytes <= plan.target_bytes;
     }
-    verification.pdf_change_confirmed = verification.writer_evidence_complete && plan.changed_image_count > 0U;
+    // A writer output that misses the requested target is discarded by the caller, so no change or
+    // compression claim is confirmed for it even when the plan was applied and content was preserved.
+    verification.pdf_change_confirmed = verification.writer_evidence_complete &&
+                                        verification.target_met.value_or(false) &&
+                                        plan.changed_image_count > 0U;
     verification.compression_confirmed = verification.pdf_change_confirmed &&
                                          *writer_evidence.final_pdf_bytes < input.source_pdf_bytes;
 
