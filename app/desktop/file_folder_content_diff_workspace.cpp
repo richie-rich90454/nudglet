@@ -271,8 +271,7 @@ void make_caption(int x, int y, int width, const char* label) {
         }
     }
     text.append("\n\nThis report contains relative paths and classifications only. File contents, "
-                "fingerprints, symlink targets, and absolute paths are not shown. Both trees "
-                "remain unchanged.");
+                "symlink targets, and absolute paths are not shown. Both trees remain unchanged.");
     if (text.size() > kMaximumDetailBytes) {
         static constexpr std::string_view marker = "\n[Detail view reached its 1 MiB display cap.]\n";
         text.resize(kMaximumDetailBytes - marker.size());
