@@ -664,9 +664,15 @@ void analyze_media_timing(SubtitleSyncReport& report, const SubtitleSyncOptions&
     }
 
     std::string_view decoded = input_bytes;
-    if (starts_with(decoded, "\xEF\xBB\xBF")) decoded.remove_prefix(3U);
-    else if (starts_with(decoded, "\xFF\xFE") || starts_with(decoded, "\xFE\xFF") ||
-             starts_with(decoded, "\x00\x00\xFE\xFF") || starts_with(decoded, "\xFF\xFE\x00\x00")) {
+    // Explicit lengths: a C-string literal with an embedded NUL truncates to an empty prefix.
+    constexpr std::string_view kUtf8Bom("\xEF\xBB\xBF", 3U);
+    constexpr std::string_view kUtf16LeBom("\xFF\xFE", 2U);
+    constexpr std::string_view kUtf16BeBom("\xFE\xFF", 2U);
+    constexpr std::string_view kUtf32BeBom("\x00\x00\xFE\xFF", 4U);
+    constexpr std::string_view kUtf32LeBom("\xFF\xFE\x00\x00", 4U);
+    if (starts_with(decoded, kUtf8Bom)) decoded.remove_prefix(kUtf8Bom.size());
+    else if (starts_with(decoded, kUtf16LeBom) || starts_with(decoded, kUtf16BeBom) ||
+             starts_with(decoded, kUtf32BeBom) || starts_with(decoded, kUtf32LeBom)) {
         return error(OperationErrorCode::unsupported,
                      "Subtitle Synchronizer accepts UTF-8 input, optionally with a UTF-8 byte-order mark.");
     }
