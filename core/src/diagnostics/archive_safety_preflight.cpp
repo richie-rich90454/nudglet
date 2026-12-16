@@ -725,11 +725,11 @@ preflight_archive_safety(std::span<const std::byte> archive_bytes,
         const auto& summary = archive.entries[entry_index];
         if (summary.kind == ArchiveEntryKind::symbolic_link || summary.kind == ArchiveEntryKind::hard_link) {
             const char* target = summary.kind == ArchiveEntryKind::symbolic_link
-                                     ? archive_entry_symlink_utf8(raw_entry)
-                                     : archive_entry_hardlink_utf8(raw_entry);
+                                     ? archive_entry_symlink(raw_entry)
+                                     : archive_entry_hardlink(raw_entry);
             if (target == nullptr) {
-                target = summary.kind == ArchiveEntryKind::symbolic_link ? archive_entry_symlink(raw_entry)
-                                                                          : archive_entry_hardlink(raw_entry);
+                target = summary.kind == ArchiveEntryKind::symbolic_link ? archive_entry_symlink_utf8(raw_entry)
+                                                                          : archive_entry_hardlink_utf8(raw_entry);
             }
             const std::string link_target = target == nullptr ? std::string{} : std::string{target};
             if (summary.kind == ArchiveEntryKind::symbolic_link) {
