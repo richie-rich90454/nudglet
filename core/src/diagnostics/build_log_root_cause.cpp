@@ -317,7 +317,8 @@ struct ParsedLocation {
                                                                      "fatal error: compilation terminated"};
 
     const bool error_line = is_error_line(line);
-    if (!error_line && !is_warning_line(line)) {
+    const bool build_failure_line = contains_any(line, build_failure_markers);
+    if (!error_line && !is_warning_line(line) && !build_failure_line) {
         return result;
     }
     result.warning = !error_line && is_warning_line(line);
@@ -802,7 +803,10 @@ OperationResult<BuildLogReport> extract_build_log_root_causes(std::span<const Bu
                     !is_error_line(stripped) && !classification.warning) {
                     continue;
                 }
-                if (!is_error_line(stripped) && !classification.warning) {
+                const bool structural_failure =
+                    classification.kind == BuildLogDiagnosticKind::build_system_error ||
+                    classification.kind == BuildLogDiagnosticKind::configuration_error;
+                if (!is_error_line(stripped) && !classification.warning && !structural_failure) {
                     continue;
                 }
 
