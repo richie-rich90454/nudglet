@@ -181,7 +181,8 @@ TEST_CASE("Encoding doctor converts UTF-16 big-endian and preserves a matching B
 }
 
 TEST_CASE("Encoding doctor reports invalid bytes and requires explicit replacement consent") {
-    const std::string invalid{"valid\xFFtail", 9U};
+    // Split the hex escape from the following text so the literal keeps every byte.
+    const std::string invalid{"valid\xFF" "tail"};
     EncodingLineEndingOptions options;
     options.source_encoding = TextEncoding::utf8;
 
@@ -201,14 +202,16 @@ TEST_CASE("Encoding doctor reports invalid bytes and requires explicit replaceme
 }
 
 TEST_CASE("Encoding doctor offers mojibake repair as a review-only candidate") {
-    const std::string source = "Fran\xC3\x83\xC2\xA7ais";
+    // "François" UTF-8 bytes decoded as Latin-1 and re-encoded as UTF-8; adjacent hex escapes
+    // are split so the compiler cannot merge them with the following hex-digit letters.
+    const std::string source = "Fran" "\xC3\x83\xC2\xA7" "ais";
     const auto result = diagnose_encoding_and_line_endings(source);
     const auto& report = report_of(result);
 
     REQUIRE(report.utf8_preview.has_value());
     CHECK(report.likely_mojibake);
     REQUIRE(report.mojibake_repair_preview.has_value());
-    CHECK(*report.mojibake_repair_preview == "Fran\xC3\xA7ais");
+    CHECK(*report.mojibake_repair_preview == "Fran" "\xC3\xA7" "ais");
     CHECK(*report.utf8_preview == source);
 }
 
