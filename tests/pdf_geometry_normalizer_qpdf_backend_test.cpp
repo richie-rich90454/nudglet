@@ -25,7 +25,7 @@ using namespace nudglet::diagnostics;
 
 struct PdfFixtureOptions {
     std::string catalog{"<< /Type /Catalog /Pages 2 0 R >>"};
-    std::string pages{"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"};
+    std::string pages{"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>"};
     std::string page_extra;
     std::string content{"0 0 m 72 72 l S\n"};
     bool add_annotation{};
@@ -54,6 +54,7 @@ std::vector<std::byte> make_pdf(const PdfFixtureOptions& options = {}) {
     append_object(2U, options.pages);
     std::string page{"<< /Type /Page /Parent 2 0 R /Contents 4 0 R "};
     if (options.add_image) page.append("/Resources << /XObject << /Im1 5 0 R >> >> ");
+    else page.append("/Resources << >> ");
     if (options.add_annotation) page.append("/Annots [5 0 R] ");
     if (options.add_image && options.add_annotation) {
         page.replace(page.find("/Im1 5 0 R"), std::string("/Im1 5 0 R").size(), "/Im1 6 0 R");
