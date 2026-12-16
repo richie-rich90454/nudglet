@@ -449,14 +449,14 @@ TEST_CASE("Audio inspector parses RIFX, RF64, and WAVE_FORMAT_EXTENSIBLE PCM saf
     const auto rifx = report_of(inspect_audio_gaps(make_rifx_pcm16(0x4000U)));
     CHECK(rifx.container_format == "RIFX/WAVE");
     CHECK(rifx.overall_peak_dbfs == Catch::Approx(-6.0206).margin(0.001));
-    CHECK_FALSE(rifx.trim_output_supported);
+    CHECK(rifx.trim_output_supported);
     CHECK_FALSE(rifx.trim_preview.has_value());
 
     const auto rf64 = report_of(inspect_audio_gaps(make_rf64_pcm16(0x4000U)));
     CHECK(rf64.container_format == "RF64/WAVE");
     CHECK(rf64.frame_count == 1U);
     CHECK(rf64.overall_peak_dbfs == Catch::Approx(-6.0206).margin(0.001));
-    CHECK_FALSE(rf64.trim_output_supported);
+    CHECK(rf64.trim_output_supported);
 
     const auto extensible = report_of(inspect_audio_gaps(make_extensible_pcm16(0x4000U)));
     CHECK(extensible.container_format == "RIFF/WAVE");
