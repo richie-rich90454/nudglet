@@ -126,10 +126,17 @@ TEST_CASE("Cross-Device Handoff provisions a fresh inbound provider per receive 
     REQUIRE(page != nullptr);
     std::vector<Fl_Input*> inputs;
     collect_widgets(*page, inputs);
-    // The receive interface and destination fields are created after every send field.
-    REQUIRE(inputs.size() >= 2U);
-    auto* address = inputs[inputs.size() - 2U];
-    auto* destination = inputs.back();
+    const auto find_input = [&](const auto& predicate) -> Fl_Input* {
+        const auto found = std::find_if(inputs.begin(), inputs.end(), predicate);
+        return found == inputs.end() ? nullptr : *found;
+    };
+    auto* address = find_input([](const Fl_Input* input) {
+        return input->tooltip() != nullptr &&
+               std::string_view(input->tooltip()).starts_with("Enter a numeric private IPv4");
+    });
+    auto* destination = find_input([](const Fl_Input* input) { return input->maximum_size() == 16'384; });
+    REQUIRE(address != nullptr);
+    REQUIRE(destination != nullptr);
     auto* receive = find_widget<Fl_Button>(*page, "Start receive invite");
     REQUIRE(receive != nullptr);
     CHECK(receive->active());
