@@ -68,7 +68,8 @@ execute_process(
     OUTPUT_VARIABLE same_output
     ERROR_VARIABLE same_error
 )
-if(NOT same_result EQUAL 0 OR NOT same_output MATCHES "\"changes\": \[\]")
+string(FIND "${same_output}" "\"changes\": []" same_changes_position)
+if(NOT same_result EQUAL 0 OR NOT same_changes_position GREATER_EQUAL 0)
     message(FATAL_ERROR "A saved manifest compared with itself should have no differences (${same_result}).\n${same_output}\n${same_error}")
 endif()
 
