@@ -2068,6 +2068,7 @@ void print_error(const nudglet::OperationError& error, bool as_json) {
         std::cout
             << json{{"error", {{"code", nudglet::to_string(error.code)}, {"message", error.message}}}}.dump(2)
             << '\n';
+        return;
     }
     spdlog::error("{}: {}", nudglet::to_string(error.code), error.message);
 }
