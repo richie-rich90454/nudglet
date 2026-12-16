@@ -228,9 +228,11 @@ TEST_CASE("Subtitle synchronizer retains WebVTT cue order while transforming tim
 
     REQUIRE(report.preview_available);
     CHECK(report.cue_count == 2U);
-    CHECK(report.preview_utf8.find("late-id\n00:00:04.250 --> 00:00:05.250 align:end") !=
+    // The preview re-emits lines with canonical CRLF separators (as the frame-rate WebVTT test
+    // asserts); identifiers and settings are otherwise retained verbatim.
+    CHECK(report.preview_utf8.find("late-id\r\n00:00:04.250 --> 00:00:05.250 align:end") !=
           std::string::npos);
-    CHECK(report.preview_utf8.find("early-id\n00:00:01.250 --> 00:00:02.250 align:start") !=
+    CHECK(report.preview_utf8.find("early-id\r\n00:00:01.250 --> 00:00:02.250 align:start") !=
           std::string::npos);
     CHECK(report.preview_utf8.find("Later cue") < report.preview_utf8.find("Earlier cue"));
     CHECK(report.preview_utf8.find("late-id") < report.preview_utf8.find("early-id"));
@@ -264,6 +266,19 @@ TEST_CASE("Caller-supplied media timings produce suggestions without applying th
     REQUIRE(report.timing_suggestions.size() == 2U);
     CHECK(report.timing_suggestions[0].suggested_offset_ms == 375);
     CHECK(report.timing_suggestions[1].suggested_offset_ms == 150);
+}
+
+TEST_CASE("Subtitle synchronizer strips a UTF-8 BOM and rejects UTF-16 BOMs") {
+    // Adjacent literals keep "\xBF" from swallowing the following "1" as a hex escape.
+    const std::string utf8_bom = "\xEF\xBB\xBF" "1\n00:00:01,000 --> 00:00:02,000\nText\n";
+    const auto accepted = synchronize_subtitles(utf8_bom);
+    REQUIRE(std::holds_alternative<SubtitleSyncReport>(accepted));
+    CHECK(std::get<SubtitleSyncReport>(accepted).cue_count == 1U);
+
+    const std::string utf16_bom = std::string("\xFF\xFE", 2U) + "1\n00:00:01,000 --> 00:00:02,000\nText\n";
+    const auto rejected = synchronize_subtitles(utf16_bom);
+    REQUIRE(std::holds_alternative<OperationError>(rejected));
+    CHECK(std::get<OperationError>(rejected).code == OperationErrorCode::unsupported);
 }
 
 TEST_CASE("Subtitle synchronizer rejects input exceeding the caller-selected bound") {
