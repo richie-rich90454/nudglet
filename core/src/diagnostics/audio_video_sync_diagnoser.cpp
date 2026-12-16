@@ -265,6 +265,7 @@ diagnose_audio_video_sync(const AudioVideoSyncInput& input, const AudioVideoSync
         event_midpoints.reserve(input.alignment_samples.size());
         double maximum_uncertainty = 0.0;
         long double mean_time = 0.0L;
+        long double mean_audio_time = 0.0L;
         long double mean_offset = 0.0L;
         for (const auto& sample : input.alignment_samples) {
             if (cancellation.stop_requested()) {
@@ -278,6 +279,7 @@ diagnose_audio_video_sync(const AudioVideoSyncInput& input, const AudioVideoSync
             offsets.push_back(static_cast<double>(offset));
             event_midpoints.push_back(midpoint);
             mean_time += midpoint;
+            mean_audio_time += static_cast<long double>(sample.audio_time_ms);
             mean_offset += static_cast<long double>(offset);
             maximum_uncertainty = std::max(maximum_uncertainty, sample.uncertainty_ms);
         }
@@ -287,6 +289,7 @@ diagnose_audio_video_sync(const AudioVideoSyncInput& input, const AudioVideoSync
         const long double span = *maximum_time - *minimum_time;
         const long double sample_count = static_cast<long double>(event_midpoints.size());
         mean_time /= sample_count;
+        mean_audio_time /= sample_count;
         mean_offset /= sample_count;
         report.reference_time_ms = static_cast<double>(mean_time);
 
@@ -295,7 +298,8 @@ diagnose_audio_video_sync(const AudioVideoSyncInput& input, const AudioVideoSync
             long double covariance = 0.0L;
             long double variance = 0.0L;
             for (std::size_t index = 0U; index < event_midpoints.size(); ++index) {
-                const long double x = event_midpoints[index] - mean_time;
+                const long double x =
+                    static_cast<long double>(input.alignment_samples[index].audio_time_ms) - mean_audio_time;
                 const long double y = static_cast<long double>(offsets[index]) - mean_offset;
                 covariance += x * y;
                 variance += x * x;
@@ -331,7 +335,8 @@ diagnose_audio_video_sync(const AudioVideoSyncInput& input, const AudioVideoSync
         for (std::size_t index = 0U; index < offsets.size(); ++index) {
             long double predicted = static_cast<long double>(*report.median_video_minus_audio_offset_ms);
             if (slope_per_ms.has_value()) {
-                predicted = mean_offset + *slope_per_ms * (event_midpoints[index] - mean_time);
+                predicted = mean_offset + *slope_per_ms *
+                    (static_cast<long double>(input.alignment_samples[index].audio_time_ms) - mean_audio_time);
             }
             const double residual = static_cast<double>(static_cast<long double>(offsets[index]) - predicted);
             residuals.push_back(residual);
