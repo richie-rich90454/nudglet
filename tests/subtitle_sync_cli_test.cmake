@@ -13,8 +13,11 @@ set(vtt_source "${TEST_DIRECTORY}/source.vtt")
 set(vtt_corrected "${TEST_DIRECTORY}/corrected.vtt")
 set(oversized_output "${TEST_DIRECTORY}/oversized.srt")
 
-set(source_text "1\r\n00:00:01,000 --> 00:00:02,000\r\nFirst cue\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nSecond cue\r\n")
+set(source_text "1\n00:00:01,000 --> 00:00:02,000\nFirst cue\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond cue\n")
 file(WRITE "${source_file}" "${source_text}")
+# file(WRITE) runs in text mode: "\n" becomes CRLF on Windows. Read back the exact bytes written
+# so the "source unchanged" checks compare like with like on every platform.
+file(READ "${source_file}" source_written)
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" media subtitle-sync "${source_file}"
@@ -33,7 +36,7 @@ if(EXISTS "${corrected_file}")
     message(FATAL_ERROR "A preview-only invocation wrote an output file without --output.")
 endif()
 file(READ "${source_file}" source_after_preview)
-if(NOT "${source_after_preview}" STREQUAL "${source_text}")
+if(NOT "${source_after_preview}" STREQUAL "${source_written}")
     message(FATAL_ERROR "Preview-only subtitle synchronization changed the source file.")
 endif()
 
@@ -106,7 +109,7 @@ if(NOT suggestions_result EQUAL 0 OR
     message(FATAL_ERROR "Caller-supplied audio/video samples should produce timing suggestions only (${suggestions_result}).\n${suggestions_output}\n${suggestions_error}")
 endif()
 file(READ "${source_file}" source_after_suggestions)
-if(NOT "${source_after_suggestions}" STREQUAL "${source_text}")
+if(NOT "${source_after_suggestions}" STREQUAL "${source_written}")
     message(FATAL_ERROR "Timing suggestions should not modify the subtitle source.")
 endif()
 
