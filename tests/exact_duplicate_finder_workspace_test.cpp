@@ -273,7 +273,9 @@ TEST_CASE("Exact Duplicate Finder desktop injects local review, pages all matche
 
     std::vector<Fl_Input*> inputs;
     collect_widgets(*harness.page, inputs);
-    REQUIRE(inputs.size() == 7U);
+    // 1 root picker + 6 numeric limits + the details view, which is an Fl_Multiline_Input
+    // and therefore also matches Fl_Input.
+    REQUIRE(inputs.size() == 8U);
     inputs[1]->value("63");
     inputs[1]->do_callback();
     const auto invalidated = harness.visible_result_text();
@@ -301,7 +303,7 @@ TEST_CASE("Exact Duplicate Finder desktop validates scan limits and keeps error 
     harness.choose_directory();
     std::vector<Fl_Input*> inputs;
     collect_widgets(*harness.page, inputs);
-    REQUIRE(inputs.size() == 7U);
+    REQUIRE(inputs.size() == 8U);
     inputs[1]->value("0");
     inputs[1]->do_callback();
     harness.start_scan();
