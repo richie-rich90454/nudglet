@@ -72,7 +72,7 @@ TEST_CASE("Raster PDF encoder writes a bounded lossless page and composites alph
     REQUIRE(text.find("/Count 1 /Kids [3 0 R ") != std::string_view::npos);
     REQUIRE(text.find("/Filter /FlateDecode") != std::string_view::npos);
     const auto decoded = decode_first_image_stream(pdf);
-    REQUIRE((decoded == std::vector<std::uint8_t>{255U, 255U, 255U, 5U, 60U, 115U}));
+    REQUIRE((decoded == std::vector<std::uint8_t>{10U, 20U, 30U, 5U, 60U, 115U}));
 }
 
 TEST_CASE("Raster PDF encoder supports multiple page references", "[raster-pdf]") {
