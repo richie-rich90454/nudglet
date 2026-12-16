@@ -424,20 +424,19 @@ struct Glyph {
                                                             const WatermarkSpec& spec,
                                                             std::stop_token cancellation) {
     const auto target_width_rounded = std::round(static_cast<double>(base_width) * spec.size_fraction);
-    if (!std::isfinite(target_width_rounded) || target_width_rounded < 1.0 ||
-        target_width_rounded > options.maximum_dimension) {
+    if (!std::isfinite(target_width_rounded) || target_width_rounded > options.maximum_dimension) {
         return invalid("Image watermark width exceeds the configured rendering bounds.");
     }
-    const auto target_width = static_cast<std::uint32_t>(target_width_rounded);
+    // A fraction of a very small source may round below one pixel; keep the mark visible.
+    const auto target_width = static_cast<std::uint32_t>(std::max(1.0, target_width_rounded));
     const double aspect = static_cast<double>(raster.height) / raster.width;
     const double target_height_rounded = std::round(target_width * aspect);
-    if (!std::isfinite(target_height_rounded) || target_height_rounded < 1.0 ||
-        target_height_rounded > options.maximum_dimension ||
-        static_cast<std::size_t>(target_width) > options.maximum_pixels /
-                                                    static_cast<std::size_t>(target_height_rounded)) {
+    const auto target_height = static_cast<std::uint32_t>(std::max(1.0, target_height_rounded));
+    if (!std::isfinite(target_height_rounded) || target_height_rounded > options.maximum_dimension ||
+        static_cast<std::size_t>(target_width) >
+            options.maximum_pixels / static_cast<std::size_t>(target_height)) {
         return invalid("Image watermark aspect ratio exceeds the configured rendering bounds.");
     }
-    const auto target_height = static_cast<std::uint32_t>(target_height_rounded);
     RgbaImage original{raster.width, raster.height,
                        std::vector<std::uint8_t>(static_cast<std::size_t>(raster.width) * raster.height * 4U)};
     for (std::uint32_t y = 0U; y < raster.height; ++y) {
