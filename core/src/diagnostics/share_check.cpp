@@ -62,7 +62,7 @@ struct Accumulator {
              std::optional<std::size_t> offset = {}, std::optional<std::size_t> length = {}) noexcept {
         auto& occurrence = occurrences[category_index(category)];
         occurrence.count += count;
-        if (!occurrence.offset && offset) {
+        if (!occurrence.offset.has_value() && offset.has_value()) {
             occurrence.offset = offset;
             occurrence.length = length;
         }
@@ -365,6 +365,23 @@ inspect_for_sharing(std::span<const ShareCheckFileView> files,
             coverage.face_analysis_complete = false;
         }
 
+        for (const auto& surface : file.text_surfaces) {
+            if (cancellation.stop_requested()) return fail(OperationErrorCode::cancelled, "Share Check was cancelled.");
+            if (!safe_token(surface.surface_id) || !valid_text_source(surface.source) ||
+                surface.utf8_text.size() > kShareCheckMaximumTextSurfaceBytes ||
+                surface.utf8_text.size() > options.maximum_text_bytes -
+                    std::min(options.maximum_text_bytes, aggregate_text_bytes)) {
+                return fail(OperationErrorCode::invalid_input, "Share Check text surface exceeds configured bounds.");
+            }
+            aggregate_text_bytes += surface.utf8_text.size();
+            Accumulator findings;
+            if (!scan_text(surface.utf8_text, surface.source, findings, cancellation)) return scan_failure(cancellation);
+            if (!append_findings(report, options, file.file_id, surface.surface_id,
+                                 finding_source(surface.source), findings)) {
+                return fail(OperationErrorCode::invalid_input, "Share Check produced more findings than the configured limit.");
+            }
+        }
+
         for (const auto& field : file.metadata) {
             if (cancellation.stop_requested()) return fail(OperationErrorCode::cancelled, "Share Check was cancelled.");
             if (!safe_token(field.field_id) || field.name.empty() || field.name.size() > kMetadataNameMaximumBytes ||
@@ -387,23 +404,6 @@ inspect_for_sharing(std::span<const ShareCheckFileView> files,
             }
             if (!append_findings(report, options, file.file_id, field.field_id,
                                  ShareCheckFindingSource::metadata, findings)) {
-                return fail(OperationErrorCode::invalid_input, "Share Check produced more findings than the configured limit.");
-            }
-        }
-
-        for (const auto& surface : file.text_surfaces) {
-            if (cancellation.stop_requested()) return fail(OperationErrorCode::cancelled, "Share Check was cancelled.");
-            if (!safe_token(surface.surface_id) || !valid_text_source(surface.source) ||
-                surface.utf8_text.size() > kShareCheckMaximumTextSurfaceBytes ||
-                surface.utf8_text.size() > options.maximum_text_bytes -
-                    std::min(options.maximum_text_bytes, aggregate_text_bytes)) {
-                return fail(OperationErrorCode::invalid_input, "Share Check text surface exceeds configured bounds.");
-            }
-            aggregate_text_bytes += surface.utf8_text.size();
-            Accumulator findings;
-            if (!scan_text(surface.utf8_text, surface.source, findings, cancellation)) return scan_failure(cancellation);
-            if (!append_findings(report, options, file.file_id, surface.surface_id,
-                                 finding_source(surface.source), findings)) {
                 return fail(OperationErrorCode::invalid_input, "Share Check produced more findings than the configured limit.");
             }
         }
