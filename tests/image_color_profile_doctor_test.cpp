@@ -297,6 +297,10 @@ std::vector<std::uint8_t> make_rgb_profile(bool gamma_two = false,
         write_be32(bytes, record + 8U, static_cast<std::uint32_t>(data[index].size()));
         bytes.insert(bytes.end(), data[index].begin(), data[index].end());
         offset += data[index].size();
+        // ICC tag data elements begin on 4-byte boundaries.
+        const auto padding = (4U - (offset & 3U)) & 3U;
+        bytes.insert(bytes.end(), padding, 0U);
+        offset += padding;
     }
     write_be32(bytes, 0U, static_cast<std::uint32_t>(bytes.size()));
     return bytes;
