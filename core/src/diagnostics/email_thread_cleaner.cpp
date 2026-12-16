@@ -194,7 +194,8 @@ struct ForwardHeaderBlock {
 }
 
 [[nodiscard]] bool is_duplicate_footer_candidate(std::string_view line) {
-    const auto lowered = lower_ascii(trim(line));
+    // Case folding plus space/tab collapsing keeps repeated legal notices comparable.
+    const auto lowered = canonical_line(line);
     constexpr std::array<std::string_view, 5U> markers{
         "confidentiality notice", "this email is confidential", "this e-mail is confidential", "copyright ",
         "all rights reserved"};
@@ -291,6 +292,12 @@ void erase_lines(std::vector<Line>& lines, std::vector<EmailThreadRemoval>& remo
             if (end > index) {
                 add_removal(removals, EmailThreadRemovalKind::quoted_history, lines, index, end);
                 index = end;
+                // The removed block already separates the surrounding text; drop one
+                // redundant blank line instead of leaving two adjacent blanks.
+                if (!retained.empty() && is_blank(retained.back()) && index < lines.size() &&
+                    is_blank(lines[index])) {
+                    ++index;
+                }
                 continue;
             }
         } else if (is_original_message_marker(lines[index].text)) {
