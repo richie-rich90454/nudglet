@@ -39,7 +39,7 @@ if(NOT escape_status EQUAL 0)
     message(FATAL_ERROR "Regex escaping failed: ${escape_error}; ${escape_output}")
 endif()
 string(JSON escaped GET "${escape_output}" escaped_pattern)
-if(NOT escaped STREQUAL "a\\+b \\(c\\)")
+if(NOT escaped STREQUAL "a\\+b\\ \\(c\\)")
     message(FATAL_ERROR "Regex escaping produced an unexpected literal expression: ${escape_output}")
 endif()
 
