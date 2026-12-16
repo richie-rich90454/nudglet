@@ -924,7 +924,7 @@ private:
         analyze_media_button_ = make_button(media_data_x, views_y + 221, 176,
                                             "Extract events and diagnose", true);
         auto* media_limits = new Fl_Box(media_data_x, views_y + 263, full - 24, 91,
-            "Limits and interpretation: decoded PCM is capped at 20 million float samples and ten minutes; RGB frames are reduced to 32 × 32 before matching, with at most 2,400 samples and 1,000 detected candidates per track. Short transients between video samples, stream start offsets, cuts, exposure changes, music beats, camera motion, and extra or missing events can shift or falsely support a match. Candidate coverage, confidence, and repeated-pattern ambiguity appear on Event Matches; inspect those results before using the diagnoser's suggestions.");
+            "Limits and interpretation: decoded PCM is capped at 20 million float samples and ten minutes; RGB frames are reduced to 32 × 32 before matching, with at most 2,400 sampled frames and 1,000 detected candidates per track. Short transients between video samples, stream start offsets, cuts, exposure changes, music beats, camera motion, and extra or missing events can shift or falsely support a match. Candidate coverage, confidence, and repeated-pattern ambiguity appear on Event Matches; inspect those results before using the diagnoser's suggestions.");
         media_limits->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         media_limits->labelsize(11);
         media_page_->end();
