@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -70,28 +71,39 @@ void print_error(const nudglet::OperationError& error, bool json_output, int& ex
     else std::cerr << "Animated image inspection failed: " << error.message << '\n';
     exit_code = error.code == nudglet::OperationErrorCode::cancelled ? 130 : 2;
 }
+
+struct AnimatedImageIntegrityCliState {
+    std::string input_path;
+    std::size_t maximum_frames{kAnimatedImageIntegrityMaximumFrames};
+    std::uint64_t maximum_frame_pixels{kAnimatedImageIntegrityMaximumFramePixels};
+    std::uint64_t maximum_total_pixels{kAnimatedImageIntegrityMaximumTotalDecodedPixels};
+    std::uint32_t long_duration_ms{10'000U};
+    bool json_output{};
+};
 } // namespace
 
 void register_animated_image_integrity_command(CLI::App* image_command, int& operation_exit_code) {
     auto* command = image_command->add_subcommand("animation-integrity",
         "Inspect GIF, APNG, and animated WebP timing, disposal, palettes, loops, duplicate frames, and decoding.");
-    std::string input_path;
-    std::size_t maximum_frames = kAnimatedImageIntegrityMaximumFrames;
-    std::uint64_t maximum_frame_pixels = kAnimatedImageIntegrityMaximumFramePixels;
-    std::uint64_t maximum_total_pixels = kAnimatedImageIntegrityMaximumTotalDecodedPixels;
-    std::uint32_t long_duration_ms = 10'000U;
-    bool json_output = false;
-    command->add_option("input", input_path, "One explicitly selected local GIF, APNG, or animated WebP file.")->required();
-    command->add_option("--max-frames", maximum_frames, "Bound container parsing and frame decoding.")
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<AnimatedImageIntegrityCliState>();
+    command->add_option("input", state->input_path, "One explicitly selected local GIF, APNG, or animated WebP file.")->required();
+    command->add_option("--max-frames", state->maximum_frames, "Bound container parsing and frame decoding.")
         ->check(CLI::Range(std::size_t{1U}, kAnimatedImageIntegrityMaximumFrames));
-    command->add_option("--max-frame-pixels", maximum_frame_pixels, "Maximum decoded pixels in any one frame.")
+    command->add_option("--max-frame-pixels", state->maximum_frame_pixels, "Maximum decoded pixels in any one frame.")
         ->check(CLI::Range(std::uint64_t{1U}, kAnimatedImageIntegrityMaximumFramePixels));
-    command->add_option("--max-total-pixels", maximum_total_pixels, "Maximum aggregate decoded pixels across frames.")
+    command->add_option("--max-total-pixels", state->maximum_total_pixels, "Maximum aggregate decoded pixels across frames.")
         ->check(CLI::Range(std::uint64_t{1U}, kAnimatedImageIntegrityMaximumTotalDecodedPixels));
-    command->add_option("--long-duration-ms", long_duration_ms, "Flag durations above this threshold as unusually long.")
+    command->add_option("--long-duration-ms", state->long_duration_ms, "Flag durations above this threshold as unusually long.")
         ->check(CLI::Range(std::uint32_t{1U}, std::uint32_t{600'000U}));
-    command->add_flag("--json", json_output, "Write the complete structured report as JSON.");
-    command->callback([&]() {
+    command->add_flag("--json", state->json_output, "Write the complete structured report as JSON.");
+    command->callback([state, &operation_exit_code]() {
+        auto& input_path = state->input_path;
+        auto& maximum_frames = state->maximum_frames;
+        auto& maximum_frame_pixels = state->maximum_frame_pixels;
+        auto& maximum_total_pixels = state->maximum_total_pixels;
+        auto& long_duration_ms = state->long_duration_ms;
+        auto& json_output = state->json_output;
         AnimatedImageIntegrityOptions options;
         options.maximum_frames = maximum_frames;
         options.maximum_frame_pixels = maximum_frame_pixels;
