@@ -3,7 +3,9 @@ file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 
 set(mixed_path "${TEST_DIRECTORY}/mixed.txt")
 set(mixed_source "alpha\r\nbeta\ngamma\r")
-file(WRITE "${mixed_path}" "${mixed_source}")
+# CMake text mode rewrites bare LF on Windows, so copy exact mixed-ending bytes.
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/fixtures/mixed_line_endings.txt" DESTINATION "${TEST_DIRECTORY}")
+file(RENAME "${TEST_DIRECTORY}/mixed_line_endings.txt" "${mixed_path}")
 file(SHA256 "${mixed_path}" mixed_hash_before)
 execute_process(
     COMMAND "${NUDGLET_CLI}" data encoding-doctor --file "${mixed_path}" --line-endings lf --json
@@ -51,9 +53,10 @@ endif()
 execute_process(
     COMMAND "${NUDGLET_CLI}" data encoding-doctor --file "${invalid_path}" --source-encoding windows-1252 --json
     RESULT_VARIABLE legacy_status
-    OUTPUT_VARIABLE legacy_output
+    OUTPUT_FILE "${TEST_DIRECTORY}/legacy.json"
     ERROR_VARIABLE legacy_error
 )
+file(READ "${TEST_DIRECTORY}/legacy.json" legacy_output)
 if(NOT legacy_status EQUAL 0)
     message(FATAL_ERROR "Explicit Windows-1252 conversion preview failed: ${legacy_error}; ${legacy_output}")
 endif()
@@ -70,9 +73,10 @@ file(WRITE "${cyrillic_path}" "${cyrillic_a}")
 execute_process(
     COMMAND "${NUDGLET_CLI}" data encoding-doctor --file "${cyrillic_path}" --source-encoding windows-1251 --json
     RESULT_VARIABLE cyrillic_status
-    OUTPUT_VARIABLE cyrillic_output
+    OUTPUT_FILE "${TEST_DIRECTORY}/cyrillic.json"
     ERROR_VARIABLE cyrillic_error
 )
+file(READ "${TEST_DIRECTORY}/cyrillic.json" cyrillic_output)
 if(NOT cyrillic_status EQUAL 0)
     message(FATAL_ERROR "Explicit Windows-1251 conversion preview failed: ${cyrillic_error}; ${cyrillic_output}")
 endif()
