@@ -41,6 +41,7 @@ execute_process(
     RESULT_VARIABLE clean_result
     OUTPUT_VARIABLE clean_output
     ERROR_VARIABLE clean_error)
-if(NOT clean_result EQUAL 0 OR NOT clean_output MATCHES "\"findings\": \[\]")
+string(FIND "${clean_output}" "\"findings\": []" clean_findings_position)
+if(NOT clean_result EQUAL 0 OR clean_findings_position EQUAL -1)
     message(FATAL_ERROR "An explicitly formatted clean configuration failed (${clean_result}): ${clean_error}\n${clean_output}")
 endif()
