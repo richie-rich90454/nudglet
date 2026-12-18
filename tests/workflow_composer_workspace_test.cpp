@@ -2,6 +2,7 @@
 #include "app/desktop/workflow_composer_workspace.h"
 #include "app/workflow_composer_adapters.h"
 
+#include <FL/Fl_Choice.H>
 #include <FL/Fl_Group.H>
 #include <FL/Fl_Tabs.H>
 #include <FL/Fl_Widget.H>
@@ -24,10 +25,20 @@ void collect_widgets(const Fl_Group& group, std::vector<const Fl_Widget*>& widge
 }
 
 [[nodiscard]] bool has_label(const std::vector<const Fl_Widget*>& widgets, std::string_view expected) {
-    return std::any_of(widgets.begin(), widgets.end(), [expected](const Fl_Widget* widget) {
-        const auto* label = widget->label();
+    const auto matches = [expected](const char* label) {
         return label != nullptr && std::string_view(label).find(expected) != std::string_view::npos;
-    });
+    };
+    for (const auto* widget : widgets) {
+        if (matches(widget->label())) return true;
+        // Adapter labels live in the registered-operation choice's menu, which is
+        // not part of the widget tree, so inspect its items explicitly.
+        if (const auto* choice = dynamic_cast<const Fl_Choice*>(widget)) {
+            for (int item = 0; item < choice->size(); ++item) {
+                if (matches(choice->text(item))) return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -72,7 +83,7 @@ TEST_CASE("Workflow Composer exposes local persistent catalog actions and replac
 TEST_CASE("native Workflow Composer advertises the shared typed read-only adapter catalog") {
     using nudglet::workflows::WorkflowValueType;
     const auto& adapters = nudglet::workflow_adapters::registered_adapters();
-    REQUIRE(adapters.size() == 24U);
+    REQUIRE(adapters.size() == 35U);
 
     const auto find_adapter = [&](std::string_view id) -> const nudglet::workflow_adapters::Definition* {
         const auto found = std::find_if(adapters.begin(), adapters.end(), [id](const auto& adapter) {
