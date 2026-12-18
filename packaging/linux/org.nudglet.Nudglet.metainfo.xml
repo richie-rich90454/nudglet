@@ -5,7 +5,10 @@
   <project_license>GPL-3.0-only</project_license>
   <name>Nudglet</name>
   <summary>Local-first utilities for files, documents, and media</summary>
-  <developer_name>Nudglet contributors</developer_name>
+  <developer>
+    <name>Nudglet contributors</name>
+  </developer>
+  <url type="homepage">https://github.com/richie-rich90454/nudglet</url>
   <description>
     <p>Nudglet is a native desktop suite for reviewing, repairing, and transforming files on your device. Workflows use local inputs selected by you, show bounded findings and previews, and keep network or device access behind the operation that needs it.</p>
     <p>The application includes a command-line companion and optional isolated workers. OCR language data, large models, and other optional engine data are selected locally and are not downloaded automatically.</p>
@@ -15,4 +18,7 @@
     <binary>Nudglet</binary>
     <binary>nudglet</binary>
   </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-18"/>
+  </releases>
 </component>
