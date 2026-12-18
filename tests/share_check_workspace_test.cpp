@@ -102,7 +102,7 @@ void verify_workspace(int width, int height, bool content_fits) {
         INFO("control: " << (control->label() ? control->label() : "<unlabeled>"));
         CHECK(control->w() > 0);
         CHECK(control->h() > 0);
-        CHECK(has_text(control->label()) || has_text(control->tooltip()));
+        CHECK((has_text(control->label()) || has_text(control->tooltip())));
         if (control->x() + control->w() > page->x() + page->w()) exceeds_page_width = true;
         if (control->y() + control->h() > page->y() + page->h()) exceeds_page_height = true;
         if (content_fits) {
