@@ -798,11 +798,29 @@ private:
     bool keep_{};
 };
 
+// One-line keyboard hint drawn along the bottom edge of an interactive canvas.
+void draw_keyboard_hint(const Fl_Widget& widget, const char* text) {
+    constexpr int hint_height = 16;
+    const int top = widget.y() + widget.h() - hint_height;
+    fl_font(FL_HELVETICA, 10);
+    fl_color(fl_rgb_color(34U, 43U, 49U));
+    fl_rectf(widget.x() + 1, top, widget.w() - 2, hint_height - 1);
+    fl_color(FL_WHITE);
+    fl_push_clip(widget.x() + 1, top, widget.w() - 2, hint_height - 1);
+    fl_draw(text, widget.x() + 6, top + 12);
+    fl_pop_clip();
+}
+
+constexpr char kMaskKeyboardHint[] =
+    "Arrows move cursor (Shift = 10 px)  P paint  E erase  [ ] brush  Enter apply  Esc undo";
+
 class MaskCanvas final : public Fl_Widget {
 public:
     MaskCanvas(int x, int y, int width, int height) : Fl_Widget(x, y, width, height) {
         box(FL_DOWN_BOX);
         color(fl_rgb_color(242U, 244U, 246U));
+        set_visible_focus();
+        tooltip("Keyboard: arrows move the brush cursor (Shift = 10 px), P paints, E erases, [ and ] change the brush radius, Enter applies, Escape undoes the current stroke.");
     }
 
     void set_source(std::vector<std::uint8_t> pixels, std::uint32_t preview_width,
@@ -816,6 +834,10 @@ public:
         mask_ = mask;
         editable_ = mask_ != nullptr;
         comparison_ = false;
+        cursor_x_ = source_width_ / 2U;
+        cursor_y_ = source_height_ / 2U;
+        cursor_valid_ = source_width_ != 0U && source_height_ != 0U;
+        stroke_undo_.clear();
         redraw();
     }
 
@@ -828,6 +850,8 @@ public:
         mask_ = nullptr;
         editable_ = false;
         comparison_ = true;
+        cursor_valid_ = false;
+        stroke_undo_.clear();
         redraw();
     }
 
@@ -837,21 +861,44 @@ public:
         mask_ = nullptr;
         editable_ = false;
         comparison_ = false;
+        cursor_valid_ = false;
+        stroke_undo_.clear();
         redraw();
     }
 
-    void reset_mask() noexcept { marked_pixels_ = 0U; redraw(); }
+    void reset_mask() noexcept { marked_pixels_ = 0U; stroke_undo_.clear(); redraw(); }
     [[nodiscard]] std::size_t marked_pixels() const noexcept { return marked_pixels_; }
 
     void set_brush_radius(std::uint32_t radius) noexcept { brush_radius_ = radius; }
-    void set_editable(bool value) noexcept { editable_ = value && mask_ != nullptr; painting_ = false; redraw(); }
+    void set_brush_radius_callback(std::function<void(std::uint32_t)> callback) {
+        brush_callback_ = std::move(callback);
+    }
+    void set_editable(bool value) noexcept {
+        editable_ = value && mask_ != nullptr;
+        painting_ = false;
+        if (!editable_) stroke_undo_.clear();
+        redraw();
+    }
     void set_change_callback(std::function<void()> callback) { change_callback_ = std::move(callback); }
 
     int handle(int event) override {
+        switch (event) {
+        case FL_FOCUS:
+        case FL_UNFOCUS:
+            if (!editable_) return 0;
+            redraw();
+            return 1;
+        case FL_PUSH:
+            if (editable_ && mask_ != nullptr) (void)take_focus();
+            break;
+        default:
+            break;
+        }
         if (!editable_ || mask_ == nullptr) return Fl_Widget::handle(event);
         switch (event) {
         case FL_PUSH:
             if (Fl::event_button() != FL_LEFT_MOUSE && Fl::event_button() != FL_RIGHT_MOUSE) return 0;
+            stroke_undo_.clear();
             painting_value_ = Fl::event_button() == FL_LEFT_MOUSE ? 255U : 0U;
             painting_ = true;
             previous_center_valid_ = false;
@@ -865,7 +912,10 @@ public:
             if (!painting_) return 0;
             paint_at_event();
             painting_ = false;
+            stroke_undo_.clear();
             return 1;
+        case FL_KEYDOWN:
+            return handle_key();
         default:
             return Fl_Widget::handle(event);
         }
@@ -881,6 +931,8 @@ public:
             fl_draw("Choose and load a PNG to draw a grayscale mask.", x() + 12, y() + 12,
                     w() - 24, h() - 24, FL_ALIGN_CENTER | FL_ALIGN_WRAP);
             fl_pop_clip();
+            if (editable_) draw_keyboard_hint(*this, kMaskKeyboardHint);
+            if (Fl::focus() == this) draw_focus();
             return;
         }
         std::vector<std::uint8_t> display(static_cast<std::size_t>(rect.width) * rect.height * 3U);
@@ -914,6 +966,7 @@ public:
             fl_color(fl_rgb_color(255U, 255U, 255U));
             fl_font(FL_HELVETICA_BOLD, 11);
             fl_draw("Left: mark   Right: erase", rect.x + 8, rect.y + 18);
+            draw_brush_cursor(rect);
         }
         if (comparison_) {
             const int half = rect.width / 2;
@@ -930,10 +983,14 @@ public:
             fl_line_style(0);
         }
         fl_pop_clip();
+        if (editable_) draw_keyboard_hint(*this, kMaskKeyboardHint);
+        if (Fl::focus() == this) draw_focus();
     }
 
 private:
     struct ImageRect { int x{}; int y{}; int width{}; int height{}; };
+
+    static constexpr std::size_t kMaximumStrokeUndoEntries = 1U << 20U;
 
     [[nodiscard]] ImageRect image_rect() const noexcept {
         if (image_width_ == 0U || image_height_ == 0U || w() < 4 || h() < 4) return {};
@@ -991,8 +1048,13 @@ private:
             for (std::uint32_t px = min_x; px <= max_x; ++px) {
                 const auto dx = static_cast<std::int64_t>(px) - center_x;
                 if (dx * dx + dy * dy <= radius * radius) {
-                    auto& pixel = (*mask_)[static_cast<std::size_t>(py) * source_width_ + px];
+                    const auto index = static_cast<std::size_t>(py) * source_width_ + px;
+                    auto& pixel = (*mask_)[index];
                     if (pixel != painting_value_) {
+                        // shortcut: stroke undo is capped at 1M pixel records, upgrade to a
+                        // tiled snapshot if full-stroke undo of very large brushes is required.
+                        if (stroke_undo_.size() < kMaximumStrokeUndoEntries)
+                            stroke_undo_.emplace_back(index, pixel);
                         if (pixel == 0U) ++marked_pixels_;
                         if (painting_value_ == 0U) --marked_pixels_;
                         pixel = painting_value_;
@@ -1002,6 +1064,118 @@ private:
         }
     }
 
+    int handle_key() {
+        if (mask_ == nullptr || source_width_ == 0U || source_height_ == 0U) return 0;
+        const bool shift = (Fl::event_state() & FL_SHIFT) != 0;
+        const int step = shift ? 10 : 1;
+        switch (Fl::event_key()) {
+        case FL_Left: move_cursor(-step, 0); return 1;
+        case FL_Right: move_cursor(step, 0); return 1;
+        case FL_Up: move_cursor(0, -step); return 1;
+        case FL_Down: move_cursor(0, step); return 1;
+        case 'p':
+        case 'P':
+        case ' ':
+            paint_at_cursor(255U);
+            return 1;
+        case 'e':
+        case 'E':
+        case FL_BackSpace:
+        case FL_Delete:
+            paint_at_cursor(0U);
+            return 1;
+        case '[':
+        case '{':
+        case '-':
+        case '_':
+            adjust_brush_radius(-1);
+            return 1;
+        case ']':
+        case '}':
+        case '=':
+        case '+':
+            adjust_brush_radius(1);
+            return 1;
+        case FL_Enter:
+            stroke_undo_.clear();
+            return 1;
+        case FL_Escape:
+            return undo_stroke();
+        default:
+            return 0;
+        }
+    }
+
+    void move_cursor(int dx, int dy) {
+        if (source_width_ == 0U || source_height_ == 0U) return;
+        if (!cursor_valid_) {
+            cursor_x_ = source_width_ / 2U;
+            cursor_y_ = source_height_ / 2U;
+            cursor_valid_ = true;
+        }
+        const int maximum_x = static_cast<int>(source_width_) - 1;
+        const int maximum_y = static_cast<int>(source_height_) - 1;
+        cursor_x_ = static_cast<std::uint32_t>(
+            std::clamp(static_cast<int>(cursor_x_) + dx, 0, maximum_x));
+        cursor_y_ = static_cast<std::uint32_t>(
+            std::clamp(static_cast<int>(cursor_y_) + dy, 0, maximum_y));
+        redraw();
+    }
+
+    void paint_at_cursor(std::uint8_t value) {
+        if (mask_ == nullptr || source_width_ == 0U || source_height_ == 0U) return;
+        if (!cursor_valid_) {
+            cursor_x_ = source_width_ / 2U;
+            cursor_y_ = source_height_ / 2U;
+            cursor_valid_ = true;
+        }
+        painting_value_ = value;
+        paint_disc(cursor_x_, cursor_y_);
+        redraw();
+        if (change_callback_) change_callback_();
+    }
+
+    void adjust_brush_radius(int delta) {
+        const int current = static_cast<int>(brush_radius_);
+        const int next = std::clamp(current + delta, 1, 256);
+        if (next == current) return;
+        brush_radius_ = static_cast<std::uint32_t>(next);
+        if (brush_callback_) brush_callback_(brush_radius_);
+        redraw();
+    }
+
+    int undo_stroke() {
+        if (stroke_undo_.empty() || mask_ == nullptr) return 0;
+        for (auto entry = stroke_undo_.rbegin(); entry != stroke_undo_.rend(); ++entry) {
+            auto& pixel = (*mask_)[entry->first];
+            if (pixel == entry->second) continue;
+            if (pixel == 0U && entry->second != 0U) ++marked_pixels_;
+            else if (pixel != 0U && entry->second == 0U) --marked_pixels_;
+            pixel = entry->second;
+        }
+        stroke_undo_.clear();
+        redraw();
+        if (change_callback_) change_callback_();
+        return 1;
+    }
+
+    void draw_brush_cursor(const ImageRect& rect) const {
+        if (!cursor_valid_ || source_width_ == 0U || source_height_ == 0U) return;
+        const int cx = rect.x + static_cast<int>(
+            (static_cast<std::uint64_t>(cursor_x_) * static_cast<std::uint64_t>(rect.width)) / source_width_);
+        const int cy = rect.y + static_cast<int>(
+            (static_cast<std::uint64_t>(cursor_y_) * static_cast<std::uint64_t>(rect.height)) / source_height_);
+        const int radius = std::max(1, static_cast<int>(
+            (static_cast<std::uint64_t>(brush_radius_) * static_cast<std::uint64_t>(rect.width)) / source_width_));
+        const bool focused = Fl::focus() == this;
+        fl_color(focused ? fl_rgb_color(255U, 140U, 0U) : FL_WHITE);
+        fl_line_style(FL_SOLID, 1);
+        fl_circle(cx, cy, radius);
+        fl_line(cx - 4, cy, cx + 4, cy);
+        fl_line(cx, cy - 4, cx, cy + 4);
+        fl_line_style(0);
+    }
+
     std::vector<std::uint8_t> pixels_;
     std::uint32_t image_width_{};
     std::uint32_t image_height_{};
@@ -1009,12 +1183,17 @@ private:
     std::uint32_t source_height_{};
     std::vector<std::uint8_t>* mask_{};
     std::function<void()> change_callback_;
+    std::function<void(std::uint32_t)> brush_callback_;
+    std::vector<std::pair<std::size_t, std::uint8_t>> stroke_undo_;
     std::uint32_t brush_radius_{8U};
+    std::uint32_t cursor_x_{};
+    std::uint32_t cursor_y_{};
     std::size_t marked_pixels_{};
     std::uint8_t painting_value_{255U};
     bool editable_{};
     bool comparison_{};
     bool painting_{};
+    bool cursor_valid_{};
     bool previous_center_valid_{};
     std::uint32_t previous_center_x_{};
     std::uint32_t previous_center_y_{};
@@ -1136,6 +1315,9 @@ private:
             result_.reset();
             update_controls();
             set_status("Manual mask changed. Reconstruct again to refresh the before/after preview.");
+        });
+        mask_canvas_->set_brush_radius_callback([this](std::uint32_t radius) {
+            brush_radius_->value(std::to_string(radius).c_str());
         });
 
         bind(source_button_, Action::choose_source, 0U);
