@@ -62,18 +62,35 @@ using json = nlohmann::json;
 
 constexpr double kPollSeconds = 0.10;
 
-// Share Check page geometry. Widgets with a top-left label need kLabelHeight of
-// clear space above their box, so every labeled input row reserves it explicitly.
+// Share Check page geometry. Every row reserves its full height (a top-left
+// label band plus the widget box when needed) and kRowGap before the next row,
+// so no widget can ever be placed on top of the one before it.
 constexpr int kPagePadding = 18;
+constexpr int kCaptionTop = 16;
 constexpr int kMinimumContentWidth = 560;
 constexpr int kMinimumReviewHeight = 240;
+constexpr int kMinimumBrowserHeight = 28;
+constexpr int kCaptionHeight = 22;
+constexpr int kDescriptionHeight = 42;
 constexpr int kLabelHeight = 20;
 constexpr int kInputHeight = 30;
 constexpr int kCheckHeight = 26;
 constexpr int kButtonHeight = 36;
+constexpr int kStatusHeight = 44;
 constexpr int kRowGap = 8;
-constexpr int kFieldAdvance = kLabelHeight + kInputHeight + kRowGap;
+constexpr int kColumnGap = 10;
 constexpr int kTabHeaderHeight = 28;
+constexpr int kPanelPadding = 8;
+constexpr int kSummaryHeight = 84;
+constexpr int kNoteHeight = 20;
+constexpr int kFilesButtonWidth = 220;
+constexpr int kFolderButtonWidth = 84;
+constexpr int kAnalyzeWidth = 190;
+constexpr int kCancelWidth = 110;
+constexpr int kExportWidth = 180;
+constexpr int kDispositionCaptionWidth = 140;
+constexpr int kDispositionWidth = 240;
+constexpr int kApplyWidth = 160;
 
 constexpr std::size_t kMaximumPathBytes = 16U << 10U;
 constexpr std::size_t kMaximumLanguageInputBytes = 4U << 10U;
@@ -328,6 +345,14 @@ class ShareCheckWorkspace::Impl final {
         page_->type(Fl_Scroll::BOTH);
         page_->begin();
 
+        // A single content group is the scrolling child of the Fl_Scroll (the
+        // documented FLTK pattern). Keeping every widget inside it means the
+        // scrollbars, which are themselves children of the Fl_Scroll, are laid
+        // out beside the content instead of on top of it.
+        content_ = new Fl_Group(0, 0, 0, 0);
+        content_->box(FL_NO_BOX);
+        content_->begin();
+
         title_ = make_caption(0, 0, 0, "Inspect a selected set of local PDFs and raster images before sharing");
         description_ = new Fl_Box(0, 0, 0, 0,
             "Sensitive values stay local and are never placed in the report. Findings show categories, opaque source IDs, and counts.");
@@ -382,9 +407,6 @@ class ShareCheckWorkspace::Impl final {
         cancel_->deactivate();
         export_ = make_button(0, 0, 0, "Export category-only report…");
         export_->deactivate();
-        status_ = new Fl_Box(0, 0, 0, 0, "Status: choose local PDFs or images");
-        status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-        status_->labelsize(12);
 
         review_tabs_ = new Fl_Tabs(0, 0, 0, 0);
         review_tabs_->begin();
@@ -421,6 +443,20 @@ class ShareCheckWorkspace::Impl final {
         coverage_->tooltip("Per-file coverage and coverage gaps for the current report.");
         coverage_page_->end();
         review_tabs_->end();
+        content_->end();
+
+        // The status line and the corner marker are direct children of the
+        // scroll. The status line must stay a sibling of the content group so
+        // the wrapped status text is reachable directly from the page.
+        status_ = new Fl_Box(0, 0, 0, 0, "Status: choose local PDFs or images");
+        status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        status_->labelsize(12);
+
+        // Invisible corner marker: Fl_Scroll sizes its scrollbars from the
+        // bounding box of its direct children, so this carries the real content
+        // extent while the content group itself stays clear of the scrollbars.
+        spacer_ = new Fl_Box(0, 0, 1, 1);
+        spacer_->box(FL_NO_BOX);
         page_->end();
 
         page_->relayout = [this](int width, int height) { layout_page(width, height); };
@@ -442,73 +478,109 @@ class ShareCheckWorkspace::Impl final {
         if (title_ == nullptr) return;
         const int px = page_->x();
         const int py = page_->y();
-        // Below kMinimumContentWidth the page keeps this content width and the
-        // Fl_Scroll (type BOTH) provides horizontal scrolling instead of
-        // squeezing rows into overlapping rectangles.
-        const int content_width = std::max(kMinimumContentWidth, width - 2 * kPagePadding);
+        const int scroll_size = std::max(0, Fl::scrollbar_size());
+        const int inner_width = std::max(1, width - scroll_size);
+        const int inner_height = std::max(1, height - scroll_size);
+
+        // The content group is the scrolling child of the Fl_Scroll. Its own
+        // rectangle stays a one-pixel marker at the page origin: the form's
+        // extent is carried by the corner marker below, so the group can never
+        // intersect the scrollbars. Its children are laid out at full size.
+        content_->resize(px, py, 1, 1);
+
+        const int content_width = std::max(kMinimumContentWidth, inner_width - 2 * kPagePadding);
         const int x = px + kPagePadding;
-        int y = py + 16;
+        int y = py + kCaptionTop;
 
-        title_->resize(x, y, content_width, 22);
-        y += 26;
-        description_->resize(x, y, content_width, 42);
-        y += 48;
+        title_->resize(x, y, content_width, kCaptionHeight);
+        y += kCaptionHeight + kRowGap;
 
-        choose_files_->resize(x, y, 220, kButtonHeight);
-        selected_label_->resize(x + 230, y, content_width - 230, kButtonHeight);
-        y += 44;
+        description_->resize(x, y, content_width, kDescriptionHeight);
+        y += kDescriptionHeight + kRowGap;
+
+        choose_files_->resize(x, y, kFilesButtonWidth, kButtonHeight);
+        selected_label_->resize(x + kFilesButtonWidth + kColumnGap, y,
+                                std::max(1, content_width - kFilesButtonWidth - kColumnGap), kButtonHeight);
+        y += kButtonHeight + kRowGap;
 
         ocr_enabled_->resize(x, y, content_width, kCheckHeight);
         y += kCheckHeight + kRowGap;
-        tessdata_path_->resize(x, y + kLabelHeight, content_width - 94, kInputHeight);
-        choose_tessdata_->resize(x + content_width - 84, y + kLabelHeight, 84, kInputHeight);
-        y += kFieldAdvance;
+
+        const int folder_x = x + content_width - kFolderButtonWidth;
+        const int field_width = std::max(1, content_width - kFolderButtonWidth - kColumnGap);
+        tessdata_path_->resize(x, y + kLabelHeight, field_width, kInputHeight);
+        choose_tessdata_->resize(folder_x, y + kLabelHeight, kFolderButtonWidth, kInputHeight);
+        y += kLabelHeight + kInputHeight + kRowGap;
+
         languages_->resize(x, y + kLabelHeight, content_width, kInputHeight);
-        y += kFieldAdvance;
+        y += kLabelHeight + kInputHeight + kRowGap;
 
         face_enabled_->resize(x, y, content_width, kCheckHeight);
         y += kCheckHeight + kRowGap;
-        face_cascade_path_->resize(x, y + kLabelHeight, content_width - 94, kInputHeight);
-        choose_face_cascade_->resize(x + content_width - 84, y + kLabelHeight, 84, kInputHeight);
-        y += kFieldAdvance;
 
-        analyze_->resize(x, y, 190, kButtonHeight);
-        cancel_->resize(x + 200, y, 110, kButtonHeight);
-        export_->resize(x + content_width - 180, y, 180, kButtonHeight);
-        y += 44;
+        face_cascade_path_->resize(x, y + kLabelHeight, field_width, kInputHeight);
+        choose_face_cascade_->resize(folder_x, y + kLabelHeight, kFolderButtonWidth, kInputHeight);
+        y += kLabelHeight + kInputHeight + kRowGap;
 
-        status_->resize(x, y, content_width, 44);
-        y += 52;
+        analyze_->resize(x, y, kAnalyzeWidth, kButtonHeight);
+        cancel_->resize(x + kAnalyzeWidth + kColumnGap, y, kCancelWidth, kButtonHeight);
+        export_->resize(x + content_width - kExportWidth, y, kExportWidth, kButtonHeight);
+        y += kButtonHeight + kRowGap;
 
-        // The review area absorbs the remaining page height, with
+        status_->resize(x, y, content_width, kStatusHeight);
+        y += kStatusHeight + kRowGap;
+
+        // The review area absorbs the remaining inner height, with
         // kMinimumReviewHeight as the floor that makes the page scroll instead.
-        const int tabs_height = std::max(kMinimumReviewHeight, height - (y - py) - 12);
+        const int tabs_height = std::max(kMinimumReviewHeight, py + inner_height - y - kRowGap);
         review_tabs_->resize(x, y, content_width, tabs_height);
-        const int inner_y = y + kTabHeaderHeight;
-        const int inner_height = std::max(1, tabs_height - kTabHeaderHeight);
-        review_page_->resize(x, inner_y, content_width, inner_height);
-        coverage_page_->resize(x, inner_y, content_width, inner_height);
 
-        const int inner_x = x + 8;
-        const int inner_width = content_width - 16;
-        summary_->resize(inner_x, inner_y + 8, inner_width, 84);
+        const int tab_inner_y = y + kTabHeaderHeight;
+        const int tab_inner_height = std::max(1, tabs_height - kTabHeaderHeight);
+        review_page_->resize(x, tab_inner_y, content_width, tab_inner_height);
+        coverage_page_->resize(x, tab_inner_y, content_width, tab_inner_height);
 
-        // Controls occupy their own row; the caveat gets a full-width wrapped
-        // line underneath so it can never be clipped to zero width.
-        constexpr int note_height = 20;
-        constexpr int controls_block = kButtonHeight + kRowGap + note_height + 2;
-        const int controls_y = inner_y + inner_height - controls_block;
-        findings_->resize(inner_x, inner_y + 100, inner_width,
-                          std::max(28, controls_y - (inner_y + 100) - 10));
-        disposition_caption_->resize(inner_x, controls_y + 7, 140, 22);
-        disposition_->resize(x + 150, controls_y + 3, 240, 30);
-        apply_->resize(x + 400, controls_y, 160, kButtonHeight);
-        note_caption_->resize(inner_x, controls_y + kButtonHeight + kRowGap, inner_width, note_height);
-        coverage_->resize(inner_x, inner_y + 8, inner_width,
-                          std::max(28, inner_height - 16));
+        const int inner_x = x + kPanelPadding;
+        const int inner_field_width = std::max(1, content_width - 2 * kPanelPadding);
+
+        summary_->resize(inner_x, tab_inner_y + kPanelPadding, inner_field_width, kSummaryHeight);
+
+        // Controls occupy their own row at the bottom of the review page; the
+        // caveat gets a full-width wrapped line underneath.
+        const int controls_height = kButtonHeight + kRowGap + kNoteHeight;
+        const int controls_y = tab_inner_y + tab_inner_height - controls_height - kPanelPadding;
+        const int findings_y = tab_inner_y + kPanelPadding + kSummaryHeight + kRowGap;
+        findings_->resize(inner_x, findings_y, inner_field_width,
+                          std::max(kMinimumBrowserHeight, controls_y - findings_y - kRowGap));
+
+        disposition_caption_->resize(inner_x, controls_y + (kButtonHeight - kCaptionHeight) / 2,
+                                     kDispositionCaptionWidth, kCaptionHeight);
+        const int disposition_x = inner_x + kDispositionCaptionWidth + kColumnGap;
+        disposition_->resize(disposition_x, controls_y + (kButtonHeight - kInputHeight) / 2,
+                             kDispositionWidth, kInputHeight);
+        const int apply_x = disposition_x + kDispositionWidth + kColumnGap;
+        apply_->resize(apply_x, controls_y,
+                       std::min(kApplyWidth, std::max(1, inner_x + inner_field_width - apply_x)),
+                       kButtonHeight);
+        note_caption_->resize(inner_x, controls_y + kButtonHeight + kRowGap, inner_field_width, kNoteHeight);
+
+        coverage_->resize(inner_x, tab_inner_y + kPanelPadding, inner_field_width,
+                          std::max(kMinimumBrowserHeight, tab_inner_height - 2 * kPanelPadding));
+
+        // Corner marker for the scroll extent. It is kept outside the content
+        // group and out of both scrollbar strips.
+        int spacer_x = std::max(x + content_width - 1, px + inner_width - 1);
+        int spacer_y = std::max(y + tabs_height - 1, py + inner_height - 1);
+        if (spacer_x >= px + inner_width && spacer_x < px + width && spacer_y < py + inner_height)
+            spacer_y = py + inner_height;
+        if (spacer_y >= py + inner_height && spacer_y < py + height && spacer_x < px + inner_width)
+            spacer_x = px + inner_width;
+        spacer_->resize(spacer_x, spacer_y, 1, 1);
+
         review_tabs_->init_sizes();
         review_page_->init_sizes();
         coverage_page_->init_sizes();
+        content_->init_sizes();
     }
 
     void set_status(std::string_view text) {
@@ -1027,6 +1099,8 @@ class ShareCheckWorkspace::Impl final {
 
     Fl_Tabs* parent_tabs_{};
     ShareCheckPage* page_{};
+    Fl_Group* content_{};
+    Fl_Box* spacer_{};
     Fl_Tabs* review_tabs_{};
     Fl_Group* review_page_{};
     Fl_Group* coverage_page_{};
