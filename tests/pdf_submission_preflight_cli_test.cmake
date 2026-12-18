@@ -23,7 +23,8 @@ pad_xref_offset(object_three_offset_padded "${object_three_offset}")
 string(APPEND pdf "xref\n0 4\n0000000000 65535 f \n${object_one_offset_padded} 00000 n \n${object_two_offset_padded} 00000 n \n${object_three_offset_padded} 00000 n \n")
 string(APPEND pdf "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref_offset}\n%%EOF\n")
 set(pdf_file "${TEST_DIRECTORY}/minimal.pdf")
-file(WRITE "${pdf_file}" "${pdf}")
+# file(WRITE) rewrites LF as CRLF on Windows, which would invalidate every xref offset above.
+file(CONFIGURE OUTPUT "${pdf_file}" CONTENT "${pdf}" NEWLINE_STYLE UNIX)
 
 set(profile_file "${TEST_DIRECTORY}/profile.json")
 file(WRITE "${profile_file}" "{\"profile\":{\"profile_id\":\"cli-fixture\",\"minimum_page_count\":1}}")
