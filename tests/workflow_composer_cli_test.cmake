@@ -27,7 +27,8 @@ endif()
 execute_process(
     COMMAND "${NUDGLET_CLI}" workflow template-instantiate --template "${template}" --inputs "${overrides}"
     RESULT_VARIABLE instantiate_result OUTPUT_VARIABLE instantiate_output ERROR_VARIABLE instantiate_error)
-if(NOT instantiate_result EQUAL 0 OR NOT instantiate_output MATCHES "\"missing_required_inputs\": \[\]")
+string(FIND "${instantiate_output}" "\"missing_required_inputs\": []" instantiate_missing_found)
+if(NOT instantiate_result EQUAL 0 OR instantiate_missing_found EQUAL -1)
     message(FATAL_ERROR "Workflow template instantiation failed (${instantiate_result}): ${instantiate_error} ${instantiate_output}")
 endif()
 
@@ -65,7 +66,8 @@ execute_process(
     COMMAND "${NUDGLET_CLI}" workflow template-catalog instantiate --id identify-selected-file
             --catalog "${catalog}" --inputs "${overrides}"
     RESULT_VARIABLE catalog_instantiate_result OUTPUT_VARIABLE catalog_instantiate_output ERROR_VARIABLE catalog_instantiate_error)
-if(NOT catalog_instantiate_result EQUAL 0 OR NOT catalog_instantiate_output MATCHES "\"missing_required_inputs\": \[\]")
+string(FIND "${catalog_instantiate_output}" "\"missing_required_inputs\": []" catalog_instantiate_missing_found)
+if(NOT catalog_instantiate_result EQUAL 0 OR catalog_instantiate_missing_found EQUAL -1)
     message(FATAL_ERROR "Workflow catalog instantiation failed (${catalog_instantiate_result}): ${catalog_instantiate_error} ${catalog_instantiate_output}")
 endif()
 
@@ -79,7 +81,8 @@ endif()
 execute_process(
     COMMAND "${NUDGLET_CLI}" workflow template-catalog list --catalog "${catalog}"
     RESULT_VARIABLE catalog_empty_result OUTPUT_VARIABLE catalog_empty_output ERROR_VARIABLE catalog_empty_error)
-if(NOT catalog_empty_result EQUAL 0 OR NOT catalog_empty_output MATCHES "\"templates\": \[\]")
+string(FIND "${catalog_empty_output}" "\"templates\": []" catalog_empty_found)
+if(NOT catalog_empty_result EQUAL 0 OR catalog_empty_found EQUAL -1)
     message(FATAL_ERROR "Workflow catalog was not empty after removal (${catalog_empty_result}): ${catalog_empty_error} ${catalog_empty_output}")
 endif()
 
