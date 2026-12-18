@@ -650,7 +650,6 @@ private:
             if (busy_) {
                 cancellation_.request_stop();
                 if (worker_.joinable()) worker_.request_stop();
-                cancel_button_->deactivate();
                 set_status("Cancellation requested. File reading or parsing is stopping; partial findings will be discarded.");
             }
             break;
