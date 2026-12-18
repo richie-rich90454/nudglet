@@ -142,6 +142,7 @@ add_library(nudglet_core
     core/src/workers/podofo_searchable_pdf_worker_protocol.cpp
     core/src/workers/archive_worker_protocol.cpp
     core/src/workers/network_worker_protocol.cpp
+    core/src/workers/media_worker_protocol.cpp
     core/src/engines/engine_manager.cpp
     core/src/engines/engine_catalog.cpp
     core/src/engines/local_archive_engine_store.cpp
@@ -426,6 +427,7 @@ endif()
 add_executable(nudglet-worker-network
     app/worker/network_worker.cpp
     core/src/workers/network_worker_protocol.cpp
+    core/src/workers/media_worker_protocol.cpp
     core/src/diagnostics/citation_network.cpp
     core/src/diagnostics/citation_auditor.cpp)
 target_include_directories(nudglet-worker-network PRIVATE core/include)
@@ -442,6 +444,20 @@ else()
     target_compile_options(nudglet-worker-network PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 endif()
 
+add_executable(nudglet-worker-media
+    app/worker/media_worker.cpp
+    core/src/workers/media_worker_protocol.cpp)
+target_include_directories(nudglet-worker-media PRIVATE core/include ${FFMPEG_INCLUDE_DIRS})
+target_compile_features(nudglet-worker-media PRIVATE cxx_std_20)
+set_target_properties(nudglet-worker-media PROPERTIES CXX_EXTENSIONS OFF)
+target_link_directories(nudglet-worker-media PRIVATE ${FFMPEG_LIBRARY_DIRS})
+target_link_libraries(nudglet-worker-media PRIVATE
+    nudglet_worker_protocol ${NUDGLET_JSON_TARGET} ${FFMPEG_LIBRARIES})
+if(MSVC)
+    target_compile_options(nudglet-worker-media PRIVATE /W4 /permissive- /EHsc)
+else()
+    target_compile_options(nudglet-worker-media PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+endif()
 set(NUDGLET_PDFIUM_SDK_ROOT "" CACHE PATH
     "Path to a source-built PDFium SDK artifact containing include/ and lib/")
 option(NUDGLET_BUILD_PDFIUM_WORKER "Build the isolated PDFium worker when its SDK is available" ON)
@@ -818,6 +834,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/podofo_searchable_pdf_worker_protocol_test.cpp
         tests/archive_worker_protocol_test.cpp
         tests/network_worker_protocol_test.cpp
+        tests/media_worker_protocol_test.cpp
     )
     target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_core_tests PROPERTIES CXX_EXTENSIONS OFF)
@@ -1864,7 +1881,19 @@ if(TARGET nudglet-worker-network)
         )
     endif()
 endif()
-if(TARGET nudglet-worker-face-detection)
+if(TARGET nudglet-worker-media)
+    if(APPLE)
+        install(TARGETS nudglet-worker-media
+            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME DESTINATION Nudglet.app/Contents/MacOS
+        )
+    else()
+        install(TARGETS nudglet-worker-media
+            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    endif()
+endif()if(TARGET nudglet-worker-face-detection)
     if(APPLE)
         install(TARGETS nudglet-worker-face-detection
             RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
