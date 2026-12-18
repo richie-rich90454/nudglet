@@ -767,6 +767,7 @@ private:
         const int list_width = std::max(250, full / 3);
         make_caption(left, content_y - 22, list_width, "Compatibility findings");
         findings_browser_ = new Fl_Browser(left, content_y, list_width, content_height);
+        findings_browser_->type(FL_HOLD_BROWSER);
         findings_browser_->textsize(12);
         findings_browser_->callback(finding_callback, this);
         make_caption(left + list_width + 16, content_y - 22,
