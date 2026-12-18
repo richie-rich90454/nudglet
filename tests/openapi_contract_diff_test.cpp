@@ -65,7 +65,7 @@ TEST_CASE("OpenAPI Contract Diff classifies endpoint changes without echoing sou
 
 TEST_CASE("OpenAPI Contract Diff reports removed operations and changed response schemas") {
     const std::string previous = R"({"openapi":"3.0.0","info":{"title":"API","version":"1"},"paths":{
-      "/items":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"string"}}}}}}}},
+      "/items":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"string"}}}}}}}}},
       "/old":{"delete":{"responses":{"204":{"description":"gone"}}}}}})";
     const std::string current = R"({"openapi":"3.0.0","info":{"title":"API","version":"2"},"paths":{
       "/items":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"array"}}}}}}}}})";
@@ -168,13 +168,13 @@ TEST_CASE("OpenAPI Contract Diff detects numeric and boolean enum narrowing") {
     const std::string previous = R"({
       "openapi":"3.0.0","info":{"title":"API","version":"1"},"paths":{
         "/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"enum":[1,2]}}}},
-        "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"enum":[true,false]}}}}}}
+        "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"enum":[true,false]}}}}}}}
       }
     })";
     const std::string current = R"({
       "openapi":"3.0.0","info":{"title":"API","version":"1"},"paths":{
         "/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"enum":[1]}}}},
-        "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"enum":[true]}}}}}}
+        "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"enum":[true]}}}}}}}
       }
     })";
 
