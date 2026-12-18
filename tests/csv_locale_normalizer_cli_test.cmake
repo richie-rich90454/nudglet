@@ -3,8 +3,10 @@ file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 
 set(csv_path "${TEST_DIRECTORY}/localized.csv")
 set(csv_text "customer_id;amount;date;active\n000123;1.234,50;31.12.2024;wahr\n")
-file(WRITE "${csv_path}" "${csv_text}")
-# file(WRITE) uses text mode on Windows, so compare against the bytes actually on disk.
+# Force LF on every platform: file(WRITE) uses text mode on Windows and would store CRLF,
+# while file(READ) hands back translated line endings.
+file(CONFIGURE OUTPUT "${csv_path}" CONTENT "${csv_text}" NEWLINE_STYLE UNIX)
+# Compare against the bytes actually on disk.
 file(READ "${csv_path}" csv_source_text)
 file(SHA256 "${csv_path}" source_hash_before)
 
