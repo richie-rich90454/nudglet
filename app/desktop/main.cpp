@@ -208,6 +208,34 @@ constexpr std::size_t kCodeReaderMaximumClipboardBytes = 1U << 20U;
 
 constexpr int kMinimumDashboardWidth = 1024;
 constexpr int kMinimumDashboardHeight = 768;
+// Height reserved for an Fl_Tabs tab strip. Fl_Tabs::tab_height() returns the
+// gap between its own bounds and its children, so pages must be inset by this.
+constexpr int kTabHeaderHeight = 24;
+
+// Workspace pages are created at the full Fl_Tabs rectangle, which makes
+// Fl_Tabs::tab_height() zero and hides the tab strip. Move each such page down
+// by the tab header height while keeping its bottom edge. Only the page
+// rectangle moves: Fl_Tabs clips the child area below the tab strip, so page
+// contents keep their coordinates and are not drawn over the tabs.
+void normalize_tab_page_geometry(Fl_Group* group) {
+    if (group == nullptr) return;
+    for (int index = 0; index < group->children(); ++index) {
+        Fl_Widget* child = group->child(index);
+        if (child == nullptr) continue;
+        if (auto* tabs = dynamic_cast<Fl_Tabs*>(child)) {
+            for (int page_index = 0; page_index < tabs->children(); ++page_index) {
+                Fl_Widget* page = tabs->child(page_index);
+                if (page == nullptr || page->y() >= tabs->y() + kTabHeaderHeight) continue;
+                const int bottom = page->y() + page->h();
+                const int top = tabs->y() + kTabHeaderHeight;
+                if (bottom <= top) continue;
+                page->Fl_Widget::resize(page->x(), top, page->w(), bottom - top);
+                if (auto* page_group = page->as_group()) page_group->init_sizes();
+            }
+        }
+        if (auto* child_group = child->as_group()) normalize_tab_page_geometry(child_group);
+    }
+}
 
 class PrivateRequestManifest;
 class CodeReaderRegionCanvas;
@@ -2016,6 +2044,23 @@ void cancel_code_reader(Fl_Widget*, void*) {
 }
 
 void close_application(Fl_Widget*, void*) {
+    // FLTK turns Escape into a callback with FL_REASON_CANCELLED (Fl::handle_
+    // in Fl.cxx). Escape must never quit the application.
+    const bool escape = Fl::callback_reason() == FL_REASON_CANCELLED ||
+        ((Fl::event() == FL_KEYBOARD || Fl::event() == FL_SHORTCUT) &&
+         Fl::event_key() == FL_Escape);
+    if (escape) {
+        if (operation_active) {
+            operation_cancellation.request_stop();
+            status_box->copy_label("Cancellation requested. Use the window close button to exit after the operation stops.");
+        }
+        return;
+    }
+    if (operation_active) {
+        const int choice = fl_choice("A local operation is still running. Close Nudglet anyway?",
+                                     "Keep running", "Close", nullptr);
+        if (choice != 1) return;
+    }
     {
         std::lock_guard lock(command_result_mutex);
         application_closing = true;
@@ -2322,6 +2367,7 @@ int main() {
         if (found == visible_capabilities.end()) return;
         if (workspace_tabs->children() > 0) workspace_tabs->value(workspace_tabs->child(0));
         capability_browser->value(static_cast<int>(std::distance(visible_capabilities.begin(), found)) + 1);
+        capability_browser->make_visible(capability_browser->value());
         show_selected_capability();
     };
     nudglet::desktop::CommandPaletteWorkspace command_palette(*window, open_capability,
@@ -2344,7 +2390,8 @@ int main() {
     // page follows the tab area, and each page's main content widget absorbs
     // the size change so fixed-position labels are never left outside the
     // visible pane.
-    workspace_tabs->resizable(workspace_tabs);
+    normalize_tab_page_geometry(window);
+    if (workspace_tabs->children() > 0) workspace_tabs->resizable(workspace_tabs->child(0));
     workspace_tabs->init_sizes();
     detail_resize_spacer->parent()->resizable(detail_resize_spacer);
     detail_resize_spacer->parent()->init_sizes();
@@ -2357,7 +2404,8 @@ int main() {
     code_builder_stderr_display->parent()->resizable(code_builder_stderr_display);
     code_builder_stderr_display->parent()->init_sizes();
     Fl_Group* builder_report_tabs = code_builder_result_display->parent()->parent();
-    builder_report_tabs->resizable(builder_report_tabs);
+    if (builder_report_tabs->children() > 0)
+        builder_report_tabs->resizable(builder_report_tabs->child(0));
     builder_report_tabs->init_sizes();
     command_result_display->parent()->resizable(command_result_display);
     command_result_display->parent()->init_sizes();
@@ -2425,20 +2473,43 @@ int main() {
     brand_box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     intro_box->labelcolor(fl_rgb_color(100U, 108U, 110U));
     detail_title->labelcolor(fl_rgb_color(43U, 70U, 83U));
-    detail_title->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    capability_browser->has_scrollbar(Fl_Browser::BOTH);
-    detail_description->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    detail_inputs->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    detail_outputs->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    detail_permissions->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    code_builder_intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    code_builder_text_help->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    code_builder_url_help->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    code_builder_product_help->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    code_builder_privacy_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    code_builder_status->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    code_reader_status->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    status_box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    detail_title->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    detail_category->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE);
+    detail_state->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE);
+    detail_description->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    detail_inputs->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    detail_outputs->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    detail_permissions->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    search_input->align(FL_ALIGN_TOP_LEFT);
+    search_input->vertical_label_margin(2);
+    search_input->tooltip("Filter the capability list by name, description, or keyword.");
+    category_choice->align(FL_ALIGN_TOP_LEFT);
+    category_choice->vertical_label_margin(2);
+    category_choice->tooltip("Show one capability category at a time.");
+    capability_browser->type(FL_HOLD_BROWSER);
+    capability_browser->has_scrollbar(Fl_Browser::VERTICAL);
+    capability_browser->linespacing(2);
+    capability_browser->tooltip("Capability list. Use the arrow keys to move, Enter or a click to open details.");
+    workspace_tabs->tooltip("Workspace tabs. Use the arrow keys while the tab strip has focus.");
+    command_palette_button->tooltip("Open the command palette to jump to a capability.");
+    copy_id_button->tooltip("Copy the selected capability identifier.");
+    command_arguments_input->align(FL_ALIGN_TOP_LEFT);
+    command_arguments_input->tooltip("JSON array of CLI arguments, for example [\"file\", \"identify\", \"report.pdf\"].");
+    code_builder_intro->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    code_builder_text_help->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE);
+    code_builder_url_help->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE);
+    code_builder_product_help->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    code_builder_privacy_note->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    code_builder_status->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE);
+    code_reader_status->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    status_box->align(FL_ALIGN_TOP_LEFT | FL_ALIGN_INSIDE);
+    code_reader_selection_display->align(FL_ALIGN_TOP_LEFT);
+    code_reader_selection_display->tooltip("Files and screen captures selected for the next local scan.");
+    code_reader_result_display->tooltip("JSON results from the local scan. Use the scrollbars to read long output.");
+    code_builder_result_display->tooltip("JSON output from the local builder.");
+    code_builder_stderr_display->tooltip("Standard error from the local builder.");
+    command_result_display->tooltip("Output from the local CLI operation.");
+    code_builder_sheet_preview->tooltip("Queued payload summaries. Payload values are not shown.");
     for (const auto category : categories) {
         category_choice->add(std::string(nudglet::capabilities::to_string(category)).c_str());
     }
@@ -2492,6 +2563,7 @@ int main() {
     refresh_capabilities();
     refresh_code_reader_selection();
     window->show();
+    search_input->take_focus();
     const int result = Fl::run();
     operation_cancellation.request_stop();
     if (operation_thread.joinable()) operation_thread.join();
