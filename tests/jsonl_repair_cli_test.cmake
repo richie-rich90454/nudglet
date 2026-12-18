@@ -3,8 +3,10 @@ file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 
 set(jsonl_path "${TEST_DIRECTORY}/events.jsonl")
 set(jsonl_text "{\"id\":1}\n{\"id\":2},\nnot-json\n\n{\"id\":4}\n")
-file(WRITE "${jsonl_path}" "${jsonl_text}")
-# file(WRITE) uses text mode on Windows; the preview must match the bytes actually written.
+# Force LF on every platform: file(WRITE) uses text mode on Windows and would store CRLF,
+# while file(READ) hands back translated line endings.
+file(CONFIGURE OUTPUT "${jsonl_path}" CONTENT "${jsonl_text}" NEWLINE_STYLE UNIX)
+# The preview must match the bytes actually written.
 file(READ "${jsonl_path}" jsonl_source_text)
 file(SHA256 "${jsonl_path}" source_hash_before)
 
