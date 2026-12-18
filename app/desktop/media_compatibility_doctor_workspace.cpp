@@ -460,6 +460,7 @@ private:
         const int list_width = std::max(230, full / 3);
         make_caption(left, content_y - 22, list_width, "Reported streams");
         tracks_browser_ = new Fl_Browser(left, content_y, list_width, content_height);
+        tracks_browser_->type(FL_HOLD_BROWSER);
         tracks_browser_->textsize(12);
         tracks_browser_->callback(track_callback, this);
         make_caption(left + list_width + 16, content_y - 22,
@@ -486,6 +487,8 @@ private:
         bind(next_button_, Action::next_page, 3U);
         page_->end();
         parent_tabs_->end();
+        page_->resizable(tracks_browser_);
+        page_->init_sizes();
     }
 
     void set_status(std::string_view text) {
