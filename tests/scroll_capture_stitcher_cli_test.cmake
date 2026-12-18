@@ -1,23 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-only
-if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED SCROLL_CAPTURE_FIXTURE OR NOT DEFINED TEST_DIRECTORY)
-    message(FATAL_ERROR "NUDGLET_CLI, SCROLL_CAPTURE_FIXTURE, and TEST_DIRECTORY are required")
+if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED TEST_DIRECTORY)
+    message(FATAL_ERROR "NUDGLET_CLI and TEST_DIRECTORY are required")
 endif()
 
 file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
-set(first "${TEST_DIRECTORY}/first.ppm")
-set(second "${TEST_DIRECTORY}/second.ppm")
-set(duplicate "${TEST_DIRECTORY}/duplicate.ppm")
-set(unrelated "${TEST_DIRECTORY}/unrelated.ppm")
-execute_process(
-    COMMAND "${SCROLL_CAPTURE_FIXTURE}" "${first}" "${second}" "${duplicate}" "${unrelated}"
-    RESULT_VARIABLE fixture_result
-    OUTPUT_VARIABLE fixture_output
-    ERROR_VARIABLE fixture_error
-)
-if(NOT fixture_result EQUAL 0)
-    message(FATAL_ERROR "The scrolling-capture fixtures could not be created (${fixture_result}): ${fixture_error}\n${fixture_output}")
-endif()
+# The capture CLI accepts PNG/JPEG/BMP/TIFF/WebP still images. Exact-byte BMP fixtures are used
+# because the scroll-capture fixture executable emits PPM, which the still-image decoder rejects.
+get_filename_component(script_directory "${CMAKE_SCRIPT_MODE_FILE}" DIRECTORY)
+set(capture_fixture_directory "${script_directory}/fixtures/scroll-capture")
+set(first "${capture_fixture_directory}/first.bmp")
+set(second "${capture_fixture_directory}/second.bmp")
+set(unrelated "${capture_fixture_directory}/unrelated.bmp")
+foreach(required_capture IN ITEMS "${first}" "${second}" "${unrelated}")
+    if(NOT EXISTS "${required_capture}")
+        message(FATAL_ERROR "The scrolling-capture fixture ${required_capture} is missing.")
+    endif()
+endforeach()
 
 set(stitched "${TEST_DIRECTORY}/stitched.ppm")
 execute_process(
@@ -60,7 +59,7 @@ endif()
 
 set(collapsed "${TEST_DIRECTORY}/collapsed.ppm")
 execute_process(
-    COMMAND "${NUDGLET_CLI}" capture stitch "${first}" "${duplicate}" --output "${collapsed}" --json
+    COMMAND "${NUDGLET_CLI}" capture stitch "${first}" "${first}" --output "${collapsed}" --json
     RESULT_VARIABLE duplicate_result
     OUTPUT_VARIABLE duplicate_report
     ERROR_VARIABLE duplicate_error
