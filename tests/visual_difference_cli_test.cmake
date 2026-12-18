@@ -11,10 +11,13 @@ set(output_file "${TEST_DIRECTORY}/affine-preview.ppm")
 file(REMOVE "${reference_file}" "${comparison_file}" "${reference_text_file}"
     "${comparison_text_file}" "${output_file}")
 
-string(ASCII 32 40 48 56 64 72 80 88 96 104 112 120 reference_pixels)
-string(ASCII 36 44 52 60 68 76 84 92 100 108 116 124 comparison_pixels)
-file(WRITE "${reference_file}" "P6\n2 2\n255\n${reference_pixels}")
-file(WRITE "${comparison_file}" "P6\n2 2\n255\n${comparison_pixels}")
+# Space-separated header fields and a first pixel above the whitespace range keep the raster
+# byte-exact: CMake file(WRITE) runs in text mode on Windows and rewrites every LF to CRLF,
+# which would shift the binary PPM payload that follows the header.
+string(ASCII 33 41 49 57 65 73 81 89 97 105 113 121 reference_pixels)
+string(ASCII 37 45 53 61 69 77 85 93 101 109 117 125 comparison_pixels)
+file(WRITE "${reference_file}" "P6 2 2 255 ${reference_pixels}")
+file(WRITE "${comparison_file}" "P6 2 2 255 ${comparison_pixels}")
 file(WRITE "${reference_text_file}" "alpha\nbeta\n")
 file(WRITE "${comparison_text_file}" "alpha\ngamma\n")
 
