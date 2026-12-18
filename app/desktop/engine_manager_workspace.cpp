@@ -447,6 +447,7 @@ class EngineManagerWorkspace::Impl final {
         engine_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         engine_label->labelfont(FL_BOLD);
         inventory_ = new Fl_Browser(left, y + 192, full, std::max(80, height - 506));
+        inventory_->type(FL_HOLD_BROWSER);
         inventory_->textsize(11);
         inventory_->callback(selection_callback, this);
         details_ = new Fl_Multiline_Output(left, y + height - 300, full, 72, "Selected engine and license details");
@@ -480,6 +481,8 @@ class EngineManagerWorkspace::Impl final {
         unload_button_ = add_button(left + 735, y + height - 42, std::max(100, full - 735), "Unload", Action::unload);
         page_->end();
         parent_->end();
+        page_->resizable(inventory_);
+        page_->init_sizes();
         set_enabled(true);
         install_button_->deactivate();
         execute_remove_button_->deactivate();
