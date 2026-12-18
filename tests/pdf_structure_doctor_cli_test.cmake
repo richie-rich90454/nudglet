@@ -32,7 +32,8 @@ foreach(object_number RANGE 1 4)
     string(APPEND pdf "${zero_prefix}${object_offset} 00000 n \n")
 endforeach()
 string(APPEND pdf "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref_offset}\n%%EOF\n")
-file(WRITE "${source_pdf}" "${pdf}")
+# file(WRITE) rewrites LF as CRLF on Windows, which would invalidate every xref offset above.
+file(CONFIGURE OUTPUT "${source_pdf}" CONTENT "${pdf}" NEWLINE_STYLE UNIX)
 file(WRITE "${invalid_pdf}" "not a PDF\n")
 
 execute_process(
