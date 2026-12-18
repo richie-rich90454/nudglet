@@ -296,21 +296,23 @@ struct DuplicateJsonKey final {};
     if (json_nesting_exceeds_limit(text, cancellation)) {
         throw ResourceLimit{};
     }
-    std::map<int, std::set<std::string, std::less<>>> object_keys;
+    std::vector<std::set<std::string, std::less<>>> object_keys;
     bool duplicate = false;
-    const auto callback = [&](int depth, Json::parse_event_t event, Json& parsed) {
+    const auto callback = [&](int, Json::parse_event_t event, Json& parsed) {
         if (cancellation.stop_requested()) {
             throw Cancelled{};
         }
         if (event == Json::parse_event_t::object_start) {
-            object_keys[depth].clear();
+            object_keys.emplace_back();
         } else if (event == Json::parse_event_t::key) {
             const auto key = parsed.get<std::string>();
-            if (!object_keys[depth].insert(key).second) {
+            if (object_keys.empty() || !object_keys.back().insert(key).second) {
                 duplicate = true;
             }
         } else if (event == Json::parse_event_t::object_end) {
-            object_keys.erase(depth);
+            if (!object_keys.empty()) {
+                object_keys.pop_back();
+            }
         }
         return true;
     };
