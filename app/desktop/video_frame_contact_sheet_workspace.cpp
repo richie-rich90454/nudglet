@@ -661,6 +661,7 @@ private:
         preview_button_ = make_button(left + full - 174, review_y - 25, 174, "Preview contact sheet");
         preview_button_->deactivate();
         review_browser_ = new Fl_Browser(left, review_y, browser_width, review_height);
+        review_browser_->type(FL_HOLD_BROWSER);
         review_browser_->textsize(11);
         review_browser_->callback(review_callback, this);
         review_detail_ = new Fl_Multiline_Input(left + browser_width + 14, review_y,
