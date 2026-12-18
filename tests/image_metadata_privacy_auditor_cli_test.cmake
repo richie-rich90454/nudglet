@@ -15,7 +15,7 @@ endif()
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" image metadata-audit "${input}"
-        --remove-all-supported --output "${cleaned}" --json
+        --remove-all-supported --output "${cleaned}"
     RESULT_VARIABLE audit_result
     OUTPUT_VARIABLE audit_output
     ERROR_VARIABLE audit_error
@@ -36,7 +36,7 @@ foreach(expected IN ITEMS
 endforeach()
 
 execute_process(
-    COMMAND "${NUDGLET_CLI}" image metadata-audit "${cleaned}" --json
+    COMMAND "${NUDGLET_CLI}" image metadata-audit "${cleaned}"
     RESULT_VARIABLE recheck_result
     OUTPUT_VARIABLE recheck_output
     ERROR_VARIABLE recheck_error
