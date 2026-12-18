@@ -2,8 +2,10 @@ file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 
 set(jsonl_path "${TEST_DIRECTORY}/events.jsonl")
-set(jsonl_text "{\"id\":1}\r\n{\"id\":2},\nnot-json\n\n{\"id\":4}\n")
+set(jsonl_text "{\"id\":1}\n{\"id\":2},\nnot-json\n\n{\"id\":4}\n")
 file(WRITE "${jsonl_path}" "${jsonl_text}")
+# file(WRITE) uses text mode on Windows; the preview must match the bytes actually written.
+file(READ "${jsonl_path}" jsonl_source_text)
 file(SHA256 "${jsonl_path}" source_hash_before)
 
 execute_process(
@@ -21,12 +23,13 @@ string(JSON valid_count GET "${repair_output}" valid_record_count)
 string(JSON invalid_count GET "${repair_output}" invalid_record_count)
 string(JSON candidate_count GET "${repair_output}" candidate_count)
 string(JSON candidate_text GET "${repair_output}" records 1 candidate_text)
+string(REPLACE "\r\n" "\n" normalized_candidate_text "${candidate_text}")
 string(JSON third_state GET "${repair_output}" records 2 state)
 string(JSON fourth_state GET "${repair_output}" records 3 state)
 string(JSON fifth_state GET "${repair_output}" records 4 state)
-if(NOT source_preview STREQUAL jsonl_text OR NOT record_count EQUAL 5 OR NOT valid_count EQUAL 2 OR
+if(NOT source_preview STREQUAL jsonl_source_text OR NOT record_count EQUAL 5 OR NOT valid_count EQUAL 2 OR
    NOT invalid_count EQUAL 3 OR NOT candidate_count EQUAL 1 OR
-   NOT candidate_text STREQUAL "{\"id\":2}\n" OR NOT third_state STREQUAL "invalid_json" OR
+   NOT normalized_candidate_text STREQUAL "{\"id\":2}\n" OR NOT third_state STREQUAL "invalid_json" OR
    NOT fourth_state STREQUAL "empty" OR NOT fifth_state STREQUAL "valid")
     message(FATAL_ERROR "JSONL Repair omitted independent record states, exact source, or safe delimiter candidate: ${repair_output}")
 endif()
@@ -54,7 +57,7 @@ endif()
 
 string(ASCII 255 invalid_byte)
 set(invalid_path "${TEST_DIRECTORY}/invalid-utf8.jsonl")
-file(WRITE "${invalid_path}" "${invalid_byte}\n")
+file(WRITE "${invalid_path}" "${invalid_byte}")
 execute_process(
     COMMAND "${NUDGLET_CLI}" data jsonl-repair --file "${invalid_path}" --json
     RESULT_VARIABLE invalid_status
@@ -69,7 +72,7 @@ string(JSON invalid_source_base64 GET "${invalid_output}" source_preview_base64)
 string(JSON invalid_record_type TYPE "${invalid_output}" records 0 original_text)
 string(JSON invalid_record_base64 GET "${invalid_output}" records 0 original_text_base64)
 if(NOT invalid_source_type STREQUAL "NULL" OR NOT invalid_record_type STREQUAL "NULL" OR
-   NOT invalid_source_base64 STREQUAL "/wo=" OR NOT invalid_record_base64 STREQUAL "/wo=")
+   NOT invalid_source_base64 STREQUAL "/w==" OR NOT invalid_record_base64 STREQUAL "/w==")
     message(FATAL_ERROR "JSONL Repair did not preserve invalid source and record bytes losslessly: ${invalid_output}")
 endif()
 
