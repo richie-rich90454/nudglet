@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -183,19 +184,27 @@ void print_error(const nudglet::OperationError& error, bool as_json, int& exit_c
     exit_code = error.code == nudglet::OperationErrorCode::cancelled ? 130 : 2;
 }
 
+struct AiProvenanceInspectorCliState {
+    std::string input_path;
+    bool include_values{};
+    bool as_json{};
+};
+
 } // namespace
 
 void register_ai_provenance_inspector_command(CLI::App* image_app, int& operation_exit_code) {
     auto* command = image_app->add_subcommand(
         "provenance", "Inspect image provenance metadata without classifying the image as AI-generated or human-created.");
-    std::string input_path;
-    bool include_values = false;
-    bool as_json = false;
-    command->add_option("file", input_path, "Explicitly selected local JPEG, PNG, WebP, classic TIFF, or SVG image.")->required();
-    command->add_flag("--include-values", include_values,
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<AiProvenanceInspectorCliState>();
+    command->add_option("file", state->input_path, "Explicitly selected local JPEG, PNG, WebP, classic TIFF, or SVG image.")->required();
+    command->add_flag("--include-values", state->include_values,
                       "Include bounded metadata values in the report; values can contain personal information.");
-    command->add_flag("--json", as_json, "Write the structured report as JSON.");
-    command->callback([&]() {
+    command->add_flag("--json", state->as_json, "Write the structured report as JSON.");
+    command->callback([state, &operation_exit_code]() {
+        auto& input_path = state->input_path;
+        auto& include_values = state->include_values;
+        auto& as_json = state->as_json;
         const auto bytes = read_bounded_image(path_from_utf8(input_path));
         if (!bytes) {
             print_error({nudglet::OperationErrorCode::io_error,
