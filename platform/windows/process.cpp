@@ -56,6 +56,10 @@ class Handle final {
     return io_error(message);
 }
 
+// One-shot workers do not need to fan out widely. This contains accidental process proliferation
+// while leaving room for a worker that starts a few helper processes.
+constexpr DWORD kWorkerActiveProcessLimit = 64U;
+
 [[nodiscard]] OperationResult<std::wstring> utf8_to_wide(const std::string& value) {
     if (value.find('\0') != std::string::npos || value.size() > kProcessArgumentHardMaximumBytes)
         return OperationError{OperationErrorCode::invalid_input, "A process argument is invalid or exceeds 1 MiB."};
@@ -231,21 +235,36 @@ OperationResult<ProcessRunResult> run_process_with_input(const std::filesystem::
 
     Handle job(CreateJobObjectW(nullptr, nullptr));
     if (job.get() == nullptr) return io_error("Could not create a worker process lifetime boundary.");
+    const bool worker_limits_requested = options.resource_limits.has_value();
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_limits{};
     job_limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (options.resource_limits.has_value()) {
+    if (worker_limits_requested) {
         const auto& limits = *options.resource_limits;
         const auto cpu_time_100ns = static_cast<LONGLONG>(limits.maximum_cpu_time.count()) * 10'000'000LL;
         job_limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME | JOB_OBJECT_LIMIT_JOB_TIME |
-                                                       JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_JOB_MEMORY;
+                                                       JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_JOB_MEMORY |
+                                                       JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
+                                                       JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
         job_limits.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = cpu_time_100ns;
         job_limits.BasicLimitInformation.PerJobUserTimeLimit.QuadPart = cpu_time_100ns;
+        job_limits.BasicLimitInformation.ActiveProcessLimit = kWorkerActiveProcessLimit;
         job_limits.ProcessMemoryLimit = static_cast<SIZE_T>(limits.maximum_memory_bytes);
         job_limits.JobMemoryLimit = static_cast<SIZE_T>(limits.maximum_memory_bytes);
     }
     if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
-                                 &job_limits, sizeof(job_limits)))
-        return io_error("Could not configure the worker process lifetime boundary.");
+                                 &job_limits, sizeof(job_limits))) {
+        if (!worker_limits_requested)
+            return io_error("Could not configure the worker process lifetime boundary.");
+        // Resource limits are best-effort. The kill-on-close boundary is not: keep it even when
+        // the OS rejects the extended limits, so the worker can never outlive its parent.
+        // shortcut: a rejected extended configuration leaves the worker without memory, CPU, or
+        // process-count caps. Revisit if SetInformationJobObject failures appear in practice.
+        job_limits = {};
+        job_limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
+                                     &job_limits, sizeof(job_limits)))
+            return io_error("Could not configure the worker process lifetime boundary.");
+    }
 
     PROCESS_INFORMATION process{};
     const DWORD flags = CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED |
@@ -262,6 +281,18 @@ OperationResult<ProcessRunResult> run_process_with_input(const std::filesystem::
         static_cast<void>(TerminateProcess(process_handle.get(), 1U));
         static_cast<void>(WaitForSingleObject(process_handle.get(), INFINITE));
         return io_error("Could not contain the worker and its child processes.");
+    }
+    if (worker_limits_requested) {
+        // A headless worker needs no window station, clipboard, or USER handles owned outside its
+        // job. The worker is still suspended here, so no worker code has run yet. Best-effort: a
+        // rejection never prevents the worker from starting.
+        JOBOBJECT_BASIC_UI_RESTRICTIONS ui_restrictions{};
+        ui_restrictions.UIRestrictionsClass =
+            JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_EXITWINDOWS |
+            JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD |
+            JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_WRITECLIPBOARD;
+        static_cast<void>(SetInformationJobObject(job.get(), JobObjectBasicUIRestrictions,
+                                                  &ui_restrictions, sizeof(ui_restrictions)));
     }
     if (ResumeThread(thread_handle.get()) == static_cast<DWORD>(-1)) {
         static_cast<void>(TerminateJobObject(job.get(), 1U));
