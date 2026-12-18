@@ -461,6 +461,7 @@ private:
         const int detail_height = 84;
         findings_ = new Fl_Browser(left + 10, findings_y, full - 20,
                                    std::max(85, content_height - 218 - detail_height));
+        findings_->type(FL_HOLD_BROWSER);
         findings_->textsize(11);
         findings_->callback(finding_selection_callback, this);
         make_caption(left + 10, findings_y + findings_->h() + 3, full - 20, "Selected finding details");
