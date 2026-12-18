@@ -31,6 +31,7 @@
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Multiline_Output.H>
 #include <FL/Fl_Native_File_Chooser.H>
+#include <FL/Fl_Scroll.H>
 #include <FL/Fl_Tabs.H>
 
 #include <algorithm>
@@ -38,6 +39,7 @@
 #include <cstddef>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -241,6 +243,21 @@ struct Completion {
 
 } // namespace
 
+namespace {
+
+class ShareCheckPage final : public Fl_Scroll {
+  public:
+    ShareCheckPage(int x, int y, int width, int height, const char* label)
+        : Fl_Scroll(x, y, width, height, label) {}
+    std::function<void(int, int)> relayout;
+    void resize(int x, int y, int width, int height) override {
+        Fl_Scroll::resize(x, y, width, height);
+        if (relayout) relayout(width, height);
+    }
+};
+
+} // namespace
+
 class ShareCheckWorkspace::Impl final {
   public:
     explicit Impl(Fl_Tabs& parent_tabs) : parent_tabs_(&parent_tabs) { build_page(); }
@@ -275,11 +292,12 @@ class ShareCheckWorkspace::Impl final {
         widget->callback(action_callback, &contexts_[slot]);
     }
 
-    static void make_caption(int x, int y, int width, const char* label) {
+    static Fl_Box* make_caption(int x, int y, int width, const char* label) {
         auto* box = new Fl_Box(x, y, width, 22, label);
         box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         box->labelfont(FL_HELVETICA_BOLD);
         box->labelsize(13);
+        return box;
     }
 
     static Fl_Button* make_button(int x, int y, int width, const char* label, bool primary = false) {
@@ -290,27 +308,32 @@ class ShareCheckWorkspace::Impl final {
     }
 
     void build_page() {
-        page_ = new Fl_Group(parent_tabs_->x(), parent_tabs_->y(), parent_tabs_->w(), parent_tabs_->h(), "Share Check");
+        page_ = new ShareCheckPage(parent_tabs_->x(), parent_tabs_->y(), parent_tabs_->w(),
+                                   parent_tabs_->h(), "Share Check");
+        page_->box(FL_NO_BOX);
+        page_->type(Fl_Scroll::BOTH);
         page_->begin();
-        const int x = page_->x() + 18;
-        const int width = page_->w() - 36;
-        make_caption(x, page_->y() + 16, width, "Inspect a selected set of local PDFs and raster images before sharing");
-        auto* description = new Fl_Box(x, page_->y() + 39, width, 42,
-            "Sensitive values stay local and are never placed in the report. Findings show categories, opaque source IDs, and counts.");
-        description->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-        description->labelsize(12);
 
-        choose_files_ = make_button(x, page_->y() + 90, 220, "Choose PDFs and images…");
-        selected_label_ = new Fl_Box(x + 230, page_->y() + 90, width - 230, 36, "No files selected; selected paths stay hidden");
+        title_ = make_caption(0, 0, 0, "Inspect a selected set of local PDFs and raster images before sharing");
+        description_ = new Fl_Box(0, 0, 0, 0,
+            "Sensitive values stay local and are never placed in the report. Findings show categories, opaque source IDs, and counts.");
+        description_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        description_->labelsize(12);
+
+        choose_files_ = make_button(0, 0, 0, "Choose PDFs and images…");
+        selected_label_ = new Fl_Box(0, 0, 0, 0, "No files selected; selected paths stay hidden");
         selected_label_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         selected_label_->labelsize(12);
-        ocr_enabled_ = new Fl_Check_Button(x, page_->y() + 137, 220, 26, "Include optional local OCR");
+
+        ocr_enabled_ = new Fl_Check_Button(0, 0, 0, 0, "Include optional local OCR");
         ocr_enabled_->value(0);
-        tessdata_path_ = new Fl_Input(x + 235, page_->y() + 134, width - 330, 30, "Tessdata");
+        tessdata_path_ = new Fl_Input(0, 0, 0, 0, "Tessdata");
+        tessdata_path_->align(FL_ALIGN_TOP_LEFT);
         tessdata_path_->deactivate();
-        choose_tessdata_ = make_button(x + width - 84, page_->y() + 132, 84, "Folder…");
+        choose_tessdata_ = make_button(0, 0, 0, "Folder…");
         choose_tessdata_->deactivate();
-        languages_ = new Fl_Input(x, page_->y() + 174, width, 30, "Language IDs");
+        languages_ = new Fl_Input(0, 0, 0, 0, "Language IDs");
+        languages_->align(FL_ALIGN_TOP_LEFT);
         languages_->value("eng");
         languages_->deactivate();
         ocr_enabled_->callback([](Fl_Widget* widget, void* data) {
@@ -323,11 +346,12 @@ class ShareCheckWorkspace::Impl final {
             }
         }, this);
 
-        face_enabled_ = new Fl_Check_Button(x, page_->y() + 210, 220, 26, "Include local face counts");
+        face_enabled_ = new Fl_Check_Button(0, 0, 0, 0, "Include local face counts");
         face_enabled_->value(0);
-        face_cascade_path_ = new Fl_Input(x + 235, page_->y() + 207, width - 330, 30, "Cascade model");
+        face_cascade_path_ = new Fl_Input(0, 0, 0, 0, "Cascade model");
+        face_cascade_path_->align(FL_ALIGN_TOP_LEFT);
         face_cascade_path_->deactivate();
-        choose_face_cascade_ = make_button(x + width - 84, page_->y() + 205, 84, "Model…");
+        choose_face_cascade_ = make_button(0, 0, 0, "Model…");
         choose_face_cascade_->deactivate();
         face_enabled_->callback([](Fl_Widget* widget, void* data) {
             auto* self = static_cast<Impl*>(data);
@@ -339,42 +363,48 @@ class ShareCheckWorkspace::Impl final {
             }
         }, this);
 
-        analyze_ = make_button(x, page_->y() + 250, 190, "Analyze selected files", true);
-        cancel_ = make_button(x + 200, page_->y() + 250, 110, "Cancel");
+        analyze_ = make_button(0, 0, 0, "Analyze selected files", true);
+        cancel_ = make_button(0, 0, 0, "Cancel");
         cancel_->deactivate();
-        export_ = make_button(x + width - 180, page_->y() + 250, 180, "Export category-only report…");
+        export_ = make_button(0, 0, 0, "Export category-only report…");
         export_->deactivate();
-        status_ = new Fl_Box(x, page_->y() + 291, width, 25, "Status: choose local PDFs or images");
-        status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        status_ = new Fl_Box(0, 0, 0, 0, "Status: choose local PDFs or images");
+        status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        status_->labelsize(12);
 
-        review_tabs_ = new Fl_Tabs(x, page_->y() + 323, width, page_->h() - 338);
+        review_tabs_ = new Fl_Tabs(0, 0, 0, 0);
         review_tabs_->begin();
-        auto* review_page = new Fl_Group(x, page_->y() + 348, width, page_->h() - 363, "Review findings");
-        review_page->begin();
-        summary_ = new Fl_Multiline_Output(x + 8, page_->y() + 359, width - 16, 84);
+        review_page_ = new Fl_Group(0, 0, 0, 0, "Review findings");
+        review_page_->begin();
+        summary_ = new Fl_Multiline_Output(0, 0, 0, 0);
+        summary_->wrap(1);
         summary_->value("No disclosure report is available. A missing report is not a clear result.");
-        findings_ = new Fl_Browser(x + 8, page_->y() + 452, width - 16, std::max(80, page_->h() - 526));
+        findings_ = new Fl_Browser(0, 0, 0, 0);
         findings_->type(FL_HOLD_BROWSER);
-        make_caption(x + 8, page_->y() + page_->h() - 26, 140, "Selected finding:");
-        disposition_ = new Fl_Choice(x + 150, page_->y() + page_->h() - 30, 240, 30);
+        findings_->has_scrollbar(Fl_Browser::BOTH);
+        disposition_caption_ = make_caption(0, 0, 0, "Selected finding:");
+        disposition_ = new Fl_Choice(0, 0, 0, 0);
         disposition_->add("Needs review");
         disposition_->add("Approved for disclosure");
         disposition_->add("Exclude before sharing");
         disposition_->add("False positive");
         disposition_->value(0);
-        apply_ = make_button(x + 400, page_->y() + page_->h() - 32, 160, "Apply disposition");
+        apply_ = make_button(0, 0, 0, "Apply disposition");
         apply_->deactivate();
-        make_caption(x + 568, page_->y() + page_->h() - 26, std::max(80, width - 568),
-                     "A missing report is not a clear result.");
-        review_page->end();
+        note_caption_ = make_caption(0, 0, 0, "A missing report is not a clear result.");
+        review_page_->end();
 
-        auto* coverage_page = new Fl_Group(x, page_->y() + 348, width, page_->h() - 363, "Coverage");
-        coverage_page->begin();
-        coverage_ = new Fl_Browser(x + 8, page_->y() + 359, width - 16, page_->h() - 384);
+        coverage_page_ = new Fl_Group(0, 0, 0, 0, "Coverage");
+        coverage_page_->begin();
+        coverage_ = new Fl_Browser(0, 0, 0, 0);
         coverage_->type(FL_HOLD_BROWSER);
-        coverage_page->end();
+        coverage_->has_scrollbar(Fl_Browser::BOTH);
+        coverage_page_->end();
         review_tabs_->end();
         page_->end();
+
+        page_->relayout = [this](int width, int height) { layout_page(width, height); };
+        layout_page(page_->w(), page_->h());
         parent_tabs_->add(page_);
 
         bind(choose_files_, Action::choose_files, 0U);
@@ -388,9 +418,74 @@ class ShareCheckWorkspace::Impl final {
         findings_->callback(action_callback, &contexts_[7]);
     }
 
+    void layout_page(int width, int height) {
+        if (title_ == nullptr) return;
+        page_->scroll_to(0, 0);
+        const int px = page_->x();
+        const int py = page_->y();
+        const int pad = 18;
+        const int content_width = std::max(560, width - 2 * pad);
+        const int x = px + pad;
+        int y = py + 16;
+
+        title_->resize(x, y, content_width, 22);
+        y += 26;
+        description_->resize(x, y, content_width, 42);
+        y += 48;
+
+        choose_files_->resize(x, y, 220, 36);
+        selected_label_->resize(x + 230, y, content_width - 230, 36);
+        y += 44;
+
+        ocr_enabled_->resize(x, y, content_width, 26);
+        y += 30;
+        tessdata_path_->resize(x, y + 18, content_width - 94, 30);
+        choose_tessdata_->resize(x + content_width - 84, y + 18, 84, 30);
+        y += 56;
+        languages_->resize(x, y + 18, content_width, 30);
+        y += 56;
+
+        face_enabled_->resize(x, y, content_width, 26);
+        y += 30;
+        face_cascade_path_->resize(x, y + 18, content_width - 94, 30);
+        choose_face_cascade_->resize(x + content_width - 84, y + 18, 84, 30);
+        y += 58;
+
+        analyze_->resize(x, y, 190, 36);
+        cancel_->resize(x + 200, y, 110, 36);
+        export_->resize(x + content_width - 180, y, 180, 36);
+        y += 44;
+
+        status_->resize(x, y, content_width, 40);
+        y += 46;
+
+        const int tabs_height = std::max(240, height - (y - py) - 12);
+        review_tabs_->resize(x, y, content_width, tabs_height);
+        const int inner_y = y + 28;
+        const int inner_height = std::max(1, tabs_height - 28);
+        review_page_->resize(x, inner_y, content_width, inner_height);
+        coverage_page_->resize(x, inner_y, content_width, inner_height);
+
+        summary_->resize(x + 8, inner_y + 8, content_width - 16, 84);
+        const int controls_y = inner_y + inner_height - 38;
+        findings_->resize(x + 8, inner_y + 100, content_width - 16,
+                          std::max(28, controls_y - (inner_y + 100) - 10));
+        disposition_caption_->resize(x + 8, controls_y + 6, 140, 22);
+        disposition_->resize(x + 150, controls_y + 2, 240, 30);
+        apply_->resize(x + 400, controls_y, 160, 36);
+        const int note_x = std::min(x + 568, x + content_width);
+        note_caption_->resize(note_x, controls_y + 6, std::max(0, x + content_width - note_x), 22);
+        coverage_->resize(x + 8, inner_y + 8, content_width - 16,
+                          std::max(28, inner_height - 16));
+        review_tabs_->init_sizes();
+        review_page_->init_sizes();
+        coverage_page_->init_sizes();
+    }
+
     void set_status(std::string_view text) {
         const std::string label = "Status: " + std::string(text.substr(0U, 300U));
         status_->copy_label(label.c_str());
+        status_->copy_tooltip(label.c_str());
     }
 
     void set_controls(bool active) {
@@ -806,11 +901,13 @@ class ShareCheckWorkspace::Impl final {
     void sync_selected_finding() {
         if (!report_ || findings_->value() < 1 ||
             static_cast<std::size_t>(findings_->value()) > report_->disclosures.findings.size()) {
+            findings_->copy_tooltip(nullptr);
             apply_->deactivate();
             disposition_->deactivate();
             return;
         }
         const auto& finding = report_->disclosures.findings[static_cast<std::size_t>(findings_->value() - 1)];
+        findings_->copy_tooltip(findings_->text(findings_->value()));
         disposition_->activate();
         disposition_->value(choice_from_disposition(finding.disposition));
         apply_->activate();
@@ -900,8 +997,14 @@ class ShareCheckWorkspace::Impl final {
     }
 
     Fl_Tabs* parent_tabs_{};
-    Fl_Group* page_{};
+    ShareCheckPage* page_{};
     Fl_Tabs* review_tabs_{};
+    Fl_Group* review_page_{};
+    Fl_Group* coverage_page_{};
+    Fl_Box* title_{};
+    Fl_Box* description_{};
+    Fl_Box* disposition_caption_{};
+    Fl_Box* note_caption_{};
     Fl_Button* choose_files_{};
     Fl_Button* choose_tessdata_{};
     Fl_Button* choose_face_cascade_{};
