@@ -1,5 +1,10 @@
-if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED NUDGLET_SOURCE_DIR OR NOT DEFINED TEST_DIRECTORY)
-    message(FATAL_ERROR "NUDGLET_CLI, NUDGLET_SOURCE_DIR, and TEST_DIRECTORY are required")
+if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED NUDGLET_SOURCE_DIR)
+    message(FATAL_ERROR "NUDGLET_CLI and NUDGLET_SOURCE_DIR are required")
+endif()
+if(NOT DEFINED TEST_DIRECTORY)
+    # The upload_doctor_cli_workflow registration passes no TEST_DIRECTORY; keep
+    # its scratch space separate from the full upload_doctor_cli_workflows run.
+    set(TEST_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/upload-doctor-cli-standalone-test")
 endif()
 
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
