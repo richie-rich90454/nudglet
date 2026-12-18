@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -294,12 +295,7 @@ void print_error(const nudglet::OperationError& failure, bool json_output, int& 
     exit_code = failure.code == nudglet::OperationErrorCode::cancelled ? 130 : 2;
 }
 
-} // namespace
-
-void register_exif_timestamp_corrector_command(CLI::App* image_app, int& operation_exit_code) {
-    auto* command = image_app->add_subcommand(
-        "exif-timestamp-correct",
-        "Preview or explicitly write bounded JPEG, TIFF, PNG eXIf, or WebP EXIF date and timezone corrections.");
+struct ExifTimestampCorrectorCliState {
     std::vector<std::string> input_paths;
     std::optional<std::string> output_path;
     std::optional<std::string> output_directory;
@@ -312,35 +308,57 @@ void register_exif_timestamp_corrector_command(CLI::App* image_app, int& operati
     std::int64_t date_correction_days{};
     bool write_output{};
     bool json_output{};
-    command->add_option("input", input_paths,
+};
+
+} // namespace
+
+void register_exif_timestamp_corrector_command(CLI::App* image_app, int& operation_exit_code) {
+    auto* command = image_app->add_subcommand(
+        "exif-timestamp-correct",
+        "Preview or explicitly write bounded JPEG, TIFF, PNG eXIf, or WebP EXIF date and timezone corrections.");
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<ExifTimestampCorrectorCliState>();
+    command->add_option("input", state->input_paths,
                         "One or more local JPEG, TIFF, PNG, or WebP images (up to 256 files, 32 MiB each and 256 MiB total).")
         ->required()->expected(1, -1);
-    command->add_option("--output", output_path,
+    command->add_option("--output", state->output_path,
                         "Destination file for exactly one input. Existing paths are refused.");
-    command->add_option("--output-dir", output_directory,
+    command->add_option("--output-dir", state->output_directory,
                         "Existing destination directory for no-overwrite batch writes; detected container formats determine each extension.");
-    command->add_option("--source-offset-minutes", source_offset_minutes,
+    command->add_option("--source-offset-minutes", state->source_offset_minutes,
                         "Explicit source UTC offset used only when an EXIF OffsetTime tag is absent.")
         ->check(CLI::Range(-1439, 1439));
-    command->add_option("--target-offset-minutes", target_offset_minutes,
+    command->add_option("--target-offset-minutes", state->target_offset_minutes,
                         "Target UTC offset. Requires the corresponding existing EXIF OffsetTime tag.")
         ->check(CLI::Range(-1439, 1439));
-    command->add_option("--source-dst-minutes", source_dst_minutes,
+    command->add_option("--source-dst-minutes", state->source_dst_minutes,
                         "Explicit additional minutes applied to the source UTC offset.")
         ->check(CLI::Range(-1439, 1439));
-    command->add_option("--target-dst-minutes", target_dst_minutes,
+    command->add_option("--target-dst-minutes", state->target_dst_minutes,
                         "Explicit additional minutes applied to the requested target UTC offset.")
         ->check(CLI::Range(-1439, 1439));
-    command->add_option("--camera-drift-seconds", camera_drift_seconds,
+    command->add_option("--camera-drift-seconds", state->camera_drift_seconds,
                         "Camera clock drift; a positive value means the clock ran fast and is subtracted.");
-    command->add_option("--correction-seconds", correction_seconds,
+    command->add_option("--correction-seconds", state->correction_seconds,
                         "Signed elapsed-time correction applied after camera drift.");
-    command->add_option("--date-days", date_correction_days,
+    command->add_option("--date-days", state->date_correction_days,
                         "Signed 24-hour date correction applied after elapsed-time corrections.");
-    command->add_flag("--write", write_output,
+    command->add_flag("--write", state->write_output,
                       "Write corrected copies after preview. Requires --output for one input or --output-dir for a batch.");
-    command->add_flag("--json", json_output, "Write the complete batch report as JSON.");
-    command->callback([&]() {
+    command->add_flag("--json", state->json_output, "Write the complete batch report as JSON.");
+    command->callback([state, &operation_exit_code]() {
+        auto& input_paths = state->input_paths;
+        auto& output_path = state->output_path;
+        auto& output_directory = state->output_directory;
+        auto& source_offset_minutes = state->source_offset_minutes;
+        auto& target_offset_minutes = state->target_offset_minutes;
+        auto& source_dst_minutes = state->source_dst_minutes;
+        auto& target_dst_minutes = state->target_dst_minutes;
+        auto& camera_drift_seconds = state->camera_drift_seconds;
+        auto& correction_seconds = state->correction_seconds;
+        auto& date_correction_days = state->date_correction_days;
+        auto& write_output = state->write_output;
+        auto& json_output = state->json_output;
         operation_exit_code = 0;
         if (input_paths.empty() || input_paths.size() > kExifTimestampCorrectorMaximumBatchItems) {
             print_error({nudglet::OperationErrorCode::invalid_input,
