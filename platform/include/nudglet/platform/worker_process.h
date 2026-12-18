@@ -15,6 +15,9 @@ namespace nudglet::platform {
 // Runs a one-shot worker using direct argv and bounded binary protocol pipes. Cancellation
 // terminates and reaps the worker process tree. The request and response JSON are private to the
 // caller; this API never logs payloads or process output.
+// This adapter creates no temporary files or directories. Workers that read or write file
+// artifacts receive explicit absolute paths, which callers allocate from
+// platform::PrivateTemporaryWorkspace so the owning directory is randomized and owner-private.
 [[nodiscard]] OperationResult<workers::WorkerExchangeResponse>
 run_worker_request(const std::filesystem::path& executable, std::span<const std::string> arguments,
                    std::string_view request_id, std::string_view payload_json,
