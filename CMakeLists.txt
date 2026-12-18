@@ -347,7 +347,7 @@ option(NUDGLET_ENABLE_OPENCV_FACE_WORKER
     "Build the optional isolated local OpenCV face-count worker when OpenCV is installed" ON)
 set(NUDGLET_OPENCV_TARGETS "")
 if(NUDGLET_ENABLE_OPENCV_FACE_WORKER)
-    find_package(OpenCV CONFIG QUIET COMPONENTS core imgproc objdetect)
+    find_package(OpenCV CONFIG QUIET COMPONENTS core imgproc xobjdetect)
     if(OpenCV_FOUND)
         set(NUDGLET_OPENCV_TARGETS ${OpenCV_LIBS})
     endif()
