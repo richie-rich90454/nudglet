@@ -1769,8 +1769,19 @@ include(GNUInstallDirs)
 if(APPLE)
     set_target_properties(Nudglet PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
     set_target_properties(nudglet PROPERTIES INSTALL_RPATH "@executable_path/../Nudglet.app/Contents/Frameworks")
+    set(NUDGLET_WORKER_INSTALL_RPATH "@executable_path/../Frameworks")
 elseif(UNIX)
     set_target_properties(Nudglet nudglet PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+    set(NUDGLET_WORKER_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+endif()
+if(DEFINED NUDGLET_WORKER_INSTALL_RPATH)
+    foreach(worker_target IN ITEMS
+            nudglet-worker-pdf nudglet-worker-ocr nudglet-worker-archive
+            nudglet-worker-network nudglet-worker-face-detection nudglet-worker-searchable-pdf)
+        if(TARGET ${worker_target})
+            set_target_properties(${worker_target} PROPERTIES INSTALL_RPATH "${NUDGLET_WORKER_INSTALL_RPATH}")
+        endif()
+    endforeach()
 endif()
 
 install(TARGETS nudglet Nudglet
