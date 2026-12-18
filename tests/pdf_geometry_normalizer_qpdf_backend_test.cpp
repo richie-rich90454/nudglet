@@ -223,6 +223,7 @@ TEST_CASE("qpdf geometry file workflow never overwrites the source and stops bef
     CHECK_FALSE(std::filesystem::exists(output_path));
 }
 
+TEST_CASE("qpdf geometry inspection rejects oversized and pre-cancelled input") {
     const auto source = make_pdf();
     PdfGeometryQpdfBackendOptions bounded;
     bounded.maximum_input_bytes = source.size() - 1U;
