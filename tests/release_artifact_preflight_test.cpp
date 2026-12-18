@@ -179,7 +179,17 @@ TEST_CASE("release artifact preflight checks target platform naming and resource
     options.version_metadata = {{"VERSION.txt", ReleaseArtifactVersionFormat::plain_text}};
 
     const auto naming_report = report_of(preflight_release_artifact(package.root(), options));
-    REQUIRE(has_finding(naming_report, ReleaseArtifactFindingKind::platform_name_collision));
+    // A case-insensitive filesystem stores README and readme as one entry, so the collision input
+    // cannot exist there; the check is meaningful only where both names remain distinct.
+    std::error_code equivalence_error;
+    const bool case_distinct = !std::filesystem::equivalent(package.root() / "README",
+                                                            package.root() / "readme", equivalence_error) &&
+                               !equivalence_error;
+    if (case_distinct) {
+        REQUIRE(has_finding(naming_report, ReleaseArtifactFindingKind::platform_name_collision));
+    } else {
+        SUCCEED("Case-only distinct entries are unavailable on this filesystem.");
+    }
     REQUIRE(has_finding(naming_report, ReleaseArtifactFindingKind::invalid_platform_name));
 
     options.maximum_entries = 2U;
