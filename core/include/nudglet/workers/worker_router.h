@@ -21,7 +21,8 @@ enum class WorkerFamily {
     podofo_searchable_pdf,
     archive,
     network,
-    media
+    media,
+    image
 };
 
 enum class WorkerOperation {
@@ -35,7 +36,9 @@ enum class WorkerOperation {
     searchable_pdf_add_invisible_text,
     archive_list_entries,
     network_public_http_hop,
-    media_probe_streams
+    media_probe_streams,
+    image_decode_rgb24,
+    image_encode_png
 };
 
 struct WorkerRoute {
