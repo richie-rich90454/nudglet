@@ -4,6 +4,8 @@ file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 set(csv_path "${TEST_DIRECTORY}/localized.csv")
 set(csv_text "customer_id;amount;date;active\n000123;1.234,50;31.12.2024;wahr\n")
 file(WRITE "${csv_path}" "${csv_text}")
+# file(WRITE) uses text mode on Windows, so compare against the bytes actually on disk.
+file(READ "${csv_path}" csv_source_text)
 file(SHA256 "${csv_path}" source_hash_before)
 
 execute_process(
@@ -23,7 +25,7 @@ string(JSON candidate_count GET "${normalize_output}" candidate_count)
 string(JSON candidate_text GET "${normalize_output}" rows 1 suggested_text)
 string(JSON identifier_kind GET "${normalize_output}" findings 0 kind)
 string(REPLACE "\r\n" "\n" normalized_candidate_text "${candidate_text}")
-if(NOT preview STREQUAL csv_text OR NOT row_count EQUAL 2 OR NOT candidate_count EQUAL 1 OR
+if(NOT preview STREQUAL csv_source_text OR NOT row_count EQUAL 2 OR NOT candidate_count EQUAL 1 OR
    NOT identifier_kind STREQUAL "identifier_preserved" OR
    NOT normalized_candidate_text STREQUAL "000123;1,234.50;2024-12-31;true\n")
     message(FATAL_ERROR "CSV Locale Normalizer omitted the exact source, identifier warning, or typed candidates: ${normalize_output}")
