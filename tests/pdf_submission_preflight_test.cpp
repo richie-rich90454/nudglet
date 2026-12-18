@@ -222,4 +222,98 @@ TEST_CASE("PDF submission preflight bounds profiles and input and observes cance
     }
 }
 
+TEST_CASE("PDF submission preflight enforces orientation, metadata values, page bounds, and signature policy") {
+    const auto pdf = bytes_of(minimal_pdf());
+
+    SECTION("disallowed page orientation") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "landscape_only";
+        profile.allowed_orientations = {nudglet::diagnostics::PdfSubmissionOrientation::landscape};
+        const auto report = report_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(has_kind(report, PdfSubmissionFindingKind::orientation_not_allowed));
+        CHECK(report.readiness == PdfSubmissionReadiness::not_ready);
+    }
+    SECTION("required metadata value mismatch") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "title_check";
+        profile.required_info_properties = {{"Title", std::string{"Different Title"}}};
+        const auto report = report_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(has_kind(report, PdfSubmissionFindingKind::required_metadata_value_mismatch));
+        CHECK(report.readiness == PdfSubmissionReadiness::not_ready);
+    }
+    SECTION("page count below the profile minimum") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "two_pages";
+        profile.minimum_page_count = 2U;
+        const auto report = report_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(has_kind(report, PdfSubmissionFindingKind::page_count_below_minimum));
+    }
+    SECTION("signed PDFs are flagged when signatures are forbidden") {
+        const auto signed_pdf = bytes_of(minimal_pdf(false, true));
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "unsigned_only";
+        profile.signature_policy = nudglet::diagnostics::PdfSubmissionSignaturePolicy::forbid_signature;
+        const auto report = report_of(inspect_pdf_submission(std::span<const std::byte>(signed_pdf), profile));
+        CHECK(has_kind(report, PdfSubmissionFindingKind::signature_forbidden));
+    }
+    SECTION("a required signature is reported missing without implying cryptographic validity") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "signed_required";
+        profile.signature_policy = nudglet::diagnostics::PdfSubmissionSignaturePolicy::require_signature;
+        const auto report = report_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(has_kind(report, PdfSubmissionFindingKind::signature_required_but_missing));
+        CHECK_FALSE(report.signature_cryptographic_validation_performed);
+    }
+}
+
+TEST_CASE("PDF submission preflight reports incomplete readiness when findings are truncated") {
+    const auto pdf = bytes_of(minimal_pdf(true));
+    PdfSubmissionPreflightProfile profile;
+    profile.profile_id = "truncated";
+    profile.minimum_image_dpi = 300.0;
+    profile.required_pdfa_conformance = "PDF/A-2b";
+    nudglet::diagnostics::PdfSubmissionPreflightOptions options;
+    options.maximum_findings = 1U;
+
+    const auto report = report_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile, {}, options));
+    CHECK(report.findings_truncated);
+    CHECK(report.readiness == PdfSubmissionReadiness::incomplete);
+    CHECK_FALSE(report.pdfa_conformance_validated);
+}
+
+TEST_CASE("PDF submission preflight rejects duplicate or contradictory profile entries") {
+    const auto pdf = bytes_of(minimal_pdf());
+
+    SECTION("duplicate orientations") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "duplicate_orientation";
+        profile.allowed_orientations = {nudglet::diagnostics::PdfSubmissionOrientation::portrait,
+                                        nudglet::diagnostics::PdfSubmissionOrientation::portrait};
+        const auto error = error_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(error.code == OperationErrorCode::invalid_input);
+    }
+    SECTION("duplicate required properties") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "duplicate_property";
+        profile.required_info_properties = {{"Title", std::nullopt}, {"Title", std::nullopt}};
+        const auto error = error_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(error.code == OperationErrorCode::invalid_input);
+    }
+    SECTION("minimum pages exceed maximum pages") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "contradictory_pages";
+        profile.minimum_page_count = 5U;
+        profile.maximum_page_count = 2U;
+        const auto error = error_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(error.code == OperationErrorCode::invalid_input);
+    }
+    SECTION("non-positive minimum image DPI") {
+        PdfSubmissionPreflightProfile profile;
+        profile.profile_id = "bad_dpi";
+        profile.minimum_image_dpi = 0.0;
+        const auto error = error_of(inspect_pdf_submission(std::span<const std::byte>(pdf), profile));
+        CHECK(error.code == OperationErrorCode::invalid_input);
+    }
+}
+
 } // namespace
