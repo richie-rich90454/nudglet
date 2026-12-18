@@ -88,3 +88,23 @@ TEST_CASE("PDF Geometry Normalizer exposes bounded local inspection and an expli
     CHECK(open->active());
 }
 
+TEST_CASE("PDF Geometry Normalizer gates save-copy on reviewed inspection and discloses no-overwrite limits") {
+    Fl_Tabs parent_tabs(0, 0, 1200, 850);
+    nudglet::desktop::PdfGeometryNormalizerWorkspace workspace(parent_tabs);
+
+    REQUIRE(parent_tabs.children() == 1);
+    const auto* page = dynamic_cast<const Fl_Group*>(parent_tabs.child(0));
+    REQUIRE(page != nullptr);
+
+    CHECK(contains_label_fragment(*page, "unsupported coverage are shown before saving"));
+    CHECK(contains_label_fragment(*page, "unsupported document structures fail closed"));
+    CHECK(contains_label(*page, "No local PDF has been selected."));
+
+    const auto* inspect = find_label(*page, "Inspect PDF");
+    REQUIRE(inspect != nullptr);
+    CHECK_FALSE(inspect->active());
+    const auto* save = find_label(*page, "Save normalized copy…");
+    REQUIRE(save != nullptr);
+    CHECK_FALSE(save->active());
+}
+
