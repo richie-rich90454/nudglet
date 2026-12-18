@@ -269,6 +269,7 @@ public:
         metrics->align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
         end();
         resizable(this);
+        size_range(640, 420);
     }
 
     ~PageComparisonWindow() override {
