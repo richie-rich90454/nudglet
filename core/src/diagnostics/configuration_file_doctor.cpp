@@ -534,16 +534,16 @@ void walk_yaml(const YAML::Node& node, std::size_t document_index, std::string k
 }
 
 [[nodiscard]] std::string toml_node_text(const toml::node& node) {
-    if (const auto value = node.value<std::string>()) {
+    if (const auto value = node.value_exact<std::string>()) {
         return *value;
     }
-    if (const auto value = node.value<bool>()) {
-        return *value ? "true" : "false";
-    }
-    if (const auto value = node.value<std::int64_t>()) {
+    if (const auto value = node.value_exact<std::int64_t>()) {
         return std::to_string(*value);
     }
-    if (const auto value = node.value<double>()) {
+    if (const auto value = node.value_exact<bool>()) {
+        return *value ? "true" : "false";
+    }
+    if (const auto value = node.value_exact<double>()) {
         return std::to_string(*value);
     }
     std::ostringstream formatted;
