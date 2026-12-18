@@ -155,10 +155,10 @@ jobs:
         with:
           name: nudglet-${{ matrix.generator }}
           path: |
-            *.zip
-            *.exe
-            *.dmg
-            *.tar.gz
-            *.deb
-            *.rpm
+            build/release/*.zip
+            build/release/*.exe
+            build/release/*.dmg
+            build/release/*.tar.gz
+            build/release/*.deb
+            build/release/*.rpm
           if-no-files-found: error
