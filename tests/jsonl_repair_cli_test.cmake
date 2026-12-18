@@ -41,7 +41,9 @@ if(NOT source_hash_after STREQUAL source_hash_before)
 endif()
 
 set(stdin_path "${TEST_DIRECTORY}/stdin.jsonl")
-file(WRITE "${stdin_path}" "{\"ok\":true}\n[1,2]\n")
+# Consistent top-level type and key set: the documented exit status is 0 only
+# when no findings are retained, and mixed types produce an inconsistent_schema finding.
+file(WRITE "${stdin_path}" "{\"ok\":true}\n{\"ok\":false}\n")
 execute_process(
     COMMAND "${NUDGLET_CLI}" data jsonl-repair --stdin --json
     INPUT_FILE "${stdin_path}"
