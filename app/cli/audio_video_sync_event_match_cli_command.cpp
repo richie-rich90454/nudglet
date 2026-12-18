@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -599,12 +600,7 @@ void print_text_report(const sync::AudioVideoSyncEventMatchReport& events,
                  "Review coverage, residuals, ambiguity, and findings before using a correction.\n";
 }
 
-} // namespace
-
-void register_audio_video_sync_event_match_cli_command(CLI::App* media_app,
-                                                        int& operation_exit_code) {
-    auto* command = media_app->add_subcommand(
-        "sync-auto", "Decode explicitly selected local audio/video and match heuristic sync events.");
+struct AudioVideoSyncEventMatchCliState {
     std::string audio_path_text;
     std::string video_path_text;
     std::string correction_target{"video"};
@@ -614,37 +610,57 @@ void register_audio_video_sync_event_match_cli_command(CLI::App* media_app,
     std::uint32_t sample_interval_ms{kDefaultSampleIntervalMs};
     std::uint32_t match_tolerance_ms{250U};
     std::size_t maximum_candidates{sync::kAudioVideoSyncEventHardMaximumEventsPerTrack};
-    bool as_json = false;
+    bool as_json{};
+};
 
-    command->add_option("--audio", audio_path_text, "Explicit local audio input file.")->required();
-    command->add_option("--video", video_path_text, "Explicit local video input file.")->required();
-    command->add_option("--correct", correction_target,
+} // namespace
+
+void register_audio_video_sync_event_match_cli_command(CLI::App* media_app,
+                                                        int& operation_exit_code) {
+    auto* command = media_app->add_subcommand(
+        "sync-auto", "Decode explicitly selected local audio/video and match heuristic sync events.");
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<AudioVideoSyncEventMatchCliState>();
+
+    command->add_option("--audio", state->audio_path_text, "Explicit local audio input file.")->required();
+    command->add_option("--video", state->video_path_text, "Explicit local video input file.")->required();
+    command->add_option("--correct", state->correction_target,
                         "Correction preview target: audio or video.")
         ->check(CLI::IsMember({"audio", "video"}))->default_val("video");
-    command->add_option("--maximum-audio-bytes", maximum_audio_bytes,
+    command->add_option("--maximum-audio-bytes", state->maximum_audio_bytes,
                         "Maximum audio source size in bytes.")
         ->check(CLI::Range(std::size_t{1U}, kMaximumAudioBytes))->default_val(kMaximumAudioBytes);
-    command->add_option("--maximum-video-bytes", maximum_video_bytes,
+    command->add_option("--maximum-video-bytes", state->maximum_video_bytes,
                         "Maximum video source size in bytes.")
         ->check(CLI::Range(std::uint64_t{1U}, kMaximumVideoBytes))->default_val(kMaximumVideoBytes);
-    command->add_option("--maximum-duration-seconds", maximum_duration_seconds,
+    command->add_option("--maximum-duration-seconds", state->maximum_duration_seconds,
                         "Maximum duration inspected from each source.")
         ->check(CLI::Range(std::uint32_t{1U}, static_cast<std::uint32_t>(kMaximumDurationMs / 1'000U)))
         ->default_val(static_cast<std::uint32_t>(kMaximumDurationMs / 1'000U));
-    command->add_option("--sample-interval-ms", sample_interval_ms,
+    command->add_option("--sample-interval-ms", state->sample_interval_ms,
                         "Video sampling cadence; the hard cap is 5,000 sampled frames.")
         ->check(CLI::Range(kMinimumSampleIntervalMs, kMaximumSampleIntervalMs))
         ->default_val(kDefaultSampleIntervalMs);
-    command->add_option("--match-tolerance-ms", match_tolerance_ms,
+    command->add_option("--match-tolerance-ms", state->match_tolerance_ms,
                         "Maximum event-pair offset tolerance.")
         ->check(CLI::Range(std::uint32_t{1U}, std::uint32_t{1'000U}))->default_val(250U);
-    command->add_option("--maximum-candidates", maximum_candidates,
+    command->add_option("--maximum-candidates", state->maximum_candidates,
                         "Maximum detected candidates retained per media stream.")
         ->check(CLI::Range(std::size_t{1U}, sync::kAudioVideoSyncEventHardMaximumEventsPerTrack))
         ->default_val(sync::kAudioVideoSyncEventHardMaximumEventsPerTrack);
-    command->add_flag("--json", as_json, "Write a structured report without source paths or file names.");
+    command->add_flag("--json", state->as_json, "Write a structured report without source paths or file names.");
 
-    command->callback([&]() {
+    command->callback([state, &operation_exit_code]() {
+        auto& audio_path_text = state->audio_path_text;
+        auto& video_path_text = state->video_path_text;
+        auto& correction_target = state->correction_target;
+        auto& maximum_audio_bytes = state->maximum_audio_bytes;
+        auto& maximum_video_bytes = state->maximum_video_bytes;
+        auto& maximum_duration_seconds = state->maximum_duration_seconds;
+        auto& sample_interval_ms = state->sample_interval_ms;
+        auto& match_tolerance_ms = state->match_tolerance_ms;
+        auto& maximum_candidates = state->maximum_candidates;
+        auto& as_json = state->as_json;
         SignalCancellation signal_cancellation;
         if (!signal_cancellation.start()) {
             print_failure(error(nudglet::OperationErrorCode::internal_error,
