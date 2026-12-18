@@ -59,7 +59,8 @@ TEST_CASE("URL query comparisons report multiplicity and edits preserve order",
                                 "https://example.org/?q=other&tag=one&tag=two&extra=yes&mode=dark", edits);
 
     REQUIRE(report.comparison.has_value());
-    REQUIRE(report.comparison->changed_count == 3U);
+    REQUIRE(report.comparison->changed_count == 2U);
+    REQUIRE(report.comparison->removed_count == 1U);
     REQUIRE(report.comparison->added_count == 1U);
     REQUIRE(report.comparison->unchanged_count == 1U);
     REQUIRE(report.edited_url.has_value());
