@@ -867,6 +867,7 @@ private:
         const int result_x = preview_x + preview_width + 10;
         make_caption(left, body_y - 20, source_width, "Selected source images");
         sources_browser_ = new Fl_Browser(left, body_y, source_width, body_height);
+        sources_browser_->type(FL_HOLD_BROWSER);
         sources_browser_->callback(source_selection_callback, this);
         make_caption(preview_x, body_y - 20, preview_width, "Generated preview");
         preview_canvas_ = new PreviewCanvas(preview_x, body_y, preview_width, body_height);
@@ -876,6 +877,7 @@ private:
         summary_->readonly(true);
         summary_->textsize(11);
         results_browser_ = new Fl_Browser(result_x, body_y + 86, result_width, std::max(40, body_height - 86));
+        results_browser_->type(FL_HOLD_BROWSER);
 
         bind(choose_sources_button_, Action::choose_sources, 0U);
         bind(choose_layer_button_, Action::choose_layer_image, 1U);
