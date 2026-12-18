@@ -24,6 +24,9 @@
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 
 namespace nudglet::platform {
 namespace {
@@ -65,6 +68,26 @@ class FileDescriptor final {
 [[nodiscard]] bool set_nonblocking(int descriptor) noexcept {
     const int flags = ::fcntl(descriptor, F_GETFL, 0);
     return flags >= 0 && ::fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0;
+}
+
+// Runs in the forked child before exec, where only async-signal-safe calls are permitted. Closes
+// every descriptor above the standard streams so unrelated handles owned by the parent never
+// reach the worker.
+void close_inherited_descriptors() noexcept {
+#if defined(__linux__) && defined(SYS_close_range)
+    if (::syscall(SYS_close_range, 3U, ~0U, 0U) == 0) return;
+#endif
+#if defined(F_CLOSEM)
+    if (::fcntl(3, F_CLOSEM, 0) == 0) return;
+#endif
+    long maximum = 65536;
+#if defined(RLIMIT_NOFILE)
+    struct rlimit descriptor_limit {};
+    if (::getrlimit(RLIMIT_NOFILE, &descriptor_limit) == 0 && descriptor_limit.rlim_cur != RLIM_INFINITY)
+        maximum = static_cast<long>(std::min<rlim_t>(descriptor_limit.rlim_cur, 65536U));
+#endif
+    for (long descriptor = 3; descriptor < maximum; ++descriptor)
+        static_cast<void>(::close(static_cast<int>(descriptor)));
 }
 
 void terminate_group(pid_t process_group) noexcept {
@@ -235,6 +258,7 @@ OperationResult<ProcessRunResult> run_process_with_input(const std::filesystem::
             static_cast<void>(::close(parent_error.get()));
             static_cast<void>(::close(child_error.get()));
         }
+        close_inherited_descriptors();
         if (options.resource_limits.has_value() &&
             !apply_worker_resource_limits(*options.resource_limits)) {
             _exit(126);
