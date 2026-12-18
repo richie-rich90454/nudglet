@@ -37,6 +37,7 @@ TEST_CASE("worker operation routes map only to implemented executable families")
            "nudglet-worker-searchable-pdf", "--protocol-stdio-v1");
     expect(WorkerOperation::archive_list_entries, WorkerFamily::archive, "nudglet-worker-archive", {});
     expect(WorkerOperation::network_public_http_hop, WorkerFamily::network, "nudglet-worker-network", {});
+    expect(WorkerOperation::media_probe_streams, WorkerFamily::media, "nudglet-worker-media", {});
 
     CHECK_FALSE(route_worker_operation(static_cast<WorkerOperation>(255)).has_value());
 }
@@ -115,6 +116,24 @@ TEST_CASE("worker launch resolution preserves direct argv and reports missing wo
     REQUIRE(std::holds_alternative<OperationError>(network_absent));
     CHECK(std::get<OperationError>(network_absent).code == OperationErrorCode::unsupported);
     CHECK(std::get<OperationError>(network_absent).message.find("libcurl") != std::string::npos);
+
+    const auto media_probe = [](const std::filesystem::path& path) {
+        const auto filename = path.filename().string();
+        return filename == "nudglet-worker-media" || filename == "nudglet-worker-media.exe";
+    };
+    const auto media_installed =
+        resolve_worker_launch_target(WorkerOperation::media_probe_streams, application, {}, media_probe);
+    REQUIRE(std::holds_alternative<WorkerLaunchTarget>(media_installed));
+    const auto& media_launch = std::get<WorkerLaunchTarget>(media_installed);
+    CHECK(media_launch.route.family == WorkerFamily::media);
+    CHECK(media_launch.arguments.empty());
+    CHECK(media_launch.executable.parent_path() == application.parent_path());
+
+    const auto media_absent = resolve_worker_launch_target(
+        WorkerOperation::media_probe_streams, application, {}, [](const auto&) { return false; });
+    REQUIRE(std::holds_alternative<OperationError>(media_absent));
+    CHECK(std::get<OperationError>(media_absent).code == OperationErrorCode::unsupported);
+    CHECK(std::get<OperationError>(media_absent).message.find("FFmpeg") != std::string::npos);
 }
 
 TEST_CASE("worker families without a request flag retain an empty argument vector") {
