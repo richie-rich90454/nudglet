@@ -372,7 +372,17 @@ struct ParsedUrl {
         replacement.has_equals = true;
         replacement.sensitivity = sensitivity_for(edit.name, replacement.decoded_value);
         if (edit.action == UrlQueryEditAction::append) {
-            parsed.parameters.push_back(std::move(replacement));
+            // Appended values stay grouped with the existing values of the same parameter while
+            // the relative order of every other parameter is preserved.
+            const auto last = std::find_if(parsed.parameters.rbegin(), parsed.parameters.rend(),
+                                           [&](const QueryParameter& parameter) {
+                                               return edit_matches(parameter, edit.name);
+                                           });
+            if (last == parsed.parameters.rend()) {
+                parsed.parameters.push_back(std::move(replacement));
+            } else {
+                parsed.parameters.insert(last.base(), std::move(replacement));
+            }
         } else {
             const auto first = std::find_if(parsed.parameters.begin(), parsed.parameters.end(),
                                             [&](const QueryParameter& parameter) {
@@ -429,7 +439,7 @@ struct ParsedUrl {
 }
 
 [[nodiscard]] std::string render_url(const ParsedUrl& parsed, bool reveal_sensitive_values,
-                                    bool preserve_empty_query) {
+                                    bool preserve_empty_query, bool plus_as_space) {
     std::string output = parsed.prefix;
     if (!parsed.parameters.empty() || (parsed.has_query && preserve_empty_query)) {
         output.push_back('?');
@@ -438,11 +448,17 @@ struct ParsedUrl {
                 output.push_back('&');
             }
             const auto& parameter = parsed.parameters[index];
-            output.append(parameter.raw_name);
+            // Render the normalized encoding of the decoded values so the preview is
+            // unambiguous for the selected '+' convention (for example a literal '+' becomes %2B).
+            output.append(parameter.decoded_name.has_value()
+                              ? encode_component(*parameter.decoded_name, plus_as_space)
+                              : parameter.raw_name);
             if (parameter.has_equals) {
                 output.push_back('=');
                 if (parameter.sensitivity != UrlQuerySensitivity::none && !reveal_sensitive_values) {
                     output.append("REDACTED");
+                } else if (parameter.decoded_value.has_value()) {
+                    output.append(encode_component(*parameter.decoded_value, plus_as_space));
                 } else {
                     output.append(parameter.raw_value);
                 }
@@ -518,9 +534,9 @@ struct ParsedUrl {
     UrlQueryReport report;
     report.sensitive_values_revealed = options.reveal_sensitive_values;
     report.normalized_url = render_url(original, options.reveal_sensitive_values,
-                                       original.parameters.empty());
+                                       original.parameters.empty(), options.plus_as_space);
     if (edited != nullptr) {
-        report.edited_url = render_url(*edited, options.reveal_sensitive_values, false);
+        report.edited_url = render_url(*edited, options.reveal_sensitive_values, false, options.plus_as_space);
     }
     report.parameter_count = original.parameters.size();
     report.comparison = std::move(comparison);
