@@ -60,7 +60,8 @@ pdf_xref_offset("${object_2_offset_raw}" object_2_xref)
 pdf_xref_offset("${object_3_offset_raw}" object_3_xref)
 pdf_xref_offset("${object_4_offset_raw}" object_4_xref)
 string(APPEND pdf "xref\n0 5\n0000000000 65535 f \n${object_1_xref} 00000 n \n${object_2_xref} 00000 n \n${object_3_xref} 00000 n \n${object_4_xref} 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref_offset}\n%%EOF\n")
-file(WRITE "${source_pdf}" "${pdf}")
+# file(WRITE) rewrites LF as CRLF on Windows, which would invalidate every xref offset above.
+file(CONFIGURE OUTPUT "${source_pdf}" CONTENT "${pdf}" NEWLINE_STYLE UNIX)
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" pdf geometry-normalize "${source_pdf}" --output "${normalized_pdf}"
