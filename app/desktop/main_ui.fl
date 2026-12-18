@@ -26,14 +26,14 @@ Function {make_dashboard()} {open return_type Fl_Window*
     }
     Fl_Input search_input {
       label {Search}
-      xywh {28 112 270 34} labelfont 1 labelsize 14 textsize 14
+      xywh {28 118 270 34} align 5 labelfont 1 labelsize 14 textsize 14
     }
     Fl_Choice category_choice {
       label {Category}
-      xywh {28 160 270 34} labelfont 1 labelsize 14 textsize 14
+      xywh {28 186 270 34} align 5 labelfont 1 labelsize 14 textsize 14
     } {}
     Fl_Browser capability_browser {
-      xywh {28 210 270 760} type Select labelfont 0 textsize 14
+      xywh {28 232 270 738} type Select labelfont 0 textsize 14
     }
     Fl_Tabs workspace_tabs {
       xywh {324 108 928 852}
@@ -48,11 +48,11 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Box detail_title {
           label {Select a tool}
-          xywh {350 178 870 44} align 20 labelfont 1 labelsize 28
+          xywh {350 174 870 76} align 20 labelfont 1 labelsize 28
         }
         Fl_Box detail_description {
           label {Browse the local capability catalog to see what each tool accepts and returns.}
-          xywh {350 234 870 82} align 148 labelfont 0 labelsize 16
+          xywh {350 258 870 72} align 148 labelfont 0 labelsize 16
         }
         Fl_Box detail_state {
           label {Implementation status: in progress}
@@ -60,19 +60,22 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Box detail_inputs {
           label {Inputs: }
-          xywh {350 390 870 112} align 148 labelfont 0 labelsize 14
+          xywh {350 374 870 100} align 148 labelfont 0 labelsize 14
         }
         Fl_Box detail_outputs {
           label {Outputs: }
-          xywh {350 520 870 112} align 148 labelfont 0 labelsize 14
+          xywh {350 482 870 100} align 148 labelfont 0 labelsize 14
         }
         Fl_Box detail_permissions {
           label {Local-first processing}
-          xywh {350 650 870 54} align 148 labelfont 0 labelsize 14
+          xywh {350 590 870 66} align 148 labelfont 0 labelsize 14
         }
         Fl_Button copy_id_button {
           label {Copy capability ID}
-          xywh {350 718 188 38} labelfont 1 labelsize 14
+          xywh {350 664 188 38} labelfont 1 labelsize 14
+        }
+        Fl_Box detail_resize_spacer {
+          xywh {350 706 870 254}
         }
       }
       Fl_Group code_reader_tab {
@@ -101,7 +104,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Input code_reader_selection_display {
           label {Selected files}
-          xywh {350 240 870 100} type Multiline labelfont 1 labelsize 13 textsize 13
+          xywh {350 248 870 92} align 5 type Multiline labelfont 1 labelsize 13 textsize 13
         }
         Fl_Check_Button code_reader_include_payload {
           label {For this scan only: include raw decoded contents}
@@ -137,7 +140,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Text_Display code_reader_result_display {
           label {JSON scan results}
-          xywh {350 534 870 286} labelfont 1 labelsize 13 textsize 13
+          xywh {350 544 870 400} align 5 labelfont 1 labelsize 13 textsize 13
         }
       }
       Fl_Group code_builder_tab {
@@ -150,25 +153,25 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Choice code_builder_payload_type {
           label {Payload type}
-          xywh {350 184 290 34} labelfont 1 labelsize 13 textsize 14
+          xywh {350 192 290 34} align 5 labelfont 1 labelsize 13 textsize 14
         } {}
         Fl_Choice code_builder_correction {
           label {QR correction}
-          xywh {674 184 195 34} labelfont 1 labelsize 13 textsize 14
+          xywh {674 192 195 34} align 5 labelfont 1 labelsize 13 textsize 14
         } {}
         Fl_Choice code_builder_symbology {
           label {Symbology}
-          xywh {903 184 317 34} labelfont 1 labelsize 13 textsize 14
+          xywh {903 192 317 34} align 5 labelfont 1 labelsize 13 textsize 14
         } {}
         Fl_Scroll code_builder_form_scroll {
-          xywh {350 232 870 326} type VERTICAL
+          xywh {350 232 870 326} type BOTH
         } {
           Fl_Group code_builder_text_group {
             xywh {350 236 870 318}
           } {
             Fl_Input code_builder_text_value {
               label {Text payload}
-              xywh {350 246 870 252} type Multiline labelfont 1 labelsize 13 textsize 14
+              xywh {350 254 870 244} align 5 type Multiline labelfont 1 labelsize 13 textsize 14
             }
             Fl_Box code_builder_text_help {
               label {Code 128 accepts printable ASCII, up to 80 characters.}
@@ -180,7 +183,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
           } {
             Fl_Input code_builder_url_value {
               label {URL}
-              xywh {350 258 870 36} labelfont 1 labelsize 13 textsize 14
+              xywh {350 258 870 36} align 5 labelfont 1 labelsize 13 textsize 14
             }
             Fl_Box code_builder_url_help {
               label {Supported URL forms: http, https, mailto, and tel.}
@@ -188,99 +191,99 @@ Function {make_dashboard()} {open return_type Fl_Window*
             }
           }
           Fl_Group code_builder_contact_group {
-            xywh {350 236 870 318}
+            xywh {350 236 870 620}
           } {
             Fl_Input code_builder_contact_formatted_name {
               label {Formatted name}
-              xywh {350 246 420 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 254 420 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_organization {
               label {Organization}
-              xywh {790 246 430 34} labelfont 0 labelsize 12 textsize 13
+              xywh {790 254 430 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_family_name {
               label {Family name}
-              xywh {350 290 420 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 314 420 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_given_name {
               label {Given name}
-              xywh {790 290 430 34} labelfont 0 labelsize 12 textsize 13
+              xywh {790 314 430 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_additional_name {
               label {Additional name}
-              xywh {350 334 420 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 374 420 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_prefix {
               label {Prefix}
-              xywh {790 334 430 34} labelfont 0 labelsize 12 textsize 13
+              xywh {790 374 430 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_suffix {
               label {Suffix}
-              xywh {350 378 420 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 434 420 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_url {
               label {URL}
-              xywh {790 378 430 34} labelfont 0 labelsize 12 textsize 13
+              xywh {790 434 430 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_phones {
               label {Phone numbers, one per line (up to 8)}
-              xywh {350 422 420 116} type Multiline labelfont 0 labelsize 12 textsize 13
+              xywh {350 494 420 116} align 5 type Multiline labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_contact_emails {
               label {Email addresses, one per line (up to 8)}
-              xywh {790 422 430 116} type Multiline labelfont 0 labelsize 12 textsize 13
+              xywh {790 494 430 116} align 5 type Multiline labelfont 0 labelsize 12 textsize 13
             }
           }
           Fl_Group code_builder_wifi_group {
-            xywh {350 236 870 318}
+            xywh {350 236 870 420}
           } {
             Fl_Input code_builder_wifi_ssid {
               label {Network name (SSID)}
-              xywh {350 252 870 36} labelfont 0 labelsize 13 textsize 14
+              xywh {350 254 870 36} align 5 labelfont 0 labelsize 13 textsize 14
             }
             Fl_Input code_builder_wifi_password {
               label {Password}
-              xywh {350 300 870 36} labelfont 0 labelsize 13 textsize 14
+              xywh {350 308 870 36} align 5 labelfont 0 labelsize 13 textsize 14
             }
             Fl_Choice code_builder_wifi_authentication {
               label {Authentication}
-              xywh {350 348 270 34} labelfont 0 labelsize 13 textsize 14
+              xywh {350 366 270 34} align 5 labelfont 0 labelsize 13 textsize 14
             } {}
             Fl_Check_Button code_builder_wifi_hidden {
               label {Hidden network}
-              xywh {654 352 240 28} labelfont 0 labelsize 13
+              xywh {654 370 240 28} labelfont 0 labelsize 13
             }
           }
           Fl_Group code_builder_event_group {
-            xywh {350 236 870 318}
+            xywh {350 236 870 640}
           } {
             Fl_Input code_builder_event_timestamp {
               label {Created (UTC, YYYYMMDDTHHMMSSZ)}
-              xywh {350 246 870 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 254 870 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_event_uid {
               label {Event ID}
-              xywh {350 286 870 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 306 870 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_event_start {
               label {Starts (UTC, YYYYMMDDTHHMMSSZ)}
-              xywh {350 326 870 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 358 870 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_event_end {
               label {Ends (UTC, YYYYMMDDTHHMMSSZ)}
-              xywh {350 366 870 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 410 870 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_event_summary {
               label {Summary}
-              xywh {350 406 870 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 462 870 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_event_location {
               label {Location}
-              xywh {350 446 870 34} labelfont 0 labelsize 12 textsize 13
+              xywh {350 514 870 34} align 5 labelfont 0 labelsize 12 textsize 13
             }
             Fl_Input code_builder_event_description {
               label {Description}
-              xywh {350 486 870 62} type Multiline labelfont 0 labelsize 12 textsize 13
+              xywh {350 566 870 62} align 5 type Multiline labelfont 0 labelsize 12 textsize 13
             }
           }
           Fl_Group code_builder_product_group {
@@ -288,7 +291,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
           } {
             Fl_Input code_builder_product_identifier {
               label {Product identifier}
-              xywh {350 258 870 36} labelfont 1 labelsize 13 textsize 14
+              xywh {350 258 870 36} align 5 labelfont 1 labelsize 13 textsize 14
             }
             Fl_Box code_builder_product_help {
               label {EAN-13 and UPC-A require a valid check digit. Code 128 accepts printable ASCII up to 80 characters.}
@@ -374,7 +377,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Input command_arguments_input {
           label {CLI arguments as JSON array}
-          xywh {350 194 870 132} type Multiline labelfont 1 labelsize 14 textsize 14
+          xywh {350 194 870 132} align 5 type Multiline labelfont 1 labelsize 14 textsize 14
         }
         Fl_Button run_command_button {
           label {Run local CLI operation}
@@ -386,7 +389,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
         }
         Fl_Text_Display command_result_display {
           label {Command output}
-          xywh {350 412 870 508} labelfont 1 labelsize 13 textsize 13
+          xywh {350 412 870 508} align 5 labelfont 1 labelsize 13 textsize 13
         }
       }
     }
@@ -410,6 +413,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
 ::detail_inputs = detail_inputs;
 ::detail_outputs = detail_outputs;
 ::detail_permissions = detail_permissions;
+::detail_resize_spacer = detail_resize_spacer;
 ::copy_id_button = copy_id_button;
 ::code_reader_choose_button = code_reader_choose_button;
 ::code_reader_clear_button = code_reader_clear_button;
