@@ -2,6 +2,7 @@ if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED TEST_DIRECTORY)
     message(FATAL_ERROR "NUDGLET_CLI and TEST_DIRECTORY are required")
 endif()
 
+file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 set(request_file "${TEST_DIRECTORY}/request.http")
 set(response_file "${TEST_DIRECTORY}/response.http")
