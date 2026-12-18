@@ -150,6 +150,7 @@ private:
         summary_->align(FL_ALIGN_TOP_LEFT);
         summary_->readonly(1);
         findings_ = new Fl_Browser(left, y + 274, full, std::max(80, height - 380));
+        findings_->type(FL_HOLD_BROWSER);
         findings_->textsize(11);
         auto selection_context = std::make_unique<ActionContext>(ActionContext{this, Action::selection_changed});
         findings_->callback(action_callback, selection_context.get());
@@ -166,6 +167,8 @@ private:
 
         page_->end();
         parent_->end();
+        page_->resizable(findings_);
+        page_->init_sizes();
         previous_->deactivate();
         next_->deactivate();
     }
