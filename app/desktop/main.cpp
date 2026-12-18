@@ -206,6 +206,9 @@ constexpr std::size_t kCodeReaderPayloadTotalBytes = 256U << 10U;
 constexpr std::size_t kCodeReaderMaximumTransferBytes = 8U << 20U;
 constexpr std::size_t kCodeReaderMaximumClipboardBytes = 1U << 20U;
 
+constexpr int kMinimumDashboardWidth = 1024;
+constexpr int kMinimumDashboardHeight = 768;
+
 class PrivateRequestManifest;
 class CodeReaderRegionCanvas;
 
@@ -865,6 +868,7 @@ void start_code_reader_capture_prompt(Fl_Widget*, void*) {
         instructions->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         instructions->labelsize(12);
         code_reader_capture_display_choice = new Fl_Choice(18, 82, 464, 30, "Display");
+        code_reader_capture_display_choice->align(FL_ALIGN_TOP_LEFT);
         auto* capture = new Fl_Button(18, 142, 190, 34, "Capture screen…");
         auto* cancel = new Fl_Button(222, 142, 150, 34, "Cancel");
         capture->callback([](Fl_Widget*, void*) {
@@ -2073,6 +2077,12 @@ void show_selected_capability() {
         detail_inputs->copy_label("Inputs:");
         detail_outputs->copy_label("Outputs:");
         detail_permissions->copy_label("All catalog information is stored locally.");
+        capability_browser->copy_tooltip(nullptr);
+        detail_title->copy_tooltip(nullptr);
+        detail_description->copy_tooltip(nullptr);
+        detail_inputs->copy_tooltip(nullptr);
+        detail_outputs->copy_tooltip(nullptr);
+        detail_permissions->copy_tooltip(nullptr);
         copy_id_button->deactivate();
         main_window->redraw();
         return;
@@ -2088,6 +2098,12 @@ void show_selected_capability() {
     detail_inputs->copy_label(("Inputs:\n" + join_values(descriptor.supported_input_formats)).c_str());
     detail_outputs->copy_label(("Outputs:\n" + join_values(descriptor.supported_output_formats)).c_str());
     detail_permissions->copy_label(permission_summary(descriptor).c_str());
+    capability_browser->copy_tooltip(std::string(descriptor.name).c_str());
+    detail_title->copy_tooltip(std::string(descriptor.name).c_str());
+    detail_description->copy_tooltip(std::string(descriptor.description).c_str());
+    detail_inputs->copy_tooltip(detail_inputs->label());
+    detail_outputs->copy_tooltip(detail_outputs->label());
+    detail_permissions->copy_tooltip(permission_summary(descriptor).c_str());
     copy_id_button->activate();
     main_window->redraw();
 }
@@ -2113,6 +2129,8 @@ void refresh_capabilities() {
         visible_capabilities.push_back(&capability);
     }
     capability_browser->value(0);
+    capability_browser->vposition(0);
+    capability_browser->hposition(0);
     show_selected_capability();
     status_box->copy_label((std::to_string(visible_capabilities.size()) +
                             " of 100 local tools").c_str());
@@ -2321,7 +2339,42 @@ int main() {
     command_palette_button->shortcut(command_palette.shortcut_key());
     command_palette_button->callback(show_command_palette, &command_palette);
     if (workspace_tabs->children() > 0) workspace_tabs->value(workspace_tabs->child(0));
+    // The dashboard is designed at 1280x1020, but it must stay complete on
+    // smaller windows and displays. The tab area follows the window, every tab
+    // page follows the tab area, and each page's main content widget absorbs
+    // the size change so fixed-position labels are never left outside the
+    // visible pane.
+    workspace_tabs->resizable(workspace_tabs);
+    workspace_tabs->init_sizes();
+    detail_resize_spacer->parent()->resizable(detail_resize_spacer);
+    detail_resize_spacer->parent()->init_sizes();
+    code_reader_result_display->parent()->resizable(code_reader_result_display);
+    code_reader_result_display->parent()->init_sizes();
+    code_builder_form_scroll->parent()->resizable(code_builder_form_scroll);
+    code_builder_form_scroll->parent()->init_sizes();
+    code_builder_result_display->parent()->resizable(code_builder_result_display);
+    code_builder_result_display->parent()->init_sizes();
+    code_builder_stderr_display->parent()->resizable(code_builder_stderr_display);
+    code_builder_stderr_display->parent()->init_sizes();
+    Fl_Group* builder_report_tabs = code_builder_result_display->parent()->parent();
+    builder_report_tabs->resizable(builder_report_tabs);
+    builder_report_tabs->init_sizes();
+    command_result_display->parent()->resizable(command_result_display);
+    command_result_display->parent()->init_sizes();
     main_window->resizable(workspace_tabs);
+    main_window->init_sizes();
+    main_window->size_range(kMinimumDashboardWidth, kMinimumDashboardHeight);
+    int screen_x = 0, screen_y = 0, screen_width = 0, screen_height = 0;
+    Fl::screen_work_area(screen_x, screen_y, screen_width, screen_height);
+    if (screen_width > 0 && screen_height > 0) {
+        const int maximum_width = std::max(kMinimumDashboardWidth, screen_width - 40);
+        const int maximum_height = std::max(kMinimumDashboardHeight, screen_height - 60);
+        const int fitted_width = std::clamp(main_window->w(), kMinimumDashboardWidth, maximum_width);
+        const int fitted_height = std::clamp(main_window->h(), kMinimumDashboardHeight, maximum_height);
+        main_window->resize(std::max(screen_x, screen_x + (screen_width - fitted_width) / 2),
+                            std::max(screen_y, screen_y + (screen_height - fitted_height) / 2),
+                            fitted_width, fitted_height);
+    }
     command_result_buffer = new Fl_Text_Buffer();
     code_reader_result_buffer = new Fl_Text_Buffer();
     code_builder_result_buffer = new Fl_Text_Buffer();
@@ -2372,6 +2425,8 @@ int main() {
     brand_box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     intro_box->labelcolor(fl_rgb_color(100U, 108U, 110U));
     detail_title->labelcolor(fl_rgb_color(43U, 70U, 83U));
+    detail_title->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    capability_browser->has_scrollbar(Fl_Browser::BOTH);
     detail_description->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     detail_inputs->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     detail_outputs->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
@@ -2382,6 +2437,7 @@ int main() {
     code_builder_product_help->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     code_builder_privacy_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     code_builder_status->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    code_reader_status->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     status_box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     for (const auto category : categories) {
         category_choice->add(std::string(nudglet::capabilities::to_string(category)).c_str());
