@@ -984,8 +984,12 @@ class StatementParser final {
         depth = 0U;
         for (std::size_t index = type_end; index < entry.last; ++index) {
             const auto& token = statement_[index];
+            const bool continues_previous_clause =
+                is_keyword(token, "null") && index > clause_start &&
+                (is_keyword(statement_[index - 1U], "not") || is_keyword(statement_[index - 1U], "default") ||
+                 is_keyword(statement_[index - 1U], "set"));
             if (depth == 0U && index > clause_start && token.kind == TokenKind::word &&
-                is_clause_boundary(token)) {
+                is_clause_boundary(token) && !continues_previous_clause) {
                 clauses.push_back(TokenRange{clause_start, index});
                 clause_start = index;
             }
