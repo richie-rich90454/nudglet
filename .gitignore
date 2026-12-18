@@ -87,3 +87,6 @@ vcpkg_installed/
 Testing/
 .cache/
 FULL_PLAN.md
+
+# generated Flatpak prefix archive
+packaging/linux/flatpak-prefix.tar.gz
