@@ -47,6 +47,10 @@ template <typename Predicate>
     return find_label(group, expected) != nullptr;
 }
 
+[[nodiscard]] bool contains_label_fragment(const Fl_Group& group, std::string_view expected) {
+    return find_label_fragment(group, expected) != nullptr;
+}
+
 [[nodiscard]] bool contains_choice_item(const Fl_Group& group, std::string_view expected) {
     const auto* widget = find_widget(group, [](const Fl_Widget& candidate) {
         return dynamic_cast<const Fl_Choice*>(&candidate) != nullptr;
