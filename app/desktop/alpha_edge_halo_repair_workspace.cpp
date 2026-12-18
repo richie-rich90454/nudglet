@@ -718,6 +718,7 @@ private:
         const int findings_height = std::max(100, height - 650);
         const int browser_width = std::max(190, full / 3);
         findings_ = new Fl_Browser(left, findings_y, browser_width, findings_height);
+        findings_->type(FL_HOLD_BROWSER);
         findings_->textsize(10);
         findings_->callback(finding_callback, this);
         detail_ = new Fl_Multiline_Output(left + browser_width + 12, findings_y,
