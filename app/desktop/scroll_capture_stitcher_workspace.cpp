@@ -1196,6 +1196,7 @@ private:
         const int list_width = std::max(220, std::min(330, full / 3));
         make_caption(left, results_y, list_width, "Capture sequence and join review");
         capture_browser_ = new Fl_Browser(left, results_y + 20, list_width, lower_height - 22);
+        capture_browser_->type(FL_HOLD_BROWSER);
         capture_browser_->textsize(10);
         capture_browser_->callback(browser_callback, this);
         make_caption(left + list_width + 14, results_y, full - list_width - 14, "Stitch preview");
