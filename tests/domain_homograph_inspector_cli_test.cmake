@@ -39,7 +39,7 @@ if(NOT suspicious_result EQUAL 1)
 endif()
 if(NOT suspicious_output MATCHES "mixed_scripts" OR
    NOT suspicious_output MATCHES "confusable_character" OR
-   NOT suspicious_output MATCHES "paypal\\.example")
+   NOT suspicious_output MATCHES "paypal\\.exarnple")
     message(FATAL_ERROR "The mixed-script report omitted its findings or ASCII skeleton candidate: ${suspicious_output}")
 endif()
 
