@@ -5,18 +5,11 @@ endif()
 file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 
-set(patch_file "${TEST_DIRECTORY}/change.patch")
-set(source_file "${TEST_DIRECTORY}/original.cpp")
-file(WRITE "${patch_file}"
-    "diff --git a/src/app.cpp b/src/app.cpp\n"
-    "index 1111111..2222222 100644\n"
-    "--- a/src/app.cpp\n"
-    "+++ b/src/app.cpp\n"
-    "@@ -1,2 +1,2 @@\n"
-    "-int old_value = 1;\n"
-    "+int new_value = 2;\n"
-    " keep\n")
-file(WRITE "${source_file}" "int old_value = 1;\nkeep\n")
+# Use exact-byte fixtures: file(WRITE) rewrites LF to CRLF on Windows, which makes the
+# patch hunk context disagree with the supplied source line endings.
+set(patch_file "${CMAKE_CURRENT_LIST_DIR}/fixtures/git_patch_inspector_change.patch")
+set(source_file "${CMAKE_CURRENT_LIST_DIR}/fixtures/git_patch_inspector_original.cpp")
+set(conflict_patch "${CMAKE_CURRENT_LIST_DIR}/fixtures/git_patch_inspector_conflict.patch")
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" project patch-inspect
@@ -52,16 +45,6 @@ if(NOT preview_output MATCHES "\"preview_content_included\": true" OR
     message(FATAL_ERROR "Explicit JSON preview did not contain only the resulting source content: ${preview_output}")
 endif()
 
-set(conflict_patch "${TEST_DIRECTORY}/conflict.patch")
-file(WRITE "${conflict_patch}"
-    "diff --git a/new.txt b/new.txt\n"
-    "new file mode 100644\n"
-    "--- /dev/null\n"
-    "+++ b/new.txt\n"
-    "@@ -0,0 +1,3 @@\n"
-    "+<<<<<<< branch\n"
-    "+=======\n"
-    "+>>>>>>> main\n")
 execute_process(
     COMMAND "${NUDGLET_CLI}" project patch-inspect --patch-file "${conflict_patch}" --json
     RESULT_VARIABLE conflict_result
