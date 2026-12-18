@@ -1251,6 +1251,7 @@ private:
         view_choice_ = make_choice(left, result_y - 22, 150, {"Findings", "Region metrics"});
         view_choice_->callback(view_changed, this);
         rows_browser_ = new Fl_Browser(left, result_y, std::max(180, full / 3), result_height);
+        rows_browser_->type(FL_HOLD_BROWSER);
         rows_browser_->textsize(10);
         rows_browser_->callback(row_selected, this);
         detail_ = new Fl_Multiline_Output(left + std::max(180, full / 3) + gap, result_y,
