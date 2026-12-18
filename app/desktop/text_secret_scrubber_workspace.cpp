@@ -485,6 +485,7 @@ private:
 
         make_caption(left, y + 430, full, "Findings — matched text is never shown");
         findings_ = new Fl_Browser(left, y + 453, full, 82);
+        findings_->type(FL_HOLD_BROWSER);
         findings_->textsize(12);
         findings_->callback(finding_callback, this);
         previous_button_ = make_button(left, y + 540, 132, "Previous findings");
