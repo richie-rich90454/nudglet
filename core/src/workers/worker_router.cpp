@@ -32,6 +32,10 @@ constexpr std::array kRoutes{
                 "nudglet-worker-network", {}},
     WorkerRoute{WorkerOperation::media_probe_streams, WorkerFamily::media,
                 "nudglet-worker-media", {}},
+    WorkerRoute{WorkerOperation::image_decode_rgb24, WorkerFamily::image,
+                "nudglet-worker-image", {}},
+    WorkerRoute{WorkerOperation::image_encode_png, WorkerFamily::image,
+                "nudglet-worker-image", {}},
 };
 
 [[nodiscard]] bool valid_absolute_normalized_path(const std::filesystem::path& path) {
@@ -114,6 +118,7 @@ std::string_view worker_family_name(WorkerFamily family) noexcept {
     case WorkerFamily::archive: return "libarchive";
     case WorkerFamily::network: return "libcurl";
     case WorkerFamily::media: return "FFmpeg";
+    case WorkerFamily::image: return "FFmpeg image";
     }
     return "unknown";
 }
