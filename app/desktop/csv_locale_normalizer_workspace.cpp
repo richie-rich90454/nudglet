@@ -763,10 +763,12 @@ private:
         const int review_height = 108;
         make_caption(left, review_y, left_width, "Logical rows and candidate status");
         rows_ = new Fl_Browser(left, review_y + 22, left_width, review_height);
+        rows_->type(FL_HOLD_BROWSER);
         rows_->textsize(11);
         rows_->callback(action_callback, &contexts_[11]);
         make_caption(right_x, review_y, right_width, "Validation and anomaly findings");
         findings_ = new Fl_Browser(right_x, review_y + 22, right_width, review_height);
+        findings_->type(FL_HOLD_BROWSER);
         findings_->textsize(11);
         findings_->callback(action_callback, &contexts_[12]);
 
