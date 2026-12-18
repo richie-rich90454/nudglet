@@ -428,12 +428,32 @@ struct Completion {
     return output.str();
 }
 
+// One-line keyboard hint drawn along the bottom edge of an interactive canvas.
+void draw_keyboard_hint(const Fl_Widget& widget, const char* text) {
+    constexpr int hint_height = 16;
+    const int top = widget.y() + widget.h() - hint_height;
+    fl_font(FL_HELVETICA, 10);
+    fl_color(fl_rgb_color(34U, 43U, 49U));
+    fl_rectf(widget.x() + 1, top, widget.w() - 2, hint_height - 1);
+    fl_color(FL_WHITE);
+    fl_push_clip(widget.x() + 1, top, widget.w() - 2, hint_height - 1);
+    fl_draw(text, widget.x() + 6, top + 12);
+    fl_pop_clip();
+}
+
+constexpr char kRectifierKeyboardHint[] =
+    "Arrows move corner (Shift=10)  N next corner  Enter apply  Esc cancel";
+
 class RectifierCanvas final : public Fl_Widget {
 public:
     RectifierCanvas(int x, int y, int width, int height, bool interactive)
         : Fl_Widget(x, y, width, height), interactive_(interactive) {
         box(FL_DOWN_BOX);
         color(fl_rgb_color(242U, 244U, 246U));
+        if (interactive_) {
+            set_visible_focus();
+            tooltip("Keyboard: arrows move the active corner (Shift = 10 px), N cycles corners, Enter applies, Escape cancels.");
+        }
     }
 
     void set_image(Fl_RGB_Image* image, std::uint32_t image_width, std::uint32_t image_height) {
@@ -452,6 +472,8 @@ public:
         corners_ = {};
         corner_count_ = 0U;
         drag_index_ = -1;
+        active_corner_ = -1;
+        keyboard_edit_active_ = false;
         redraw();
         notify_corners();
     }
@@ -467,25 +489,42 @@ public:
         corners_ = quadrilateral.corners;
         corner_count_ = corners_.size();
         drag_index_ = -1;
+        active_corner_ = -1;
+        keyboard_edit_active_ = false;
         redraw();
     }
 
     int handle(int event) override {
+        switch (event) {
+        case FL_FOCUS:
+        case FL_UNFOCUS:
+            if (!interactive_) return 0;
+            redraw();
+            return 1;
+        case FL_PUSH:
+            if (interactive_) (void)take_focus();
+            break;
+        default:
+            break;
+        }
         if (!interactive_ || image_ == nullptr) return Fl_Widget::handle(event);
         switch (event) {
         case FL_PUSH:
             if (Fl::event_button() != FL_LEFT_MOUSE) return 0;
+            keyboard_edit_active_ = false;
             if (corner_count_ < corners_.size()) {
                 rectifier::DocumentPhotoPoint point{};
                 if (!map_event_to_image(point)) return 0;
                 corners_[corner_count_] = point;
                 ++corner_count_;
+                active_corner_ = static_cast<int>(corner_count_) - 1;
                 notify_corners();
                 redraw();
                 return 1;
             }
             drag_index_ = nearest_corner(Fl::event_x(), Fl::event_y());
             if (drag_index_ >= 0) {
+                active_corner_ = drag_index_;
                 rectifier::DocumentPhotoPoint point{};
                 if (map_event_to_image(point)) corners_[static_cast<std::size_t>(drag_index_)] = point;
                 notify_corners();
@@ -502,6 +541,8 @@ public:
             update_dragged_corner();
             drag_index_ = -1;
             return 1;
+        case FL_KEYDOWN:
+            return handle_key();
         default:
             return Fl_Widget::handle(event);
         }
@@ -521,6 +562,10 @@ public:
                     x() + 14, y() + 12, w() - 28, h() - 24, FL_ALIGN_CENTER | FL_ALIGN_WRAP);
         }
         fl_pop_clip();
+        if (interactive_) {
+            draw_keyboard_hint(*this, kRectifierKeyboardHint);
+            if (Fl::focus() == this) draw_focus();
+        }
     }
 
 private:
@@ -609,15 +654,90 @@ private:
         fl_line_style(0);
         for (std::size_t index = 0U; index < corner_count_; ++index) {
             const auto [cx, cy] = screen_point(index);
+            const bool selected = Fl::focus() == this &&
+                static_cast<int>(index) == active_corner_;
             fl_color(FL_WHITE);
             fl_pie(cx - 9, cy - 9, 18, 18, 0.0, 360.0);
-            fl_color(fl_rgb_color(21U, 150U, 132U));
+            fl_color(selected ? fl_rgb_color(255U, 140U, 0U) : fl_rgb_color(21U, 150U, 132U));
             fl_pie(cx - 6, cy - 6, 12, 12, 0.0, 360.0);
             fl_color(FL_WHITE);
             fl_font(FL_HELVETICA_BOLD, 12);
             const std::string label = std::to_string(index + 1U);
             fl_draw(label.c_str(), cx + 8, cy - 7);
         }
+    }
+
+    int handle_key() {
+        if (image_width_ == 0U || image_height_ == 0U) return 0;
+        const bool shift = (Fl::event_state() & FL_SHIFT) != 0;
+        const int step = shift ? 10 : 1;
+        switch (Fl::event_key()) {
+        case FL_Left: move_active_corner(-step, 0); return 1;
+        case FL_Right: move_active_corner(step, 0); return 1;
+        case FL_Up: move_active_corner(0, -step); return 1;
+        case FL_Down: move_active_corner(0, step); return 1;
+        case 'n':
+        case 'N':
+            if (corner_count_ != 0U) {
+                active_corner_ = active_corner_ < 0
+                    ? 0 : (active_corner_ + 1) % static_cast<int>(corner_count_);
+                redraw();
+            }
+            return 1;
+        case FL_Enter:
+        case ' ':
+            commit_keyboard_edit();
+            return 1;
+        case FL_Escape:
+            return cancel_keyboard_edit();
+        default:
+            return 0;
+        }
+    }
+
+    void move_active_corner(int dx, int dy) {
+        if (corner_count_ == 0U) {
+            begin_keyboard_edit();
+            corners_[0] = {static_cast<double>(image_width_) / 2.0,
+                           static_cast<double>(image_height_) / 2.0};
+            corner_count_ = 1U;
+            active_corner_ = 0;
+        }
+        if (active_corner_ < 0 || static_cast<std::size_t>(active_corner_) >= corner_count_)
+            active_corner_ = 0;
+        begin_keyboard_edit();
+        auto& point = corners_[static_cast<std::size_t>(active_corner_)];
+        const double maximum_x = static_cast<double>(image_width_ - 1U);
+        const double maximum_y = static_cast<double>(image_height_ - 1U);
+        point.x = std::clamp(point.x + static_cast<double>(dx), 0.0, maximum_x);
+        point.y = std::clamp(point.y + static_cast<double>(dy), 0.0, maximum_y);
+        notify_corners();
+        redraw();
+    }
+
+    void begin_keyboard_edit() {
+        if (keyboard_edit_active_) return;
+        saved_corners_ = corners_;
+        saved_corner_count_ = corner_count_;
+        saved_active_corner_ = active_corner_;
+        keyboard_edit_active_ = true;
+    }
+
+    void commit_keyboard_edit() {
+        if (!keyboard_edit_active_) return;
+        keyboard_edit_active_ = false;
+        notify_corners();
+    }
+
+    int cancel_keyboard_edit() {
+        if (!keyboard_edit_active_) return 0;
+        corners_ = saved_corners_;
+        corner_count_ = saved_corner_count_;
+        active_corner_ = saved_active_corner_;
+        keyboard_edit_active_ = false;
+        notify_corners();
+        redraw();
+        return 1;
     }
 
     void notify_corners() {
@@ -630,6 +750,11 @@ private:
     std::array<rectifier::DocumentPhotoPoint, 4U> corners_{};
     std::size_t corner_count_{};
     int drag_index_{-1};
+    int active_corner_{-1};
+    int saved_active_corner_{-1};
+    std::array<rectifier::DocumentPhotoPoint, 4U> saved_corners_{};
+    std::size_t saved_corner_count_{};
+    bool keyboard_edit_active_{};
     bool interactive_{};
     std::function<void()> corner_callback_;
 };
