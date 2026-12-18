@@ -142,7 +142,7 @@ TEST_CASE("core workflow validation accepts typed media and email adapter bindin
     std::vector<WorkflowOperationDefinition> operations;
     for (const auto& adapter : nudglet::workflow_adapters::registered_adapters())
         operations.push_back({std::string(adapter.id), adapter.inputs, adapter.outputs});
-    REQUIRE(operations.size() == 24U);
+    REQUIRE(operations.size() == 35U);
 
     WorkflowDefinition workflow;
     workflow.workflow_id = "typed-local-diagnostics";
@@ -171,7 +171,7 @@ TEST_CASE("workflow validation accepts the bounded local review adapter bindings
     using nudglet::workflow_adapters::registered_adapters;
     using nudglet::workflows::WorkflowValueType;
     const auto& adapters = registered_adapters();
-    REQUIRE(adapters.size() == 24U);
+    REQUIRE(adapters.size() == 35U);
     std::vector<WorkflowOperationDefinition> operations;
     for (const auto& adapter : adapters)
         operations.push_back({std::string(adapter.id), adapter.inputs, adapter.outputs});
@@ -351,12 +351,14 @@ TEST_CASE("workflow passes typed workflow inputs between registered capability p
     WorkflowDefinition workflow{"typed-chain", "Typed chain",
         {{"source", WorkflowValueType::text, true}},
         {{"accepted", WorkflowValueType::boolean, output_reference("second", "accepted"), {}, true}}, {}};
+    const WorkflowOperationDefinition forward_operation{
+        "forward", {{"text", WorkflowValueType::text, true}}, {{"text", WorkflowValueType::text, true}}};
     workflow.steps.emplace_back(WorkflowOperationStep{
-        metadata("first"), "message", {{"text", bind_input("source")}}});
+        metadata("first"), "forward", {{"text", bind_input("source")}}});
     workflow.steps.emplace_back(WorkflowOperationStep{
         metadata("second"), "consume", {{"value", bind_output("first", "text")}}});
     std::vector<std::string> observed_values;
-    WorkflowExecutor executor{{message_operation(), consume_operation()},
+    WorkflowExecutor executor{{forward_operation, consume_operation()},
         [&observed_values](const WorkflowOperationInvocation& call) -> OperationResult<WorkflowValueMap> {
             if (call.step_id == "first") {
                 observed_values.push_back(std::get<WorkflowText>(call.inputs.at("text")).value);
