@@ -29,6 +29,7 @@ extern Fl_Box* detail_state;
 extern Fl_Box* detail_inputs;
 extern Fl_Box* detail_outputs;
 extern Fl_Box* detail_permissions;
+extern Fl_Box* detail_resize_spacer;
 extern Fl_Button* copy_id_button;
 extern Fl_Button* code_reader_choose_button;
 extern Fl_Button* code_reader_clear_button;
