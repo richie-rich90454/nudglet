@@ -412,6 +412,7 @@ private:
             "Select a finding for its bounded location and diagnostic message.");
         findings_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         findings_ = new Fl_Browser(left + 10, tabs_y + 61, full - 20, tabs_height - 154);
+        findings_->type(FL_HOLD_BROWSER);
         findings_->textsize(11);
         finding_detail_ = new Fl_Multiline_Output(left + 10, tabs_y + tabs_height - 83, full - 20, 63,
                                                   "Selected finding");
@@ -425,6 +426,7 @@ private:
             "Field values and names are omitted. Select a row to review type, required state, value status, widgets, and duplicate-name grouping.");
         fields_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         fields_ = new Fl_Browser(left + 10, tabs_y + 61, full - 20, tabs_height - 154);
+        fields_->type(FL_HOLD_BROWSER);
         fields_->textsize(11);
         field_detail_ = new Fl_Multiline_Output(left + 10, tabs_y + tabs_height - 83, full - 20, 63,
                                                  "Selected field");
@@ -438,6 +440,7 @@ private:
             "Select an annotation to inspect flags, appearance status, and whitelisted action types. Targets and payloads are never shown.");
         annotations_note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         annotations_ = new Fl_Browser(left + 10, tabs_y + 61, full - 20, tabs_height - 154);
+        annotations_->type(FL_HOLD_BROWSER);
         annotations_->textsize(11);
         annotation_detail_ = new Fl_Multiline_Output(left + 10, tabs_y + tabs_height - 83, full - 20, 63,
                                                       "Selected annotation");
