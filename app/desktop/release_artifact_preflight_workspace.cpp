@@ -454,7 +454,7 @@ private:
         result_summary_ = new Fl_Multiline_Output(left + 10, content_y + 31, full - 20, 66,
                                                   "Scan summary and coverage");
         result_summary_->align(FL_ALIGN_TOP_LEFT);
-        result_summary_->value("No package review is available.");
+        result_summary_->value("No complete package review is available.");
         make_caption(left + 10, content_y + 100, full - 20,
                      "Findings — a clean list covers only the configured checks and recognized binary formats");
         const int findings_y = content_y + 122;
