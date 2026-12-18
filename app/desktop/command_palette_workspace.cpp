@@ -453,12 +453,14 @@ private:
         search_ = new PaletteSearchInput(24, 43, 710, 36,
             [this](int key) { return handle_search_key(key); });
         search_->maximum_size(512);
+        search_->tooltip("Search all tools by name, alias, synonym, or task. Down moves into the results; Enter opens the selection; Escape closes.");
         search_->when(FL_WHEN_CHANGED);
         search_->callback(search_changed, this);
 
         auto* view_label = new Fl_Box(24, 84, 56, 28, "Show:");
         view_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         view_filter_ = new Fl_Choice(78, 84, 196, 28);
+        view_filter_->tooltip("Choose which tool subset to show: all tools, recent tools, favorites, or suggestions for the pasted input.");
         view_filter_->add("All tools");
         view_filter_->add("Recent tools");
         view_filter_->add("Favorites");
@@ -469,6 +471,7 @@ private:
         auto* shortcut_label = new Fl_Box(396, 84, 84, 28, "Shortcut:");
         shortcut_label->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
         shortcut_choice_ = new Fl_Choice(486, 84, 248, 28);
+        shortcut_choice_->tooltip("Choose the shortcut that opens this palette from anywhere in Nudglet.");
         shortcut_choice_->add("Ctrl+K");
         shortcut_choice_->add("Ctrl+Shift+P");
         shortcut_choice_->add("Ctrl+Shift+K");
@@ -486,6 +489,7 @@ private:
 
         matches_browser_ = new PaletteBrowser(24, 210, 710, 250,
             [this](int key) { return handle_browser_key(key); });
+        matches_browser_->tooltip("Matching tools. Use Up and Down to review, Enter to open, Escape to close.");
         matches_browser_->type(FL_HOLD_BROWSER);
         matches_browser_->when(FL_WHEN_CHANGED);
         matches_browser_->callback(selection_changed, this);
@@ -504,6 +508,8 @@ private:
         window_.end();
         window_.set_modal();
         window_.resizable(matches_browser_);
+        window_.init_sizes();
+        window_.size_range(760, 480);
         window_.callback(close_window, this);
     }
 
@@ -681,6 +687,10 @@ private:
     [[nodiscard]] bool handle_browser_key(int key) {
         if (key == FL_Escape) {
             window_.hide();
+            return true;
+        }
+        if (key == FL_Up && matches_browser_->value() <= 1) {
+            search_->take_focus();
             return true;
         }
         if (key == FL_Enter || key == FL_KP_Enter) {
