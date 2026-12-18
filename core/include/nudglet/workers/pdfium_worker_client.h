@@ -75,7 +75,9 @@ struct PdfiumRenderedPage {
     std::uint32_t dpi{};
     std::size_t row_stride_bytes{};
     std::size_t byte_count{};
-    // Raw top-down RGB24 bytes are written here with exclusive creation. The caller owns cleanup.
+    // Raw top-down RGB24 bytes are written here with exclusive creation. The caller owns cleanup,
+    // so allocate this path from platform::PrivateTemporaryWorkspace rather than an ad hoc
+    // temporary location.
     std::filesystem::path artifact_path;
 };
 
