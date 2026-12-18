@@ -221,16 +221,36 @@ void copy_label(Fl_Widget* widget, std::string_view value) {
     return result;
 }
 
+// One-line keyboard hint drawn along the bottom edge of an interactive canvas.
+void draw_keyboard_hint(const Fl_Widget& widget, const char* text) {
+    constexpr int hint_height = 16;
+    const int top = widget.y() + widget.h() - hint_height;
+    fl_font(FL_HELVETICA, 10);
+    fl_color(fl_rgb_color(34U, 43U, 49U));
+    fl_rectf(widget.x() + 1, top, widget.w() - 2, hint_height - 1);
+    fl_color(FL_WHITE);
+    fl_push_clip(widget.x() + 1, top, widget.w() - 2, hint_height - 1);
+    fl_draw(text, widget.x() + 6, top + 12);
+    fl_pop_clip();
+}
+
+constexpr char kCropKeyboardHint[] =
+    "Arrows move corner (Shift=10)  N next  Enter apply  Esc cancel";
+
 class CropCanvas final : public Fl_Widget {
 public:
     CropCanvas(int x, int y, int w, int h, std::function<void(ScreenTableRect)> on_change)
         : Fl_Widget(x, y, w, h), on_change_(std::move(on_change)) {
         box(FL_DOWN_BOX);
+        set_visible_focus();
+        tooltip("Keyboard: arrows move the active crop corner (Shift = 10 px), N cycles corners, Enter applies the crop, Escape restores it.");
     }
 
     void set_image(std::shared_ptr<DecodedRasterImage> image) {
         image_ = std::move(image);
         rgb_image_.reset();
+        keyboard_edit_active_ = false;
+        active_corner_ = -1;
         if (image_ && !image_->rgb24.empty()) {
             rgb_image_ = std::make_unique<Fl_RGB_Image>(image_->rgb24.data(),
                 static_cast<int>(image_->width), static_cast<int>(image_->height), 3,
@@ -242,17 +262,32 @@ public:
     void set_region(ScreenTableRect region) {
         region_ = region;
         dragging_ = false;
+        keyboard_edit_active_ = false;
+        active_corner_ = -1;
         redraw();
     }
 
     [[nodiscard]] ScreenTableRect region() const noexcept { return region_; }
 
     int handle(int event) override {
+        switch (event) {
+        case FL_FOCUS:
+        case FL_UNFOCUS:
+            if (image_ == nullptr || rgb_image_ == nullptr) return 0;
+            redraw();
+            return 1;
+        case FL_PUSH:
+            (void)take_focus();
+            break;
+        default:
+            break;
+        }
         if (!image_ || !rgb_image_) return Fl_Widget::handle(event);
         const auto bounds = image_bounds();
         switch (event) {
         case FL_PUSH:
             if (Fl::event_button() != FL_LEFT_MOUSE) return 0;
+            keyboard_edit_active_ = false;
             if (Fl::event_x() < bounds[0] || Fl::event_y() < bounds[1] ||
                 Fl::event_x() >= bounds[0] + bounds[2] || Fl::event_y() >= bounds[1] + bounds[3]) return 0;
             dragging_ = true;
@@ -270,6 +305,8 @@ public:
             dragging_ = false;
             if (on_change_) on_change_(region_);
             return 1;
+        case FL_KEYDOWN:
+            return handle_key();
         default:
             return Fl_Widget::handle(event);
         }
@@ -282,11 +319,17 @@ public:
             fl_font(FL_HELVETICA, 14);
             fl_draw("Choose a screenshot, then drag over the table", x() + 14, y() + h() / 2, w() - 28,
                     28, FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
+            draw_keyboard_hint(*this, kCropKeyboardHint);
+            if (Fl::focus() == this) draw_focus();
             return;
         }
         const auto bounds = image_bounds();
         rgb_image_->draw(bounds[0], bounds[1], bounds[2], bounds[3]);
-        if (region_.width == 0U || region_.height == 0U) return;
+        if (region_.width == 0U || region_.height == 0U) {
+            draw_keyboard_hint(*this, kCropKeyboardHint);
+            if (Fl::focus() == this) draw_focus();
+            return;
+        }
         const double scale_x = static_cast<double>(bounds[2]) / static_cast<double>(image_->width);
         const double scale_y = static_cast<double>(bounds[3]) / static_cast<double>(image_->height);
         const int crop_x = bounds[0] + static_cast<int>(static_cast<double>(region_.x) * scale_x);
@@ -297,6 +340,9 @@ public:
         fl_line_style(FL_SOLID, 2);
         fl_rect(crop_x, crop_y, crop_w, crop_h);
         fl_line_style(0);
+        draw_active_corner(bounds);
+        draw_keyboard_hint(*this, kCropKeyboardHint);
+        if (Fl::focus() == this) draw_focus();
     }
 
 private:
@@ -333,11 +379,116 @@ private:
         if (on_change_) on_change_(region_);
     }
 
+    int handle_key() {
+        if (!image_ || image_->width == 0U || image_->height == 0U) return 0;
+        const bool shift = (Fl::event_state() & FL_SHIFT) != 0;
+        const int step = shift ? 10 : 1;
+        switch (Fl::event_key()) {
+        case FL_Left: move_active_corner(-step, 0); return 1;
+        case FL_Right: move_active_corner(step, 0); return 1;
+        case FL_Up: move_active_corner(0, -step); return 1;
+        case FL_Down: move_active_corner(0, step); return 1;
+        case 'n':
+        case 'N':
+            active_corner_ = active_corner_ < 0 ? 0 : (active_corner_ + 1) % 4;
+            redraw();
+            return 1;
+        case FL_Enter:
+        case ' ':
+            commit_keyboard_edit();
+            return 1;
+        case FL_Escape:
+            return cancel_keyboard_edit();
+        default:
+            return 0;
+        }
+    }
+
+    void move_active_corner(int dx, int dy) {
+        if (!image_) return;
+        begin_keyboard_edit();
+        if (region_.width == 0U || region_.height == 0U) {
+            region_ = {0U, 0U, image_->width, image_->height};
+            active_corner_ = 2;
+        }
+        if (active_corner_ < 0 || active_corner_ > 3) active_corner_ = 2;
+        int x0 = static_cast<int>(region_.x);
+        int y0 = static_cast<int>(region_.y);
+        int x1 = x0 + static_cast<int>(region_.width) - 1;
+        int y1 = y0 + static_cast<int>(region_.height) - 1;
+        const int maximum_x = static_cast<int>(image_->width) - 1;
+        const int maximum_y = static_cast<int>(image_->height) - 1;
+        switch (active_corner_) {
+        case 0:
+            x0 = std::clamp(x0 + dx, 0, x1);
+            y0 = std::clamp(y0 + dy, 0, y1);
+            break;
+        case 1:
+            x1 = std::clamp(x1 + dx, x0, maximum_x);
+            y0 = std::clamp(y0 + dy, 0, y1);
+            break;
+        case 3:
+            x0 = std::clamp(x0 + dx, 0, x1);
+            y1 = std::clamp(y1 + dy, y0, maximum_y);
+            break;
+        default:
+            x1 = std::clamp(x1 + dx, x0, maximum_x);
+            y1 = std::clamp(y1 + dy, y0, maximum_y);
+            break;
+        }
+        region_ = {static_cast<std::uint32_t>(x0), static_cast<std::uint32_t>(y0),
+                   static_cast<std::uint32_t>(x1 - x0 + 1), static_cast<std::uint32_t>(y1 - y0 + 1)};
+        redraw();
+    }
+
+    void begin_keyboard_edit() {
+        if (keyboard_edit_active_) return;
+        saved_region_ = region_;
+        saved_active_corner_ = active_corner_;
+        keyboard_edit_active_ = true;
+    }
+
+    void commit_keyboard_edit() {
+        if (!keyboard_edit_active_) return;
+        keyboard_edit_active_ = false;
+        if (on_change_) on_change_(region_);
+    }
+
+    int cancel_keyboard_edit() {
+        if (!keyboard_edit_active_) return 0;
+        region_ = saved_region_;
+        active_corner_ = saved_active_corner_;
+        keyboard_edit_active_ = false;
+        redraw();
+        return 1;
+    }
+
+    void draw_active_corner(const std::array<int, 4U>& bounds) const {
+        if (Fl::focus() != this || active_corner_ < 0 ||
+            region_.width == 0U || region_.height == 0U || !image_) return;
+        const double scale_x = static_cast<double>(bounds[2]) / static_cast<double>(image_->width);
+        const double scale_y = static_cast<double>(bounds[3]) / static_cast<double>(image_->height);
+        const int x0 = bounds[0] + static_cast<int>(static_cast<double>(region_.x) * scale_x);
+        const int y0 = bounds[1] + static_cast<int>(static_cast<double>(region_.y) * scale_y);
+        const int x1 = bounds[0] + static_cast<int>(
+            static_cast<double>(region_.x + region_.width - 1U) * scale_x);
+        const int y1 = bounds[1] + static_cast<int>(
+            static_cast<double>(region_.y + region_.height - 1U) * scale_y);
+        const int cx = (active_corner_ == 0 || active_corner_ == 3) ? x0 : x1;
+        const int cy = (active_corner_ == 0 || active_corner_ == 1) ? y0 : y1;
+        fl_color(fl_rgb_color(255U, 140U, 0U));
+        fl_rectf(cx - 4, cy - 4, 8, 8);
+    }
+
     std::shared_ptr<DecodedRasterImage> image_;
     std::unique_ptr<Fl_RGB_Image> rgb_image_;
     std::function<void(ScreenTableRect)> on_change_;
     std::pair<std::uint32_t, std::uint32_t> drag_start_{};
     ScreenTableRect region_{};
+    ScreenTableRect saved_region_{};
+    int active_corner_{-1};
+    int saved_active_corner_{-1};
+    bool keyboard_edit_active_{};
     bool dragging_{};
 };
 
