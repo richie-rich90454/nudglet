@@ -122,6 +122,11 @@ struct UrlParts {
     return value == 0U || value <= 0x20U || value == 0x7fU || value == '\\';
 }
 
+// Decoded components are ordinary text: printable bytes such as space are legal once unescaped.
+[[nodiscard]] bool is_forbidden_decoded_byte(unsigned char value) noexcept {
+    return value == 0U || value < 0x20U || value == 0x7fU;
+}
+
 [[nodiscard]] bool is_allowed_component_byte(unsigned char value, bool path, bool query_or_fragment) noexcept {
     if (is_unreserved(value)) {
         return true;
@@ -192,7 +197,7 @@ struct UrlParts {
             byte = static_cast<unsigned char>((high << 4) | low);
             index += 2U;
         }
-        if (is_forbidden_url_byte(byte)) {
+        if (is_forbidden_decoded_byte(byte)) {
             return std::nullopt;
         }
         result.push_back(static_cast<char>(byte));
