@@ -1624,7 +1624,7 @@ OperationResult<bool> verify_email_attachment_manifest_files(const EmailAttachme
             return std::get<OperationError>(std::move(digest));
         }
         if (std::get<std::string>(digest) != attachment.sha256) {
-            return failure(OperationErrorCode::invalid_input, "An extracted attachment failed its manifest SHA-256 check.");
+            return false;
         }
     }
     return true;
