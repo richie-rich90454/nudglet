@@ -30,6 +30,8 @@ constexpr std::array kRoutes{
                 "nudglet-worker-archive", {}},
     WorkerRoute{WorkerOperation::network_public_http_hop, WorkerFamily::network,
                 "nudglet-worker-network", {}},
+    WorkerRoute{WorkerOperation::media_probe_streams, WorkerFamily::media,
+                "nudglet-worker-media", {}},
 };
 
 [[nodiscard]] bool valid_absolute_normalized_path(const std::filesystem::path& path) {
@@ -111,6 +113,7 @@ std::string_view worker_family_name(WorkerFamily family) noexcept {
     case WorkerFamily::podofo_searchable_pdf: return "PoDoFo searchable-PDF";
     case WorkerFamily::archive: return "libarchive";
     case WorkerFamily::network: return "libcurl";
+    case WorkerFamily::media: return "FFmpeg";
     }
     return "unknown";
 }
