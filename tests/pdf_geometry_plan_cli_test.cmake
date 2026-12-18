@@ -2,6 +2,7 @@ if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED NUDGLET_SOURCE_DIR OR NOT DEFINED TEST
     message(FATAL_ERROR "The CLI, source, and test directories must be provided.")
 endif()
 
+file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 execute_process(
     COMMAND "${NUDGLET_CLI}" pdf geometry-plan --manifest "${NUDGLET_SOURCE_DIR}/examples/pdf-geometry-facts.json"
