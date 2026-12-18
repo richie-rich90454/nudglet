@@ -170,12 +170,15 @@ private:
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         summary_ = new Fl_Multiline_Input(left, y + 302, full, 78, "Summary");
         summary_->align(FL_ALIGN_TOP_LEFT); summary_->readonly(1);
-        rows_ = new Fl_Browser(left, y + 402, full, std::max(80, height - 520)); rows_->textsize(11);
+        rows_ = new Fl_Browser(left, y + 402, full, std::max(80, height - 520)); rows_->type(FL_HOLD_BROWSER); rows_->textsize(11);
+        rows_->tooltip("Parameters or query changes. Use Up and Down to review rows; Previous and Next page the list.");
         previous_ = add_button(left, y + height - 94, 100, "Previous", Action::previous);
         page_label_ = new Fl_Box(left + 108, y + height - 94, 210, 28, "No report loaded");
         page_label_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         next_ = add_button(left + 326, y + height - 94, 100, "Next", Action::next);
         page_->end(); parent_->end();
+        page_->resizable(rows_);
+        page_->init_sizes();
         previous_->deactivate(); next_->deactivate();
     }
 
