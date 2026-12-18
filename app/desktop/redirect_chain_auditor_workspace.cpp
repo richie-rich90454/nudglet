@@ -519,6 +519,7 @@ private:
         consent_confirm_button_->deactivate();
         consent_window_->show();
         consent_window_->take_focus();
+        consent_check_->take_focus();
         set_status("Review the exact URL list and network disclosure. No HTTP request has started.");
     }
 
