@@ -1,0 +1,19 @@
+# Static analysis configuration for clang-tidy.
+# The CI verification workflow is manual-only; this file defines the checked rules.
+Checks: >
+  clang-analyzer-*,
+  bugprone-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-narrowing-conversions
+WarningsAsErrors: ''
+HeaderFilterRegex: '^(core|app|platform)/.*\.h$'
+FormatStyle: file
+UseColor: false
+CheckOptions:
+  - key: bugprone-argument-comment.StrictMode
+    value: '1'
+  - key: performance-unnecessary-value-param.AllowedTypes
+    value: 'std::string_view;std::span'
