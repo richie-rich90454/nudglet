@@ -20,6 +20,7 @@ extern "C" {
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -336,16 +337,23 @@ constexpr std::array<FormatProbe, 6U> kProbes{{
     });
 }
 
+struct ImageFormatCompatibilityCliState {
+    std::string input_path;
+    bool as_json{};
+};
+
 } // namespace
 
 void register_image_format_compatibility_command(CLI::App* image_app, int& operation_exit_code) {
     auto* command = image_app->add_subcommand(
         "compatibility", "Inspect supported image headers and installed FFmpeg format capabilities.");
-    std::string input_path;
-    bool as_json = false;
-    command->add_option("file", input_path, "Explicitly selected local image file.")->required();
-    command->add_flag("--json", as_json, "Write a structured JSON report.");
-    command->callback([&]() {
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<ImageFormatCompatibilityCliState>();
+    command->add_option("file", state->input_path, "Explicitly selected local image file.")->required();
+    command->add_flag("--json", state->as_json, "Write a structured JSON report.");
+    command->callback([state, &operation_exit_code]() {
+        auto& input_path = state->input_path;
+        auto& as_json = state->as_json;
         const auto bytes = read_bounded_image(path_from_utf8(input_path));
         if (!bytes) {
             if (as_json) {
