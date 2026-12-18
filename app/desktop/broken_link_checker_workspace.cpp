@@ -369,7 +369,7 @@ private:
         choose_directory_ = add_button(left + 154, y + 84, 146, "Choose project folder…", Action::choose_directory);
         check_ = add_button(left + 312, y + 84, 146, "Review locally", Action::check, true);
         cancel_ = add_button(left + 446, y + 84, 90, "Cancel", Action::cancel); cancel_->deactivate();
-        sources_ = new Fl_Browser(left, y + 120, full, 48); sources_->textsize(11);
+        sources_ = new Fl_Browser(left, y + 120, full, 48); sources_->type(FL_HOLD_BROWSER); sources_->textsize(11);
         auto* urls_label = new Fl_Box(left, y + 174, full, 20,
             "Optional additional HTTP(S) URLs — one per line; query values are omitted from review output");
         urls_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE); urls_label->labelsize(11);
@@ -385,7 +385,7 @@ private:
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         summary_ = new Fl_Multiline_Input(left, y + 318, full, 72, "Summary and coverage");
         summary_->align(FL_ALIGN_TOP_LEFT); summary_->readonly(1);
-        findings_ = new Fl_Browser(left, y + 404, full, std::max(80, height - 506)); findings_->textsize(11);
+        findings_ = new Fl_Browser(left, y + 404, full, std::max(80, height - 506)); findings_->type(FL_HOLD_BROWSER); findings_->textsize(11);
         auto selection_context = std::make_unique<ActionContext>(ActionContext{this, Action::selection_changed});
         findings_->callback(callback, selection_context.get()); contexts_.push_back(std::move(selection_context));
         previous_ = add_button(left, y + height - 94, 100, "Previous", Action::previous);
