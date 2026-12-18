@@ -913,6 +913,7 @@ private:
         const int findings_height = std::max(60, height - 604);
         const int browser_width = std::max(200, full * 2 / 5);
         findings_ = new Fl_Browser(left, findings_y, browser_width, findings_height);
+        findings_->type(FL_HOLD_BROWSER);
         findings_->callback(finding_callback, this);
         detail_ = new Fl_Multiline_Output(left + browser_width + 12, findings_y,
             std::max(100, full - browser_width - 12), findings_height,
@@ -943,6 +944,8 @@ private:
 
         page_->end();
         parent_tabs_->end();
+        page_->resizable(findings_);
+        page_->init_sizes();
     }
 
     void set_status(std::string_view text) {
