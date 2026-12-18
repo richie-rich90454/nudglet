@@ -215,6 +215,52 @@ TEST_CASE("PDF geometry planner rejects invalid boxes, rotations, dimensions, an
     CHECK(kPdfGeometryNormalizerMaximumPages == 10'000U);
 }
 
+TEST_CASE("PDF geometry planner bounds inspection findings and validates page sequence, user units, and options") {
+    SECTION("findings stop at the configured bound and are disclosed as truncated") {
+        PdfGeometryNormalizationOptions options;
+        options.maximum_findings = 1U;
+        const auto result = plan_pdf_geometry_normalization(
+            document_with(page(1U, PdfGeometryBox{10.0, 20.0, 210.0, 120.0})), options);
+        const auto& report = report_of(result);
+        CHECK(report.findings.size() == 1U);
+        CHECK(report.findings_truncated);
+        CHECK_FALSE(report.unsupported_coverage.empty());
+        bool has_writer_limit = false;
+        for (const auto& limitation : report.unsupported_coverage) {
+            if (limitation.find("not parsed or written") != std::string::npos) has_writer_limit = true;
+        }
+        CHECK(has_writer_limit);
+    }
+    SECTION("page numbers must be one-based and consecutive") {
+        const auto result = plan_pdf_geometry_normalization(
+            document_with(page(2U, PdfGeometryBox{0.0, 0.0, 100.0, 100.0})));
+        REQUIRE(std::holds_alternative<OperationError>(result));
+        CHECK(error_of(result).code == OperationErrorCode::invalid_input);
+    }
+    SECTION("UserUnit above the supported bound is rejected") {
+        const auto result = plan_pdf_geometry_normalization(
+            document_with(page(1U, PdfGeometryBox{0.0, 0.0, 100.0, 100.0}, 0, 75'001.0)));
+        REQUIRE(std::holds_alternative<OperationError>(result));
+        CHECK(error_of(result).code == OperationErrorCode::invalid_input);
+    }
+    SECTION("a zero page limit is rejected") {
+        PdfGeometryNormalizationOptions options;
+        options.maximum_pages = 0U;
+        const auto result = plan_pdf_geometry_normalization(
+            document_with(page(1U, PdfGeometryBox{0.0, 0.0, 100.0, 100.0})), options);
+        REQUIRE(std::holds_alternative<OperationError>(result));
+        CHECK(error_of(result).code == OperationErrorCode::invalid_input);
+    }
+    SECTION("an explicit canvas policy requires explicit dimensions") {
+        PdfGeometryNormalizationOptions options;
+        options.canvas_policy = PdfGeometryCanvasPolicy::explicit_canvas;
+        const auto result = plan_pdf_geometry_normalization(
+            document_with(page(1U, PdfGeometryBox{0.0, 0.0, 100.0, 100.0})), options);
+        REQUIRE(std::holds_alternative<OperationError>(result));
+        CHECK(error_of(result).code == OperationErrorCode::invalid_input);
+    }
+}
+
 TEST_CASE("PDF geometry planning observes cancellation before and during page processing") {
     const auto input = document_with(page(1U, PdfGeometryBox{0.0, 0.0, 10.0, 10.0}));
     std::stop_source stop;
