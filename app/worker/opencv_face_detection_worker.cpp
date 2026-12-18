@@ -6,7 +6,8 @@
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
-#include <opencv2/objdetect.hpp>
+// OpenCV 5 moved cv::CascadeClassifier from the objdetect module to xobjdetect.
+#include <opencv2/xobjdetect.hpp>
 
 #include <algorithm>
 #include <array>
