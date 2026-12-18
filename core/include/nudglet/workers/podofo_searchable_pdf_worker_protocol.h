@@ -55,6 +55,8 @@ struct PodofoSearchablePdfPage {
 
 struct PodofoSearchablePdfWorkerRequest {
     std::string input_path_utf8;
+    // Must name a new file: the worker publishes exclusively and never replaces an existing path.
+    // Callers allocate it from platform::PrivateTemporaryWorkspace when staging is required.
     std::string output_path_utf8;
     std::string font_path_utf8;
     std::size_t maximum_output_bytes{kPodofoSearchablePdfWorkerMaximumOutputBytes};
