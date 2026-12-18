@@ -3,6 +3,7 @@
 
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Group.H>
+#include <FL/Fl_Input.H>
 #include <FL/Fl_Tabs.H>
 #include <FL/Fl_Widget.H>
 
@@ -81,6 +82,11 @@ private:
         const auto* child = group.child(index);
         if (child->label() != nullptr &&
             std::string_view(child->label()).find(expected) != std::string_view::npos) return true;
+        // Read-only report text lives in Fl_Multiline_Output::value() (an Fl_Input
+        // subclass), which is user-visible even though it is not a widget label.
+        if (const auto* input = dynamic_cast<const Fl_Input*>(child);
+            input != nullptr && input->value() != nullptr &&
+            std::string_view(input->value()).find(expected) != std::string_view::npos) return true;
         if (const auto* nested = dynamic_cast<const Fl_Group*>(child);
             nested != nullptr && contains_label(*nested, expected)) return true;
     }
