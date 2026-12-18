@@ -182,7 +182,47 @@ TEST_CASE("qpdf geometry writer refuses page-relative structures it cannot safel
     CHECK(is_error(inspect_pdf_geometry_pdf(make_pdf(named_destination)), nudglet::OperationErrorCode::unsupported));
 }
 
-TEST_CASE("qpdf geometry backend honors input bounds and cooperative cancellation") {
+TEST_CASE("qpdf geometry file workflow never overwrites the source and stops before publishing when cancelled") {
+    auto directory = make_temp_directory();
+    const auto source_path = directory.path / "source.pdf";
+    const auto source = make_pdf();
+    {
+        std::ofstream file(source_path, std::ios::binary);
+        REQUIRE(file.good());
+        file.write(reinterpret_cast<const char*>(source.data()), static_cast<std::streamsize>(source.size()));
+        REQUIRE(file.good());
+    }
+    const auto original = source;
+
+    // The destination is the source itself: publication is refused and the source stays intact.
+    const auto same_path = normalize_pdf_geometry_file(source_path, source_path);
+    CHECK(is_error(same_path, nudglet::OperationErrorCode::io_error));
+
+    const auto rerun = inspect_pdf_geometry_file(source_path);
+    REQUIRE(std::holds_alternative<PdfGeometryQpdfInspection>(rerun));
+    std::ifstream preserved(source_path, std::ios::binary);
+    const std::string preserved_text{std::istreambuf_iterator<char>(preserved),
+                                     std::istreambuf_iterator<char>()};
+    REQUIRE(preserved_text.size() == original.size());
+    bool unchanged = true;
+    for (std::size_t index = 0U; index < original.size(); ++index) {
+        if (original[index] != static_cast<std::byte>(static_cast<unsigned char>(preserved_text[index]))) {
+            unchanged = false;
+            break;
+        }
+    }
+    CHECK(unchanged);
+
+    // A pre-cancelled request returns cancelled and creates no destination.
+    const auto output_path = directory.path / "must-not-exist.pdf";
+    std::stop_source cancellation;
+    cancellation.request_stop();
+    const auto cancelled = normalize_pdf_geometry_file(source_path, output_path, {}, {},
+                                                       cancellation.get_token());
+    CHECK(is_error(cancelled, nudglet::OperationErrorCode::cancelled));
+    CHECK_FALSE(std::filesystem::exists(output_path));
+}
+
     const auto source = make_pdf();
     PdfGeometryQpdfBackendOptions bounded;
     bounded.maximum_input_bytes = source.size() - 1U;
