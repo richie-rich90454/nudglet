@@ -10,8 +10,11 @@ set(source_file "${TEST_DIRECTORY}/source.srt")
 set(corrected_file "${TEST_DIRECTORY}/corrected.srt")
 set(existing_file "${TEST_DIRECTORY}/existing.srt")
 set(private_text "Sensitive subtitle line")
-set(source_text "7\r\n00:00:01,5 --> 00:00:02,000\r\n${private_text}\r\n")
+set(source_text "7\n00:00:01,5 --> 00:00:02,000\n${private_text}\n")
 file(WRITE "${source_file}" "${source_text}")
+# file(WRITE) runs in text mode, so on Windows every LF is stored as CRLF.
+# Capture the bytes actually written and compare against those, not the string.
+file(READ "${source_file}" source_text)
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" media subtitle-repair "${source_file}" --json
@@ -20,7 +23,7 @@ execute_process(
     ERROR_VARIABLE report_error
 )
 if(NOT report_result EQUAL 1 OR
-   NOT report_output MATCHES "\"detected_encoding\": \"utf-8\"" OR
+   NOT report_output MATCHES "\"detected_encoding\": \"[Uu][Tt][Ff]-8\"" OR
    NOT report_output MATCHES "\"output_path\": null" OR
    report_output MATCHES "${private_text}")
     message(FATAL_ERROR "Default JSON diagnostics should omit subtitle text and remain preview-only (${report_result}).\n${report_output}\n${report_error}")
