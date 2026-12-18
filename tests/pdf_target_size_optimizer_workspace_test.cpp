@@ -133,5 +133,5 @@ TEST_CASE("Keep This Page Sharp gates exact per-image quality choices until a lo
 
     const auto* inspect = find_label(*page, "Inspect");
     REQUIRE(inspect != nullptr);
-    CHECK(inspect->active());
+    CHECK_FALSE(inspect->active());
 }
