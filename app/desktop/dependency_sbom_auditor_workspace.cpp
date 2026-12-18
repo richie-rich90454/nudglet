@@ -928,7 +928,7 @@ private:
         page_->begin();
 
         auto* intro = new Fl_Box(left, y + 9, full, 38,
-            "Audit explicitly selected npm, Cargo, and vcpkg dependency documents locally. No network, package manager, shell command, database, or source-file write is used.");
+            "Dependency SBOM Auditor: audit explicitly selected npm, Cargo, and vcpkg dependency documents locally. No network, package manager, shell command, database, or source-file write is used.");
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         intro->labelsize(12);
 
