@@ -813,17 +813,33 @@ struct IniDocument {
     std::size_t key_generated_bytes = 0U;
     for (const auto& item : node) {
         std::vector<YAML::Node> ancestors;
-        entries.push_back(
-            Entry{yaml_semantic(item.first, 0U, key_nodes, key_generated_bytes, ancestors, cancellation),
-                  item.first, item.second});
+        Entry entry;
+        entry.order_key =
+            yaml_semantic(item.first, 0U, key_nodes, key_generated_bytes, ancestors, cancellation);
+        // Canonicalize while the iterator value is alive; iterated nodes alias the iterator's
+        // temporary pair and must not be stored across iterations.
+        entry.key = yaml_canonical_node(item.first, depth + 1U, nodes, copies, scalar_copy_bytes, cancellation);
+        entry.value = yaml_canonical_node(item.second, depth + 1U, nodes, copies, scalar_copy_bytes, cancellation);
+        entries.push_back(std::move(entry));
     }
-    std::sort(entries.begin(), entries.end(),
-              [](const Entry& left, const Entry& right) { return left.order_key < right.order_key; });
-    for (const auto& entry : entries) {
-        auto key = yaml_canonical_node(entry.key, depth + 1U, nodes, copies, scalar_copy_bytes, cancellation);
-        auto value =
-            yaml_canonical_node(entry.value, depth + 1U, nodes, copies, scalar_copy_bytes, cancellation);
-        canonical[key] = value;
+    std::vector<std::size_t> order(entries.size());
+    for (std::size_t index = 0U; index < order.size(); ++index) {
+        order[index] = index;
+    }
+    // Sort indices rather than the entries themselves: moving YAML::Node values through
+    // std::sort's swap-based algorithm corrupts their handles.
+    std::sort(order.begin(), order.end(), [&entries](std::size_t left, std::size_t right) {
+        return entries[left].order_key < entries[right].order_key;
+    });
+    for (const auto index : order) {
+        const auto& entry = entries[index];
+        // A map key passed as a temporary Node is not owned by the map, so a scalar key must be
+        // inserted by value; otherwise later insertions reuse the freed node and duplicate it.
+        if (entry.key.IsScalar()) {
+            canonical[entry.key.Scalar()] = entry.value;
+        } else {
+            canonical[entry.key] = entry.value;
+        }
     }
     return canonical;
 }
