@@ -757,6 +757,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/true_pdf_redaction_qpdf_backend_test.cpp
         tests/markdown_asset_auditor_test.cpp
         tests/upload_doctor_test.cpp
+        tests/pdf_upload_doctor_readiness_test.cpp
         tests/table_rescue_test.cpp
         tests/citation_auditor_test.cpp
         tests/quick_capture_shelf_test.cpp
@@ -912,6 +913,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/table_rescue_workspace_test.cpp
         tests/pdf_geometry_normalizer_workspace_test.cpp
         tests/pdf_geometry_normalizer_qpdf_workspace_test.cpp
+        tests/pdf_submission_preflight_workspace_test.cpp
         tests/pdf_font_glyph_auditor_workspace_test.cpp
         tests/pdf_form_annotation_integrity_doctor_workspace_test.cpp
         tests/true_pdf_redaction_workspace_test.cpp
@@ -999,6 +1001,7 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/pdf_target_size_optimizer_workspace.cpp
         app/desktop/table_rescue_workspace.cpp
         app/desktop/pdf_geometry_normalizer_workspace.cpp
+        app/desktop/pdf_submission_preflight_workspace.cpp
         app/desktop/pdf_font_glyph_auditor_workspace.cpp
         app/desktop/pdf_form_annotation_integrity_doctor_workspace.cpp
         app/desktop/true_pdf_redaction_workspace.cpp
