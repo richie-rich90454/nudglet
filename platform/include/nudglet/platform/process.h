@@ -26,8 +26,9 @@ inline constexpr std::uint32_t kWorkerOpenFileLimitHardMaximum = 4096U;
 inline constexpr std::chrono::seconds kWorkerCpuTimeHardMaximum{600};
 
 // Best-effort native limits applied to a worker process tree. POSIX applies these through
-// setrlimit; Windows applies the memory and CPU limits through a Job Object. File-size and
-// descriptor-count limits are not exposed by the Windows Job Object API.
+// setrlimit and closes inherited descriptors before exec; Windows applies them through a Job
+// Object, which also caps the tree at a fixed active-process count and blocks desktop interaction.
+// File-size and descriptor-count limits are not exposed by the Windows Job Object API.
 struct ProcessResourceLimits {
     std::uint64_t maximum_memory_bytes{2ULL << 30U};
     std::chrono::seconds maximum_cpu_time{120};
