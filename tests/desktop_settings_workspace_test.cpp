@@ -38,8 +38,8 @@ Widget* find_widget(Fl_Group& group) {
 } // namespace
 
 TEST_CASE("Desktop settings workspace reflects injected preferences without storing documents") {
-    Fl_Tabs parent_tabs(0, 0, 1200, 800);
     Fl_Window window(0, 0, 1200, 800);
+    Fl_Tabs parent_tabs(0, 0, 1200, 800);
     auto preferences = nudglet::desktop::DesktopPreferences::load();
     nudglet::desktop::DesktopSettingsWorkspace workspace(parent_tabs, preferences, window);
 
@@ -60,7 +60,8 @@ TEST_CASE("Desktop settings workspace reflects injected preferences without stor
 
     auto* appearance = find_widget<Fl_Choice>(*page);
     REQUIRE(appearance != nullptr);
-    REQUIRE(appearance->size() == 2);
+    // Fl_Menu_::size() includes the terminating null item in FLTK 1.4.5.
+    REQUIRE(appearance->size() == 3);
     CHECK(std::string_view(appearance->text(0)) == "Standard");
     CHECK(std::string_view(appearance->text(1)) == "High contrast");
     const int expected = preferences.appearance() == nudglet::desktop::DesktopAppearance::high_contrast ? 1 : 0;
