@@ -20,7 +20,8 @@ enum class WorkerFamily {
     opencv_face_detection,
     podofo_searchable_pdf,
     archive,
-    network
+    network,
+    media
 };
 
 enum class WorkerOperation {
@@ -33,7 +34,8 @@ enum class WorkerOperation {
     face_count_rgb24,
     searchable_pdf_add_invisible_text,
     archive_list_entries,
-    network_public_http_hop
+    network_public_http_hop,
+    media_probe_streams
 };
 
 struct WorkerRoute {
