@@ -61,6 +61,20 @@ namespace diagnostics = nudglet::diagnostics;
 using json = nlohmann::json;
 
 constexpr double kPollSeconds = 0.10;
+
+// Share Check page geometry. Widgets with a top-left label need kLabelHeight of
+// clear space above their box, so every labeled input row reserves it explicitly.
+constexpr int kPagePadding = 18;
+constexpr int kMinimumContentWidth = 560;
+constexpr int kMinimumReviewHeight = 240;
+constexpr int kLabelHeight = 20;
+constexpr int kInputHeight = 30;
+constexpr int kCheckHeight = 26;
+constexpr int kButtonHeight = 36;
+constexpr int kRowGap = 8;
+constexpr int kFieldAdvance = kLabelHeight + kInputHeight + kRowGap;
+constexpr int kTabHeaderHeight = 28;
+
 constexpr std::size_t kMaximumPathBytes = 16U << 10U;
 constexpr std::size_t kMaximumLanguageInputBytes = 4U << 10U;
 constexpr std::size_t kMaximumReportBytes = 8U << 20U;
@@ -378,12 +392,15 @@ class ShareCheckWorkspace::Impl final {
         review_page_->begin();
         summary_ = new Fl_Multiline_Output(0, 0, 0, 0);
         summary_->wrap(1);
+        summary_->tooltip("Summary of the current disclosure report; long text wraps.");
         summary_->value("No disclosure report is available. A missing report is not a clear result.");
         findings_ = new Fl_Browser(0, 0, 0, 0);
         findings_->type(FL_HOLD_BROWSER);
         findings_->has_scrollbar(Fl_Browser::BOTH);
+        findings_->tooltip("Category findings; select a row to choose a disposition.");
         disposition_caption_ = make_caption(0, 0, 0, "Selected finding:");
         disposition_ = new Fl_Choice(0, 0, 0, 0);
+        disposition_->tooltip("Sharing disposition applied to the selected finding.");
         disposition_->add("Needs review");
         disposition_->add("Approved for disclosure");
         disposition_->add("Exclude before sharing");
@@ -392,6 +409,8 @@ class ShareCheckWorkspace::Impl final {
         apply_ = make_button(0, 0, 0, "Apply disposition");
         apply_->deactivate();
         note_caption_ = make_caption(0, 0, 0, "A missing report is not a clear result.");
+        note_caption_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        note_caption_->tooltip("A missing report is not a clear result.");
         review_page_->end();
 
         coverage_page_ = new Fl_Group(0, 0, 0, 0, "Coverage");
@@ -399,6 +418,7 @@ class ShareCheckWorkspace::Impl final {
         coverage_ = new Fl_Browser(0, 0, 0, 0);
         coverage_->type(FL_HOLD_BROWSER);
         coverage_->has_scrollbar(Fl_Browser::BOTH);
+        coverage_->tooltip("Per-file coverage and coverage gaps for the current report.");
         coverage_page_->end();
         review_tabs_->end();
         page_->end();
@@ -420,12 +440,13 @@ class ShareCheckWorkspace::Impl final {
 
     void layout_page(int width, int height) {
         if (title_ == nullptr) return;
-        page_->scroll_to(0, 0);
         const int px = page_->x();
         const int py = page_->y();
-        const int pad = 18;
-        const int content_width = std::max(560, width - 2 * pad);
-        const int x = px + pad;
+        // Below kMinimumContentWidth the page keeps this content width and the
+        // Fl_Scroll (type BOTH) provides horizontal scrolling instead of
+        // squeezing rows into overlapping rectangles.
+        const int content_width = std::max(kMinimumContentWidth, width - 2 * kPagePadding);
+        const int x = px + kPagePadding;
         int y = py + 16;
 
         title_->resize(x, y, content_width, 22);
@@ -433,49 +454,57 @@ class ShareCheckWorkspace::Impl final {
         description_->resize(x, y, content_width, 42);
         y += 48;
 
-        choose_files_->resize(x, y, 220, 36);
-        selected_label_->resize(x + 230, y, content_width - 230, 36);
+        choose_files_->resize(x, y, 220, kButtonHeight);
+        selected_label_->resize(x + 230, y, content_width - 230, kButtonHeight);
         y += 44;
 
-        ocr_enabled_->resize(x, y, content_width, 26);
-        y += 30;
-        tessdata_path_->resize(x, y + 18, content_width - 94, 30);
-        choose_tessdata_->resize(x + content_width - 84, y + 18, 84, 30);
-        y += 56;
-        languages_->resize(x, y + 18, content_width, 30);
-        y += 56;
+        ocr_enabled_->resize(x, y, content_width, kCheckHeight);
+        y += kCheckHeight + kRowGap;
+        tessdata_path_->resize(x, y + kLabelHeight, content_width - 94, kInputHeight);
+        choose_tessdata_->resize(x + content_width - 84, y + kLabelHeight, 84, kInputHeight);
+        y += kFieldAdvance;
+        languages_->resize(x, y + kLabelHeight, content_width, kInputHeight);
+        y += kFieldAdvance;
 
-        face_enabled_->resize(x, y, content_width, 26);
-        y += 30;
-        face_cascade_path_->resize(x, y + 18, content_width - 94, 30);
-        choose_face_cascade_->resize(x + content_width - 84, y + 18, 84, 30);
-        y += 58;
+        face_enabled_->resize(x, y, content_width, kCheckHeight);
+        y += kCheckHeight + kRowGap;
+        face_cascade_path_->resize(x, y + kLabelHeight, content_width - 94, kInputHeight);
+        choose_face_cascade_->resize(x + content_width - 84, y + kLabelHeight, 84, kInputHeight);
+        y += kFieldAdvance;
 
-        analyze_->resize(x, y, 190, 36);
-        cancel_->resize(x + 200, y, 110, 36);
-        export_->resize(x + content_width - 180, y, 180, 36);
+        analyze_->resize(x, y, 190, kButtonHeight);
+        cancel_->resize(x + 200, y, 110, kButtonHeight);
+        export_->resize(x + content_width - 180, y, 180, kButtonHeight);
         y += 44;
 
-        status_->resize(x, y, content_width, 40);
-        y += 46;
+        status_->resize(x, y, content_width, 44);
+        y += 52;
 
-        const int tabs_height = std::max(240, height - (y - py) - 12);
+        // The review area absorbs the remaining page height, with
+        // kMinimumReviewHeight as the floor that makes the page scroll instead.
+        const int tabs_height = std::max(kMinimumReviewHeight, height - (y - py) - 12);
         review_tabs_->resize(x, y, content_width, tabs_height);
-        const int inner_y = y + 28;
-        const int inner_height = std::max(1, tabs_height - 28);
+        const int inner_y = y + kTabHeaderHeight;
+        const int inner_height = std::max(1, tabs_height - kTabHeaderHeight);
         review_page_->resize(x, inner_y, content_width, inner_height);
         coverage_page_->resize(x, inner_y, content_width, inner_height);
 
-        summary_->resize(x + 8, inner_y + 8, content_width - 16, 84);
-        const int controls_y = inner_y + inner_height - 38;
-        findings_->resize(x + 8, inner_y + 100, content_width - 16,
+        const int inner_x = x + 8;
+        const int inner_width = content_width - 16;
+        summary_->resize(inner_x, inner_y + 8, inner_width, 84);
+
+        // Controls occupy their own row; the caveat gets a full-width wrapped
+        // line underneath so it can never be clipped to zero width.
+        constexpr int note_height = 20;
+        constexpr int controls_block = kButtonHeight + kRowGap + note_height + 2;
+        const int controls_y = inner_y + inner_height - controls_block;
+        findings_->resize(inner_x, inner_y + 100, inner_width,
                           std::max(28, controls_y - (inner_y + 100) - 10));
-        disposition_caption_->resize(x + 8, controls_y + 6, 140, 22);
-        disposition_->resize(x + 150, controls_y + 2, 240, 30);
-        apply_->resize(x + 400, controls_y, 160, 36);
-        const int note_x = std::min(x + 568, x + content_width);
-        note_caption_->resize(note_x, controls_y + 6, std::max(0, x + content_width - note_x), 22);
-        coverage_->resize(x + 8, inner_y + 8, content_width - 16,
+        disposition_caption_->resize(inner_x, controls_y + 7, 140, 22);
+        disposition_->resize(x + 150, controls_y + 3, 240, 30);
+        apply_->resize(x + 400, controls_y, 160, kButtonHeight);
+        note_caption_->resize(inner_x, controls_y + kButtonHeight + kRowGap, inner_width, note_height);
+        coverage_->resize(inner_x, inner_y + 8, inner_width,
                           std::max(28, inner_height - 16));
         review_tabs_->init_sizes();
         review_page_->init_sizes();
