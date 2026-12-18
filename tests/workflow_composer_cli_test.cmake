@@ -244,7 +244,7 @@ file(WRITE "${image_review_definition}" [=[
 "inputs":[{"name":"image_file","type":"file_path","required":true},{"name":"profile_file","type":"file_path","required":true}],
 "outputs":[],"steps":[
 {"type":"operation","step_id":"metadata-audit","operation_id":"nudglet.capability.021","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}}}},
-{"type":"operation","step_id":"icc-inspect","operation_id":"nudglet.capability.025","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"profile_file"}},"expected_space":{"value":{"type":"text","value":"rgb"}}}},
+{"type":"operation","step_id":"icc-inspect","operation_id":"nudglet.capability.025","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"profile_file"}},"expected_space":{"literal":{"type":"text","value":"rgb"}}}},
 {"type":"operation","step_id":"format-doctor","operation_id":"nudglet.capability.027","on_failure":"continue_independent_steps","inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}}}},
 {"type":"operation","step_id":"animation-integrity","operation_id":"nudglet.capability.028","inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}}}}
 ]}
@@ -264,11 +264,13 @@ execute_process(
             --inputs "${image_review_inputs}"
     RESULT_VARIABLE image_review_run_result OUTPUT_VARIABLE image_review_run_output
     ERROR_VARIABLE image_review_run_error)
+# report_json is a text port, so its JSON is escaped inside the workflow envelope.
+string(FIND "${image_review_run_output}" [=[\"container\": \"unknown\"]=] image_review_container_index)
 if(NOT image_review_run_result EQUAL 1 OR NOT image_review_run_output MATCHES "\"succeeded_count\": 1" OR
    NOT image_review_run_output MATCHES "\"failed_count\": 3" OR
    NOT image_review_run_output MATCHES "metadata-audit" OR NOT image_review_run_output MATCHES "icc-inspect" OR
    NOT image_review_run_output MATCHES "format-doctor" OR NOT image_review_run_output MATCHES "animation-integrity" OR
-   NOT image_review_run_output MATCHES "\"container\": \"unknown\"")
+   image_review_container_index EQUAL -1)
     message(FATAL_ERROR "The bounded image workflow adapters did not dispatch and return structured reports (${image_review_run_result}): ${image_review_run_error} ${image_review_run_output}")
 endif()
 string(FIND "${image_review_run_output}" "workflow-composer-minimal.mp4" image_review_path_index)
@@ -282,7 +284,7 @@ file(WRITE "${unsafe_image_review_definition}" [=[
 "inputs":[{"name":"image_file","type":"file_path","required":true}],"outputs":[],
 "steps":[{"type":"operation","step_id":"metadata-audit","operation_id":"nudglet.capability.021",
 "inputs":{"file":{"reference":{"scope":"workflow_input","name":"image_file"}},
-"output":{"value":{"type":"file_path","value":"must-not-be-created.png"}}}}]}
+"output":{"literal":{"type":"file_path","value":"must-not-be-created.png"}}}}]}
 ]=])
 execute_process(
     COMMAND "${NUDGLET_CLI}" workflow validate --definition "${unsafe_image_review_definition}"
