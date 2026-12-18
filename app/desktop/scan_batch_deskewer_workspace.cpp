@@ -441,6 +441,7 @@ private:
         bind(clear_button_, Action::clear_workspace, 4U);
 
         source_browser_ = new Fl_Browser(left, y + 87, full, 99);
+        source_browser_->type(FL_HOLD_BROWSER);
         source_browser_->textsize(11);
         source_browser_->callback([](Fl_Widget*, void* data) {
             auto* self = static_cast<Impl*>(data);
