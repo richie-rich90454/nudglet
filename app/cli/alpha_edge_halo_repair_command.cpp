@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -316,38 +317,54 @@ void print_error(const nudglet::OperationError& error, bool as_json, int& exit_c
     exit_code = error.code == nudglet::OperationErrorCode::cancelled ? 130 : 2;
 }
 
+struct AlphaEdgeHaloRepairCliState {
+    std::string input_path;
+    std::optional<std::string> output_path;
+    std::optional<std::string> preview_prefix;
+    std::optional<std::string> matte_text;
+    bool assume_premultiplied{};
+    bool as_json{};
+    double matte_strength{1.0};
+    double alpha_smoothing{0.0};
+    std::uint32_t color_bleed{};
+    CLI::Option* matte_strength_option{};
+};
+
 } // namespace
 
 void register_alpha_edge_halo_repair_command(CLI::App* image_app, int& operation_exit_code) {
     auto* command = image_app->add_subcommand(
         "alpha-edge", "Inspect transparent image edges and create bounded repair candidates and background previews.");
-    std::string input_path;
-    std::optional<std::string> output_path;
-    std::optional<std::string> preview_prefix;
-    std::optional<std::string> matte_text;
-    bool assume_premultiplied = false;
-    bool as_json = false;
-    double matte_strength = 1.0;
-    double alpha_smoothing = 0.0;
-    std::uint32_t color_bleed = 0U;
-    command->add_option("file", input_path, "Explicitly selected local raster image with transparency.")->required();
-    command->add_option("--output", output_path, "Optional new PNG path for the repaired transparent image.");
-    command->add_option("--preview-prefix", preview_prefix,
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<AlphaEdgeHaloRepairCliState>();
+    command->add_option("file", state->input_path, "Explicitly selected local raster image with transparency.")->required();
+    command->add_option("--output", state->output_path, "Optional new PNG path for the repaired transparent image.");
+    command->add_option("--preview-prefix", state->preview_prefix,
                         "Optional new filename prefix for light, dark, and checkerboard PNG previews.");
-    command->add_option("--matte", matte_text, "Known prior matte: white, black, or #RRGGBB.");
-    command->add_flag("--assume-premultiplied", assume_premultiplied,
+    command->add_option("--matte", state->matte_text, "Known prior matte: white, black, or #RRGGBB.");
+    command->add_flag("--assume-premultiplied", state->assume_premultiplied,
                       "Treat decoded RGB as premultiplied and explicitly un-premultiply it.");
-    auto* matte_strength_option = command->add_option("--matte-strength", matte_strength,
+    state->matte_strength_option = command->add_option("--matte-strength", state->matte_strength,
                         "Matte-removal blend strength from 0 to 1; requires --matte.")
         ->check(CLI::Range(0.0, 1.0));
-    command->add_option("--smooth-alpha", alpha_smoothing,
+    command->add_option("--smooth-alpha", state->alpha_smoothing,
                         "Conservative edge-alpha smoothing strength from 0 to 0.5.")
         ->check(CLI::Range(0.0, 0.5));
-    command->add_option("--color-bleed", color_bleed,
+    command->add_option("--color-bleed", state->color_bleed,
                         "Copy nearby visible colors into fully transparent pixels; radius 0 through 4.")
         ->check(CLI::Range(0U, kAlphaEdgeRepairMaximumColorBleedRadius));
-    command->add_flag("--json", as_json, "Write a structured JSON report.");
-    command->callback([&]() {
+    command->add_flag("--json", state->as_json, "Write a structured JSON report.");
+    command->callback([state, &operation_exit_code]() {
+        auto& input_path = state->input_path;
+        auto& output_path = state->output_path;
+        auto& preview_prefix = state->preview_prefix;
+        auto& matte_text = state->matte_text;
+        auto& assume_premultiplied = state->assume_premultiplied;
+        auto& as_json = state->as_json;
+        auto& matte_strength = state->matte_strength;
+        auto& alpha_smoothing = state->alpha_smoothing;
+        auto& color_bleed = state->color_bleed;
+        auto* matte_strength_option = state->matte_strength_option;
         if (matte_text.has_value() && !parse_matte(*matte_text).has_value()) {
             print_error({nudglet::OperationErrorCode::invalid_input,
                          "The matte must be white, black, or a six-digit #RRGGBB color."}, as_json,
