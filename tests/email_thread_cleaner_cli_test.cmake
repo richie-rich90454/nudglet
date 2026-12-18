@@ -1,3 +1,7 @@
+if(NOT DEFINED NUDGLET_CLI OR NOT DEFINED TEST_DIRECTORY)
+    message(FATAL_ERROR "NUDGLET_CLI and TEST_DIRECTORY are required")
+endif()
+
 file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}")
 
@@ -54,7 +58,8 @@ if(NOT reveal_status EQUAL 0)
 endif()
 string(JSON excerpts_revealed GET "${reveal_output}" removed_text_revealed)
 string(JSON removed_excerpt GET "${reveal_output}" removals 0 original_text)
-if(NOT excerpts_revealed OR NOT removed_excerpt STREQUAL
+string(REPLACE "\r\n" "\n" normalized_removed_excerpt "${removed_excerpt}")
+if(NOT excerpts_revealed OR NOT normalized_removed_excerpt STREQUAL
    "On Tue, 2 Dec 2026, Pat Example wrote:\n> Earlier message\n> More history\n")
     message(FATAL_ERROR "Email cleanup did not return the exact opted-in source excerpt: ${reveal_output}")
 endif()
