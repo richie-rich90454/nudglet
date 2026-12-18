@@ -681,7 +681,7 @@ add_executable(Nudglet WIN32 MACOSX_BUNDLE
 if(APPLE)
     set_target_properties(Nudglet PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/macos/Info.plist.in"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "org.nudglet.desktop"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.nudglet.Nudglet"
         MACOSX_BUNDLE_BUNDLE_NAME "Nudglet"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
