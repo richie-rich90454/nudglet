@@ -11,7 +11,6 @@ execute_process(
     COMMAND "${NUDGLET_CLI}" project link-rescue
         --url "https://example.org/page?utm_source=mail&id=42&id=43"
         --canonical-html "${html_file}"
-        --decode-component "hello%20world%2Fguide"
         --json
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
@@ -21,9 +20,21 @@ if(NOT result EQUAL 1)
 endif()
 if(NOT output MATCHES "removed_tracking_parameters\": 1" OR
    NOT output MATCHES "duplicate_parameters" OR
-   NOT output MATCHES "https://example.org/canonical\?story=7" OR
-   NOT output MATCHES "hello world/guide")
-    message(FATAL_ERROR "The Link Rescue report omitted cleanup, canonical, or decode results: ${output}")
+   NOT output MATCHES "https://example.org/canonical[?]story=7")
+    message(FATAL_ERROR "The Link Rescue report omitted cleanup or canonical results: ${output}")
+endif()
+
+# A percent-encoded space is a valid URL component byte and must decode to a space.
+execute_process(
+    COMMAND "${NUDGLET_CLI}" project link-rescue
+        --decode-component "hello%20world%2Fguide"
+        --json
+    RESULT_VARIABLE decode_result
+    OUTPUT_VARIABLE decode_output
+    ERROR_VARIABLE decode_error)
+if(NOT decode_result EQUAL 0 OR
+   NOT decode_output MATCHES "\"decoded_component\": \"hello world/guide\"")
+    message(FATAL_ERROR "A percent-encoded component should decode (${decode_result}): ${decode_error}\n${decode_output}")
 endif()
 
 execute_process(
