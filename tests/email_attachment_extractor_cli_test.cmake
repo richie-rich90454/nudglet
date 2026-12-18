@@ -127,7 +127,8 @@ if(NOT payload_before STREQUAL payload_after)
     message(FATAL_ERROR "A refused extraction attempt changed an existing payload.")
 endif()
 
-file(WRITE "${TEST_DIRECTORY}/output/${attachment_name}" "tampered")
+# Same length as the original payload so verification reaches the SHA-256 comparison.
+file(WRITE "${TEST_DIRECTORY}/output/${attachment_name}" "HELLO")
 execute_process(
     COMMAND "${NUDGLET_CLI}" mail verify-attachments
         --manifest "${manifest_path}"
