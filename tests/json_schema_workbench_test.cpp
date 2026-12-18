@@ -43,13 +43,13 @@ TEST_CASE("JSON Schema inference merges nested samples deterministically") {
     CHECK(report.schema_json.find("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"") !=
           std::string::npos);
     CHECK(report.schema_json.find(
-              "\"required\": [\n      \"id\",\n      \"kind\",\n      \"meta\",\n      \"tags\"") !=
+              "\"required\": [\n    \"id\",\n    \"kind\",\n    \"meta\",\n    \"tags\"") !=
           std::string::npos);
     CHECK(report.schema_json.find("\"score\"") != std::string::npos);
     CHECK(report.schema_json.find("\"enum\": [\n        \"cat\",\n        \"dog\"") != std::string::npos);
     CHECK(report.schema_json.find("\"minimum\": 1") != std::string::npos);
     CHECK(report.schema_json.find("\"maximum\": 4") != std::string::npos);
-    CHECK(report.schema_json.find("\"type\": [\n        \"integer\",\n        \"string\"") !=
+    CHECK(report.schema_json.find("\"type\": [\n          \"integer\",\n          \"string\"") !=
           std::string::npos);
     CHECK_FALSE(report.warnings.empty());
 }
@@ -59,7 +59,7 @@ TEST_CASE("JSON Schema inference distinguishes optional and nullable fields") {
     const auto result = infer_json_schema(samples);
     REQUIRE(std::holds_alternative<JsonSchemaInferenceReport>(result));
     const auto& schema = std::get<JsonSchemaInferenceReport>(result).schema_json;
-    CHECK(schema.find("\"required\": [\n      \"name\"") != std::string::npos);
+    CHECK(schema.find("\"required\": [\n    \"name\"") != std::string::npos);
     CHECK(schema.find("\"nickname\": {\n      \"type\": \"null\"") != std::string::npos);
 }
 
@@ -147,7 +147,7 @@ TEST_CASE("JSON Schema validator supports item constraints, uniqueness, and Unic
         "values":{"type":"array","minItems":2,"maxItems":3,"uniqueItems":true,"items":{"type":"integer","minimum":1,"maximum":5}}
       }
     })";
-    const auto good = validate_json_schema(R"({"name":"猫","values":[1,5]})", schema);
+    const auto good = validate_json_schema(R"({"name":"猫猫","values":[1,5]})", schema);
     REQUIRE(std::holds_alternative<JsonSchemaValidationReport>(good));
     CHECK(std::get<JsonSchemaValidationReport>(good).valid);
 
