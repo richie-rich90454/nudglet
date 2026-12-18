@@ -88,7 +88,10 @@ private:
         page_label_ = new Fl_Box(left + 108, y + height - 96, 200, 26, "No report loaded");
         page_label_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         next_ = add_button(left + 316, y + height - 96, 100, "Next", Action::next);
-        page_->end(); parent_->end(); previous_->deactivate(); next_->deactivate();
+        page_->end(); parent_->end();
+        page_->resizable(rows_);
+        page_->init_sizes();
+        previous_->deactivate(); next_->deactivate();
     }
 
     void set_status(std::string_view text) {
