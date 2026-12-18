@@ -5,7 +5,7 @@ endif()
 
 file(REMOVE_RECURSE "${TEST_DIRECTORY}")
 file(MAKE_DIRECTORY "${TEST_DIRECTORY}/output")
-file(WRITE "${TEST_DIRECTORY}/message.eml"
+string(CONCAT message_text
     "From: sender@example.test\r\n"
     "Message-ID: <private-message-id@example.test>\r\n"
     "MIME-Version: 1.0\r\n"
@@ -40,6 +40,11 @@ file(WRITE "${TEST_DIRECTORY}/message.eml"
     "--forwarded-boundary--\r\n"
     "--attached-boundary--\r\n"
     "--sample-boundary--\r\n")
+# CMake text-mode writes turn every LF into CRLF on Windows, which would corrupt
+# the MIME delimiters of a fixture that already contains CRLF. Write LF-only:
+# Windows yields proper CRLF, and the parser also accepts LF on other platforms.
+string(REPLACE "\r\n" "\n" message_text "${message_text}")
+file(WRITE "${TEST_DIRECTORY}/message.eml" "${message_text}")
 
 execute_process(
     COMMAND "${NUDGLET_CLI}" mail extract-attachments
