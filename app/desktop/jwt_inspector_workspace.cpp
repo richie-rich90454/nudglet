@@ -293,6 +293,8 @@ public:
 
         page_->end();
         parent_tabs.end();
+        page_->resizable(output_);
+        page_->init_sizes();
         set_busy(false);
         clear_output();
     }
@@ -487,7 +489,7 @@ private:
     Fl_Check_Button* reveal_values_{};
     Fl_Multiline_Input* token_input_{};
     Fl_Multiline_Output* output_{};
-    std::array<ActionContext, 4U> contexts_{};
+    std::array<ActionContext, 5U> contexts_{};
     std::size_t context_count_{};
     std::mutex completion_mutex_;
     std::optional<Completion> completion_;
