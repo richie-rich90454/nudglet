@@ -377,6 +377,7 @@ private:
 
         add_caption(removals_x, panes_y, pane_width, "Detected removals — select a line range");
         removals_ = new Fl_Browser(removals_x, panes_y + 24, pane_width, panes_height - 24);
+        removals_->type(FL_HOLD_BROWSER);
         removals_->textsize(12);
         removals_->when(FL_WHEN_CHANGED);
         removals_->callback(removals_changed_callback, this);
