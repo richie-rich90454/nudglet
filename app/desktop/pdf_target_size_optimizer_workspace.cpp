@@ -654,6 +654,13 @@ private:
         auto* quality_label = new Fl_Box(form_x + 398, y + 270, 108, 23, "Measured loss 0–1");
         quality_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         candidate_loss_ = add_input(form_x + 510, y + 270, 68, "", 8);
+        const int ceiling_x = form_x + 590;
+        if (ceiling_x + 140 <= left + full) {
+            auto* ceiling_label = new Fl_Box(ceiling_x, y + 270, 140, 23, "Maximum quality loss");
+            ceiling_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+            ceiling_label->labelsize(10);
+            ceiling_label->tooltip("The plan's loss ceiling still applies to every candidate you measure here.");
+        }
         add_candidate_button_ = add_button(form_x, y + 300, 120, "Add candidate", Action::add_candidate);
         remove_candidate_button_ = add_button(form_x + 128, y + 300, 128, "Remove candidate", Action::remove_candidate);
         add_candidate_button_->deactivate();
