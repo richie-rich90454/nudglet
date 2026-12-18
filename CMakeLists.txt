@@ -1896,7 +1896,8 @@ if(TARGET nudglet-worker-media)
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
-endif()if(TARGET nudglet-worker-face-detection)
+endif()
+if(TARGET nudglet-worker-face-detection)
     if(APPLE)
         install(TARGETS nudglet-worker-face-detection
             RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
