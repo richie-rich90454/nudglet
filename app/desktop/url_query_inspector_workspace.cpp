@@ -211,6 +211,7 @@ private:
         }
         report_ = std::get<query::UrlQueryReport>(std::move(result));
         page_index_ = 0U;
+        view_->value(0);
         refresh_summary();
         refresh_rows();
         set_status(report_->sensitive_values_revealed
