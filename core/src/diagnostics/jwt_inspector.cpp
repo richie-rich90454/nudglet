@@ -125,7 +125,9 @@ void add_finding(JwtInspectorReport& report, JwtInspectorFindingKind kind, JwtSe
     }
     const auto remainder = encoded.size() % 4U;
     if (remainder == 1U) {
-        return DecodeResult{false, false, token_offset + encoded.size(), {}};
+        // A single leftover base64url character cannot carry a full byte. Report the
+        // offending trailing character rather than a position past the segment end.
+        return DecodeResult{false, false, token_offset + encoded.size() - 1U, {}};
     }
     const auto decoded_size = (encoded.size() / 4U) * 3U + (remainder == 2U ? 1U : remainder == 3U ? 2U : 0U);
     if (decoded_size > maximum_decoded_bytes) {
