@@ -103,7 +103,7 @@ inline constexpr int kAvioBufferBytes = 32 * 1024;
 
 #if defined(_WIN32)
 using NativeFile = HANDLE;
-constexpr NativeFile kInvalidNativeFile = INVALID_HANDLE_VALUE;
+const NativeFile kInvalidNativeFile = INVALID_HANDLE_VALUE;
 void close_native_file(NativeFile handle) noexcept {
     if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
 }
