@@ -1207,6 +1207,7 @@ private:
         const int list_height = std::max(96, list_bottom - list_top);
         const int list_width = std::max(220, full * 36 / 100);
         entries_ = new Fl_Browser(left, list_top, list_width, list_height, "Issues / evidence / candidates");
+        entries_->type(FL_HOLD_BROWSER);
         entries_->textsize(10);
         entries_->callback(browser_callback, this);
         detail_ = new Fl_Multiline_Output(left + list_width + 10, list_top,
