@@ -143,6 +143,7 @@ add_library(nudglet_core
     core/src/workers/archive_worker_protocol.cpp
     core/src/workers/network_worker_protocol.cpp
     core/src/workers/media_worker_protocol.cpp
+    core/src/workers/image_worker_protocol.cpp
     core/src/engines/engine_manager.cpp
     core/src/engines/engine_catalog.cpp
     core/src/engines/local_archive_engine_store.cpp
@@ -428,6 +429,7 @@ add_executable(nudglet-worker-network
     app/worker/network_worker.cpp
     core/src/workers/network_worker_protocol.cpp
     core/src/workers/media_worker_protocol.cpp
+    core/src/workers/image_worker_protocol.cpp
     core/src/diagnostics/citation_network.cpp
     core/src/diagnostics/citation_auditor.cpp)
 target_include_directories(nudglet-worker-network PRIVATE core/include)
@@ -457,6 +459,22 @@ if(MSVC)
     target_compile_options(nudglet-worker-media PRIVATE /W4 /permissive- /EHsc)
 else()
     target_compile_options(nudglet-worker-media PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+endif()
+add_executable(nudglet-worker-image
+    app/worker/image_worker.cpp
+    core/src/workers/image_worker_protocol.cpp
+    core/src/diagnostics/ffmpeg_image_decoder.cpp
+    core/src/diagnostics/ffmpeg_image_encoder.cpp)
+target_include_directories(nudglet-worker-image PRIVATE core/include ${FFMPEG_INCLUDE_DIRS})
+target_compile_features(nudglet-worker-image PRIVATE cxx_std_20)
+set_target_properties(nudglet-worker-image PROPERTIES CXX_EXTENSIONS OFF)
+target_link_directories(nudglet-worker-image PRIVATE ${FFMPEG_LIBRARY_DIRS})
+target_link_libraries(nudglet-worker-image PRIVATE
+    nudglet_worker_protocol ${NUDGLET_JSON_TARGET} ${FFMPEG_LIBRARIES})
+if(MSVC)
+    target_compile_options(nudglet-worker-image PRIVATE /W4 /permissive- /EHsc)
+else()
+    target_compile_options(nudglet-worker-image PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 endif()
 set(NUDGLET_PDFIUM_SDK_ROOT "" CACHE PATH
     "Path to a source-built PDFium SDK artifact containing include/ and lib/")
@@ -836,6 +854,7 @@ if(NUDGLET_BUILD_TESTS)
         tests/archive_worker_protocol_test.cpp
         tests/network_worker_protocol_test.cpp
         tests/media_worker_protocol_test.cpp
+        tests/image_worker_protocol_test.cpp
     )
     target_compile_features(nudglet_core_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_core_tests PROPERTIES CXX_EXTENSIONS OFF)
@@ -859,6 +878,8 @@ if(NUDGLET_BUILD_TESTS)
 
     add_executable(nudglet_desktop_workspace_tests
         tests/command_palette_workspace_test.cpp
+        tests/engine_manager_workspace_test.cpp
+        tests/batch_action_queue_workspace_test.cpp
         tests/visual_difference_alignment_workspace_test.cpp
         tests/visual_duplicate_clusterer_workspace_test.cpp
         tests/table_rescue_raster_adapter_test.cpp
@@ -963,6 +984,8 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/http_response_diagnoser_workspace.cpp
         app/desktop/text_compare_workspace.cpp
         app/desktop/command_palette_workspace.cpp
+        app/desktop/engine_manager_workspace.cpp
+        app/desktop/batch_action_queue_workspace.cpp
         app/desktop/binary_hex_inspector_workspace.cpp
         app/desktop/batch_link_extractor_workspace.cpp
         app/desktop/binary_region_export.cpp
@@ -1900,6 +1923,19 @@ if(TARGET nudglet-worker-media)
         )
     else()
         install(TARGETS nudglet-worker-media
+            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    endif()
+endif()
+if(TARGET nudglet-worker-image)
+    if(APPLE)
+        install(TARGETS nudglet-worker-image
+            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME DESTINATION Nudglet.app/Contents/MacOS
+        )
+    else()
+        install(TARGETS nudglet-worker-image
             RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
