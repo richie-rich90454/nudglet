@@ -20,6 +20,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -930,16 +931,38 @@ void print_error(std::string_view message, int& exit_code) {
     exit_code = 2;
 }
 
+struct WorkflowComposerCliState {
+    std::string validate_path;
+    std::string preview_path;
+    std::string preview_inputs_path;
+    std::string run_path;
+    std::string run_inputs_path;
+    std::string template_path;
+    std::string instance_template_path;
+    std::string instance_inputs_path;
+    std::string catalog_list_path;
+    std::string catalog_save_path;
+    std::string catalog_template_path;
+    bool replace_template{};
+    std::string catalog_remove_path;
+    std::string catalog_remove_id;
+    std::string catalog_instance_path;
+    std::string catalog_instance_id;
+    std::string catalog_instance_inputs;
+};
+
 } // namespace
 
 void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code) {
     auto* workflow_command = app->add_subcommand("workflow", "Validate, preview, and run typed local workflows.");
     workflow_command->require_subcommand(1);
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<WorkflowComposerCliState>();
 
     auto* validate = workflow_command->add_subcommand("validate", "Validate a workflow definition without running steps.");
-    std::string validate_path;
-    validate->add_option("--definition", validate_path, "Version 1 workflow JSON file.")->required();
-    validate->callback([&]() {
+    validate->add_option("--definition", state->validate_path, "Version 1 workflow JSON file.")->required();
+    validate->callback([state, &operation_exit_code]() {
+        auto& validate_path = state->validate_path;
         try {
             WorkflowValueMap defaults;
             const auto definition = parse_definition(read_json_file(validate_path, kMaximumDefinitionBytes), &defaults);
@@ -950,11 +973,11 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
     });
 
     auto* preview = workflow_command->add_subcommand("preview", "Preview inputs, conditions, and outputs without invoking operations.");
-    std::string preview_path;
-    std::string preview_inputs_path;
-    preview->add_option("--definition", preview_path, "Version 1 workflow JSON file.")->required();
-    preview->add_option("--inputs", preview_inputs_path, "Optional JSON object of typed workflow inputs.");
-    preview->callback([&]() {
+    preview->add_option("--definition", state->preview_path, "Version 1 workflow JSON file.")->required();
+    preview->add_option("--inputs", state->preview_inputs_path, "Optional JSON object of typed workflow inputs.");
+    preview->callback([state, &operation_exit_code]() {
+        auto& preview_path = state->preview_path;
+        auto& preview_inputs_path = state->preview_inputs_path;
         try {
             WorkflowValueMap inputs;
             const auto definition = parse_definition(read_json_file(preview_path, kMaximumDefinitionBytes), &inputs);
@@ -980,11 +1003,11 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
     });
 
     auto* run = workflow_command->add_subcommand("run", "Run registered local operations and return per-step results.");
-    std::string run_path;
-    std::string run_inputs_path;
-    run->add_option("--definition", run_path, "Version 1 workflow JSON file.")->required();
-    run->add_option("--inputs", run_inputs_path, "Optional JSON object of typed workflow inputs.");
-    run->callback([&]() {
+    run->add_option("--definition", state->run_path, "Version 1 workflow JSON file.")->required();
+    run->add_option("--inputs", state->run_inputs_path, "Optional JSON object of typed workflow inputs.");
+    run->callback([state, &operation_exit_code]() {
+        auto& run_path = state->run_path;
+        auto& run_inputs_path = state->run_inputs_path;
         try {
             WorkflowValueMap inputs;
             const auto definition = parse_definition(read_json_file(run_path, kMaximumDefinitionBytes), &inputs);
@@ -1013,10 +1036,10 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
 
     auto* template_validate = workflow_command->add_subcommand(
         "template-validate", "Validate a reusable workflow template and its typed defaults.");
-    std::string template_path;
-    template_validate->add_option("--definition", template_path,
+    template_validate->add_option("--definition", state->template_path,
         "Reusable template JSON containing default_inputs and a workflow definition.")->required();
-    template_validate->callback([&]() {
+    template_validate->callback([state, &operation_exit_code]() {
+        auto& template_path = state->template_path;
         try {
             WorkflowValueMap defaults;
             auto definition = parse_definition(read_json_file(template_path, kMaximumDefinitionBytes), &defaults);
@@ -1035,11 +1058,11 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
 
     auto* template_instantiate = workflow_command->add_subcommand(
         "template-instantiate", "Merge typed input overrides with a reusable template's defaults.");
-    std::string instance_template_path;
-    std::string instance_inputs_path;
-    template_instantiate->add_option("--template", instance_template_path, "Reusable workflow template JSON file.")->required();
-    template_instantiate->add_option("--inputs", instance_inputs_path, "Optional typed input overrides JSON.");
-    template_instantiate->callback([&]() {
+    template_instantiate->add_option("--template", state->instance_template_path, "Reusable workflow template JSON file.")->required();
+    template_instantiate->add_option("--inputs", state->instance_inputs_path, "Optional typed input overrides JSON.");
+    template_instantiate->callback([state, &operation_exit_code]() {
+        auto& instance_template_path = state->instance_template_path;
+        auto& instance_inputs_path = state->instance_inputs_path;
         try {
             WorkflowValueMap defaults;
             auto definition = parse_definition(read_json_file(instance_template_path, kMaximumDefinitionBytes), &defaults);
@@ -1072,9 +1095,9 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
     auto* template_catalog = workflow_command->add_subcommand(
         "template-catalog", "Manage reusable workflow templates in a bounded local catalog.");
     auto* catalog_list = template_catalog->add_subcommand("list", "List reusable templates in the local catalog.");
-    std::string catalog_list_path;
-    catalog_list->add_option("--catalog", catalog_list_path, "Catalog path; defaults to Nudglet user data.");
-    catalog_list->callback([&]() {
+    catalog_list->add_option("--catalog", state->catalog_list_path, "Catalog path; defaults to Nudglet user data.");
+    catalog_list->callback([state, &operation_exit_code]() {
+        auto& catalog_list_path = state->catalog_list_path;
         try {
             const auto path = workflow_catalog_path(catalog_list_path);
             if (!workflow_catalog_exists(path)) {
@@ -1097,13 +1120,13 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
 
     auto* catalog_save = template_catalog->add_subcommand(
         "save", "Save a validated template definition to the local catalog.");
-    std::string catalog_save_path;
-    std::string catalog_template_path;
-    bool replace_template = false;
-    catalog_save->add_option("--template", catalog_template_path, "Reusable workflow JSON definition.")->required();
-    catalog_save->add_option("--catalog", catalog_save_path, "Catalog path; defaults to Nudglet user data.");
-    catalog_save->add_flag("--replace", replace_template, "Allow replacing an existing template with the same workflow ID.");
-    catalog_save->callback([&]() {
+    catalog_save->add_option("--template", state->catalog_template_path, "Reusable workflow JSON definition.")->required();
+    catalog_save->add_option("--catalog", state->catalog_save_path, "Catalog path; defaults to Nudglet user data.");
+    catalog_save->add_flag("--replace", state->replace_template, "Allow replacing an existing template with the same workflow ID.");
+    catalog_save->callback([state, &operation_exit_code]() {
+        auto& catalog_save_path = state->catalog_save_path;
+        auto& catalog_template_path = state->catalog_template_path;
+        auto& replace_template = state->replace_template;
         try {
             const auto path = workflow_catalog_path(catalog_save_path);
             const bool exists = workflow_catalog_exists(path);
@@ -1144,11 +1167,11 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
 
     auto* catalog_remove = template_catalog->add_subcommand(
         "remove", "Remove a template from the local catalog using an atomic catalog update.");
-    std::string catalog_remove_path;
-    std::string catalog_remove_id;
-    catalog_remove->add_option("--id", catalog_remove_id, "Template ID to remove.")->required();
-    catalog_remove->add_option("--catalog", catalog_remove_path, "Catalog path; defaults to Nudglet user data.");
-    catalog_remove->callback([&]() {
+    catalog_remove->add_option("--id", state->catalog_remove_id, "Template ID to remove.")->required();
+    catalog_remove->add_option("--catalog", state->catalog_remove_path, "Catalog path; defaults to Nudglet user data.");
+    catalog_remove->callback([state, &operation_exit_code]() {
+        auto& catalog_remove_path = state->catalog_remove_path;
+        auto& catalog_remove_id = state->catalog_remove_id;
         try {
             const auto path = workflow_catalog_path(catalog_remove_path);
             if (!workflow_catalog_exists(path)) {
@@ -1164,13 +1187,13 @@ void register_workflow_composer_commands(CLI::App* app, int& operation_exit_code
 
     auto* catalog_instantiate = template_catalog->add_subcommand(
         "instantiate", "Instantiate a catalog template with typed input overrides.");
-    std::string catalog_instance_path;
-    std::string catalog_instance_id;
-    std::string catalog_instance_inputs;
-    catalog_instantiate->add_option("--id", catalog_instance_id, "Template ID to instantiate.")->required();
-    catalog_instantiate->add_option("--inputs", catalog_instance_inputs, "Optional typed input overrides JSON.");
-    catalog_instantiate->add_option("--catalog", catalog_instance_path, "Catalog path; defaults to Nudglet user data.");
-    catalog_instantiate->callback([&]() {
+    catalog_instantiate->add_option("--id", state->catalog_instance_id, "Template ID to instantiate.")->required();
+    catalog_instantiate->add_option("--inputs", state->catalog_instance_inputs, "Optional typed input overrides JSON.");
+    catalog_instantiate->add_option("--catalog", state->catalog_instance_path, "Catalog path; defaults to Nudglet user data.");
+    catalog_instantiate->callback([state, &operation_exit_code]() {
+        auto& catalog_instance_path = state->catalog_instance_path;
+        auto& catalog_instance_id = state->catalog_instance_id;
+        auto& catalog_instance_inputs = state->catalog_instance_inputs;
         try {
             const auto path = workflow_catalog_path(catalog_instance_path);
             const auto loaded = load_workflow_template_catalog(path, registered_operations());
