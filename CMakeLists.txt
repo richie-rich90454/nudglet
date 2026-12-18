@@ -1020,6 +1020,14 @@ if(NUDGLET_BUILD_TESTS)
         app/desktop/text_diagnostics_workspace.cpp
         app/desktop/image_format_compatibility_workspace.cpp
         app/desktop/screen_to_table_workspace.cpp
+        tests/ics_calendar_repair_workspace_test.cpp
+        app/desktop/ics_calendar_repair_workspace.cpp
+        tests/stack_trace_organizer_workspace_test.cpp
+        app/desktop/stack_trace_organizer_workspace.cpp
+        tests/vcf_contact_repair_workspace_test.cpp
+        app/desktop/vcf_contact_repair_workspace.cpp
+        tests/desktop_settings_workspace_test.cpp
+        app/desktop/desktop_settings_workspace.cpp
     )
     target_compile_features(nudglet_desktop_workspace_tests PRIVATE cxx_std_20)
     set_target_properties(nudglet_desktop_workspace_tests PROPERTIES CXX_EXTENSIONS OFF)
