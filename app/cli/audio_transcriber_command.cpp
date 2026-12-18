@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -266,17 +267,7 @@ void print_coverage(const AudioTranscriptionCoverage& coverage) {
     std::cerr << ".\n";
 }
 
-} // namespace
-
-void register_audio_transcriber_commands(CLI::App* app, int& operation_exit_code) {
-    if (app == nullptr) {
-        return;
-    }
-    auto* audio_command = app->add_subcommand("audio", "Transcribe a selected local audio recording.");
-    audio_command->require_subcommand(1);
-    auto* transcribe_command = audio_command->add_subcommand(
-        "transcribe", "Run local Whisper.cpp recognition on a selected recording.");
-
+struct AudioTranscriberCliState {
     std::string input_path;
     std::string model_path;
     std::string media_type{"audio/wav"};
@@ -289,43 +280,70 @@ void register_audio_transcriber_commands(CLI::App* app, int& operation_exit_code
     std::uint64_t maximum_model_gib{4U};
     std::uint32_t thread_count{4U};
     bool diarize_speakers{};
+};
 
-    transcribe_command->add_option("input", input_path, "Selected local audio file.")->required();
-    transcribe_command->add_option("--model", model_path,
+} // namespace
+
+void register_audio_transcriber_commands(CLI::App* app, int& operation_exit_code) {
+    if (app == nullptr) {
+        return;
+    }
+    auto* audio_command = app->add_subcommand("audio", "Transcribe a selected local audio recording.");
+    audio_command->require_subcommand(1);
+    auto* transcribe_command = audio_command->add_subcommand(
+        "transcribe", "Run local Whisper.cpp recognition on a selected recording.");
+
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<AudioTranscriberCliState>();
+
+    transcribe_command->add_option("input", state->input_path, "Selected local audio file.")->required();
+    transcribe_command->add_option("--model", state->model_path,
                                    "Path to an already downloaded local whisper.cpp model.")->required();
-    transcribe_command->add_option("--media-type", media_type,
+    transcribe_command->add_option("--media-type", state->media_type,
                                    "Explicit audio type: audio/wav, audio/mpeg, audio/ogg, audio/opus, audio/flac, audio/aac, audio/mp4, or audio/webm.")
         ->default_val("audio/wav");
-    transcribe_command->add_option("--language", language,
+    transcribe_command->add_option("--language", state->language,
                                    "Language tag to recognize, such as en or en-US; use auto for detection.")
         ->default_val("auto");
-    transcribe_command->add_option("--format", format, "Transcript output: text, srt, vtt, or json.")
+    transcribe_command->add_option("--format", state->format, "Transcript output: text, srt, vtt, or json.")
         ->default_val("json");
-    transcribe_command->add_option("--output", output_path,
+    transcribe_command->add_option("--output", state->output_path,
                                    "Write the transcript to a new file; an existing file is never replaced.");
-    transcribe_command->add_option("--maximum-input-bytes", maximum_input_bytes,
+    transcribe_command->add_option("--maximum-input-bytes", state->maximum_input_bytes,
                                    "Maximum input file size in bytes.")
         ->check(CLI::Range(std::size_t{1U}, kAudioTranscriberHardMaximumInputBytes))
         ->default_val(64U << 20U);
-    transcribe_command->add_option("--maximum-decoded-audio-mib", maximum_decoded_audio_mib,
+    transcribe_command->add_option("--maximum-decoded-audio-mib", state->maximum_decoded_audio_mib,
                                    "Maximum mono 16 kHz decoded audio buffer size in MiB.")
         ->check(CLI::Range(std::size_t{1U}, kWhisperCppHardMaximumDecodedAudioBytes >> 20U))
         ->default_val(192U);
-    transcribe_command->add_option("--maximum-duration-seconds", maximum_duration_seconds,
+    transcribe_command->add_option("--maximum-duration-seconds", state->maximum_duration_seconds,
                                    "Maximum decoded recording duration in seconds.")
         ->check(CLI::Range(std::uint64_t{1U}, kWhisperCppHardMaximumDurationMs / 1'000U))
         ->default_val(30U * 60U);
-    transcribe_command->add_option("--maximum-model-gib", maximum_model_gib,
+    transcribe_command->add_option("--maximum-model-gib", state->maximum_model_gib,
                                    "Maximum local model size in GiB.")
         ->check(CLI::Range(std::uint64_t{1U}, kWhisperCppHardMaximumModelBytes >> 30U))
         ->default_val(4U);
-    transcribe_command->add_option("--threads", thread_count, "Bounded CPU thread count for local recognition.")
+    transcribe_command->add_option("--threads", state->thread_count, "Bounded CPU thread count for local recognition.")
         ->check(CLI::Range(std::uint32_t{1U}, kWhisperCppHardMaximumThreads))
         ->default_val(4U);
-    transcribe_command->add_flag("--diarize", diarize_speakers,
+    transcribe_command->add_flag("--diarize", state->diarize_speakers,
         "Assign approximate local acoustic speaker labels to transcript segments where evidence is sufficient.");
 
-    transcribe_command->callback([&]() {
+    transcribe_command->callback([state, &operation_exit_code]() {
+        auto& input_path = state->input_path;
+        auto& model_path = state->model_path;
+        auto& media_type = state->media_type;
+        auto& language = state->language;
+        auto& format = state->format;
+        auto& output_path = state->output_path;
+        auto& maximum_input_bytes = state->maximum_input_bytes;
+        auto& maximum_decoded_audio_mib = state->maximum_decoded_audio_mib;
+        auto& maximum_duration_seconds = state->maximum_duration_seconds;
+        auto& maximum_model_gib = state->maximum_model_gib;
+        auto& thread_count = state->thread_count;
+        auto& diarize_speakers = state->diarize_speakers;
         const auto selected_format = parse_format(format);
         if (!selected_format.has_value()) {
             print_failure({nudglet::OperationErrorCode::invalid_input,
