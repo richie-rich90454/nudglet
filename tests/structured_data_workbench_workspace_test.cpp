@@ -34,7 +34,12 @@ TEST_CASE("Structured Data Workbench desktop exposes bounded local parsing and g
         if (label == "Format") {
             const auto* choice = dynamic_cast<const Fl_Choice*>(child);
             REQUIRE(choice != nullptr);
-            format_options = choice->size();
+            // Fl_Choice::size() counts FLTK's terminating null menu item, so only
+            // entries with a non-null text are actual selectable formats.
+            format_options = 0;
+            for (int item = 0; item < choice->size(); ++item) {
+                if (choice->text(item) != nullptr) ++format_options;
+            }
         }
         primary_editor = primary_editor || label == "Primary document";
         comparison_editor = comparison_editor || label == "Comparison document";
