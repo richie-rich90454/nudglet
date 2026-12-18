@@ -13,6 +13,13 @@ endif()
 set(profile "${TEST_DIRECTORY}/malformed.icc")
 file(WRITE "${profile}" "not an ICC profile\n")
 
+# The fixture's "malformed.png" is a non-PNG byte string, which is an *unknown*
+# container (unsupported, exit 1) rather than a malformed PNG (invalid input, exit 2).
+# Write an exact-byte PNG signature with no chunks so the container is recognized
+# but structurally truncated.
+string(ASCII 137 80 78 71 13 10 26 10 png_signature)
+file(WRITE "${TEST_DIRECTORY}/malformed.png" "${png_signature}")
+
 execute_process(
     COMMAND "${NUDGLET_CLI}" image color-profile inspect "${profile}" --json
     RESULT_VARIABLE result
