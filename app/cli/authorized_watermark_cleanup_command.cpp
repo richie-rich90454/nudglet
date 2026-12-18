@@ -513,41 +513,60 @@ class PgmCursor {
 
 } // namespace
 
-void register_authorized_watermark_cleanup_command(CLI::App* image_command, int& operation_exit_code) {
-    using namespace nudglet::diagnostics;
-    auto* command = image_command->add_subcommand(
-        "watermark-cleanup", "Review and reconstruct a manually masked visible mark in an authorized PNG.");
+struct AuthorizedWatermarkCliState {
     std::string input_path_text;
     std::string mask_path_text;
     std::string output_path_text;
     std::string preview_path_text;
-    std::string method_name = "texture_exemplar";
-    std::uint32_t dilation_radius = 1U;
-    std::uint32_t patch_radius = 2U;
-    std::uint32_t search_radius = 6U;
-    std::uint32_t iterations = 80U;
-    bool confirm_authorized_edit = false;
-    command->add_option("input", input_path_text, "Explicitly selected PNG image whose visible pixels may be edited.")
+    std::string method_name{"texture_exemplar"};
+    std::uint32_t dilation_radius{1U};
+    std::uint32_t patch_radius{2U};
+    std::uint32_t search_radius{6U};
+    std::uint32_t iterations{80U};
+    bool confirm_authorized_edit{};
+};
+
+void register_authorized_watermark_cleanup_command(CLI::App* image_command, int& operation_exit_code) {
+    using namespace nudglet::diagnostics;
+    auto* command = image_command->add_subcommand(
+        "watermark-cleanup", "Review and reconstruct a manually masked visible mark in an authorized PNG.");
+    // CLI11 stores references to these targets, so the state must outlive this registration function.
+    auto state = std::make_shared<AuthorizedWatermarkCliState>();
+    command->add_option("input", state->input_path_text,
+                        "Explicitly selected PNG image whose visible pixels may be edited.")
         ->required();
-    command->add_option("--mask", mask_path_text, "User-drawn grayscale PGM mask (P2 or P5), matching the image dimensions.")
+    command->add_option("--mask", state->mask_path_text,
+                        "User-drawn grayscale PGM mask (P2 or P5), matching the image dimensions.")
         ->required();
-    command->add_option("--output", output_path_text, "New metadata-preserving PNG output path; existing files are never replaced.")
+    command->add_option("--output", state->output_path_text,
+                        "New metadata-preserving PNG output path; existing files are never replaced.")
         ->required();
-    command->add_option("--preview", preview_path_text, "New side-by-side before/after PNG preview path.")
+    command->add_option("--preview", state->preview_path_text,
+                        "New side-by-side before/after PNG preview path.")
         ->required();
-    command->add_option("--method", method_name, "frontier_inpaint, texture_exemplar, or harmonic_diffusion.")
+    command->add_option("--method", state->method_name, "frontier_inpaint, texture_exemplar, or harmonic_diffusion.")
         ->check(CLI::IsMember({"frontier_inpaint", "texture_exemplar", "harmonic_diffusion"}));
-    command->add_option("--dilation-radius", dilation_radius, "Maximum mask expansion in pixels.")
+    command->add_option("--dilation-radius", state->dilation_radius, "Maximum mask expansion in pixels.")
         ->check(CLI::Range(0U, kAuthorizedWatermarkCleanupMaximumDilationRadius));
-    command->add_option("--patch-radius", patch_radius, "Texture reconstruction patch radius in pixels.")
+    command->add_option("--patch-radius", state->patch_radius, "Texture reconstruction patch radius in pixels.")
         ->check(CLI::Range(1U, kAuthorizedWatermarkCleanupMaximumPatchRadius));
-    command->add_option("--search-radius", search_radius, "Texture exemplar search radius in pixels.")
+    command->add_option("--search-radius", state->search_radius, "Texture exemplar search radius in pixels.")
         ->check(CLI::Range(1U, kAuthorizedWatermarkCleanupMaximumSearchRadius));
-    command->add_option("--iterations", iterations, "Bounded harmonic diffusion iteration count.")
+    command->add_option("--iterations", state->iterations, "Bounded harmonic diffusion iteration count.")
         ->check(CLI::Range(1U, kAuthorizedWatermarkCleanupMaximumIterations));
-    command->add_flag("--confirm-authorized-edit", confirm_authorized_edit,
+    command->add_flag("--confirm-authorized-edit", state->confirm_authorized_edit,
         "Confirm that you own this image or have permission to modify it.")->required();
-    command->callback([&]() {
+    command->callback([state, &operation_exit_code]() {
+        auto& input_path_text = state->input_path_text;
+        auto& mask_path_text = state->mask_path_text;
+        auto& output_path_text = state->output_path_text;
+        auto& preview_path_text = state->preview_path_text;
+        auto& method_name = state->method_name;
+        auto& dilation_radius = state->dilation_radius;
+        auto& patch_radius = state->patch_radius;
+        auto& search_radius = state->search_radius;
+        auto& iterations = state->iterations;
+        auto& confirm_authorized_edit = state->confirm_authorized_edit;
         if (output_path_text == preview_path_text) {
             std::cerr << "The repaired image and comparison preview need separate output paths.\n";
             operation_exit_code = 2;
