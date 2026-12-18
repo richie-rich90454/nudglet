@@ -445,6 +445,7 @@ private:
         file_count_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         file_count_->labelsize(11);
         file_list_ = new Fl_Browser(left + 10, content_y + 66, full - 20, 66);
+        file_list_->type(FL_HOLD_BROWSER);
         file_list_->textsize(11);
 
         make_caption(left + 10, content_y + 139, full - 20,
@@ -467,6 +468,7 @@ private:
         common_prefix_->value("2");
         make_caption(left + 530, content_y + content_height - 95, std::max(120, full - 540),
                      "Similarity ignores source line and column numbers");
+        input_page_->end();
 
         results_page_ = new Fl_Group(left, content_y + 24, full, content_height - 24, "Results");
         results_page_->begin();
@@ -489,6 +491,7 @@ private:
         const int detail_height = 86;
         rows_ = new Fl_Browser(left + 10, rows_y, full - 20,
                                std::max(80, content_height - 246 - detail_height));
+        rows_->type(FL_HOLD_BROWSER);
         rows_->textsize(11);
         rows_->callback(row_selection_callback, this);
         make_caption(left + 10, rows_y + rows_->h() + 3, full - 20, "Selected result details");
