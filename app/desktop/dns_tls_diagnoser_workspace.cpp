@@ -353,6 +353,7 @@ private:
         make_caption(18, 51, 614, "Exact hostname entered (IDNA-normalized to lowercase ASCII before lookup)");
         disclosed_hostname_ = new Fl_Input(18, 72, 614, 27);
         disclosed_hostname_->readonly(1);
+        disclosed_hostname_->tooltip("The exact hostname that will be sent to this device's DNS resolver if you consent.");
 
         disclosure_ = make_readonly_text(18, 109, 614, 229);
         consent_check_ = new Fl_Check_Button(18, 344, 614, 35,
@@ -391,6 +392,7 @@ private:
         consent_confirm_button_->deactivate();
         consent_window_->show();
         consent_window_->take_focus();
+        consent_check_->take_focus();
         set_status("Review the exact hostname and disclosure. No query has been sent yet.");
     }
 
