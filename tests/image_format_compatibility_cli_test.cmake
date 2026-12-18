@@ -42,10 +42,11 @@ if(unknown_found EQUAL -1)
 endif()
 
 # A bounded AVIF brand-only sample exercises the CLI's primary-item property scope and its
-# explicit incomplete result without needing a codec or a generated pixel payload.
-string(ASCII 0 0 0 20 102 116 121 112 97 118 105 102 0 0 0 0 97 118 105 102 avif_brand_only)
+# explicit incomplete result without needing a codec or a generated pixel payload. The sample
+# contains NUL bytes that a CMake string cannot carry (string(ASCII) accepts only 1..255), so it
+# is copied from an exact-byte fixture instead.
 set(avif_input "${TEST_DIRECTORY}/brand-only.avif")
-file(WRITE "${avif_input}" "${avif_brand_only}")
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/fixtures/brand-only.avif" DESTINATION "${TEST_DIRECTORY}")
 execute_process(
     COMMAND "${NUDGLET_CLI}" image compatibility "${avif_input}" --json
     RESULT_VARIABLE avif_result
