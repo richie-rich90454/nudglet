@@ -40,7 +40,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
     } {
       Fl_Group detail_tab {
         label {Capability catalog}
-        xywh {324 108 928 852}
+        xywh {324 132 928 828}
       } {
         Fl_Box detail_category {
           label {CAPABILITY}
@@ -80,7 +80,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
       }
       Fl_Group code_reader_tab {
         label {Universal Code Reader}
-        xywh {324 108 928 852}
+        xywh {324 132 928 828}
       } {
         Fl_Box code_reader_intro {
           label {Scan local images, PDF pages, or an explicitly captured screen region for QR codes and supported barcodes. Results stay on this device.}
@@ -145,7 +145,7 @@ Function {make_dashboard()} {open return_type Fl_Window*
       }
       Fl_Group code_builder_tab {
         label {QR & Barcode Payload Builder}
-        xywh {324 108 928 852}
+        xywh {324 132 928 828}
       } {
         Fl_Box code_builder_intro {
           label {Create QR codes and product barcodes locally. Wi-Fi and contact data stay on this device.}
@@ -351,25 +351,25 @@ Function {make_dashboard()} {open return_type Fl_Window*
         } {
           Fl_Group code_builder_stdout_tab {
             label {JSON output}
-            xywh {350 830 870 112}
+            xywh {350 854 870 88}
           } {
             Fl_Text_Display code_builder_result_display {
-              xywh {352 852 866 86} labelfont 1 labelsize 12 textsize 12
+              xywh {352 860 866 78} labelfont 1 labelsize 12 textsize 12
             }
           }
           Fl_Group code_builder_stderr_tab {
             label {Standard error}
-            xywh {350 830 870 112}
+            xywh {350 854 870 88}
           } {
             Fl_Text_Display code_builder_stderr_display {
-              xywh {352 852 866 86} labelfont 1 labelsize 12 textsize 12
+              xywh {352 860 866 78} labelfont 1 labelsize 12 textsize 12
             }
           }
         }
       }
       Fl_Group cli_runner_tab {
         label {General CLI runner}
-        xywh {324 108 928 852}
+        xywh {324 132 928 828}
       } {
         Fl_Box cli_runner_intro {
           label {Run another local Nudglet command by entering its arguments as a JSON string array.}
