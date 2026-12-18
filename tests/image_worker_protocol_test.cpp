@@ -76,8 +76,10 @@ bool encoded_image_rejected(const Json& value) {
 
 TEST_CASE("Image worker decode request validates shape, version, operation, path, and limits") {
     const auto accepted = decode_image_worker_request(valid_decode_request());
-    REQUIRE(std::holds_alternative<ImageWorkerDecodeRequest>(accepted));
-    const auto& request = std::get<ImageWorkerDecodeRequest>(accepted);
+    REQUIRE(std::holds_alternative<ImageWorkerRequest>(accepted));
+    const auto& decoded_request = std::get<ImageWorkerRequest>(accepted);
+    REQUIRE(std::holds_alternative<ImageWorkerDecodeRequest>(decoded_request));
+    const auto& request = std::get<ImageWorkerDecodeRequest>(decoded_request);
     CHECK(request.image_path == "/images/sample.png");
     CHECK(request.maximum_input_bytes == (4U << 20U));
     CHECK(request.maximum_pixels == 1'000'000U);
@@ -157,8 +159,10 @@ TEST_CASE("Image worker decode request validates shape, version, operation, path
 
 TEST_CASE("Image worker encode request validates paths, format, dimensions, stride, and budgets") {
     const auto accepted = decode_image_worker_request(valid_encode_request());
-    REQUIRE(std::holds_alternative<ImageWorkerEncodeRequest>(accepted));
-    const auto& request = std::get<ImageWorkerEncodeRequest>(accepted);
+    REQUIRE(std::holds_alternative<ImageWorkerRequest>(accepted));
+    const auto& decoded_request = std::get<ImageWorkerRequest>(accepted);
+    REQUIRE(std::holds_alternative<ImageWorkerEncodeRequest>(decoded_request));
+    const auto& request = std::get<ImageWorkerEncodeRequest>(decoded_request);
     CHECK(request.pixel_path == "/images/pixels.rgba");
     CHECK(request.output_path == "/images/result.png");
     CHECK(request.pixel_format == ImageWorkerPixelFormat::rgba8);
@@ -245,13 +249,10 @@ TEST_CASE("Image worker encode request validates paths, format, dimensions, stri
 
 TEST_CASE("Image worker requests reject duplicate members and malformed envelopes") {
     const auto duplicate_decode = std::string{
-        R"({"protocol_version":1,"operation":"decode_rgb24","image_path":"/a.png",)"} +
-        R"("image_path":"/b.png","maximum_input_bytes":1024,"maximum_pixels":1024,"maximum_dimension":1024})";
+        R"json({"protocol_version":1,"operation":"decode_rgb24","image_path":"/a.png","image_path":"/b.png","maximum_input_bytes":1024,"maximum_pixels":1024,"maximum_dimension":1024})json"};
     CHECK(std::holds_alternative<nudglet::OperationError>(decode_image_worker_request(duplicate_decode)));
     const auto duplicate_encode = std::string{
-        R"({"protocol_version":1,"operation":"encode_png","pixel_path":"/a.raw","output_path":"/a.png",)"} +
-        R"("pixel_format":"rgba8","width":4,"height":2,"row_stride":16,"maximum_output_bytes":1024,)"} +
-        R"("width":5})";
+        R"json({"protocol_version":1,"operation":"encode_png","pixel_path":"/a.raw","output_path":"/a.png","pixel_format":"rgba8","width":4,"height":2,"row_stride":16,"maximum_output_bytes":1024,"width":5})json"};
     CHECK(std::holds_alternative<nudglet::OperationError>(decode_image_worker_request(duplicate_encode)));
     CHECK(std::holds_alternative<nudglet::OperationError>(decode_image_worker_request("[]")));
     CHECK(std::holds_alternative<nudglet::OperationError>(decode_image_worker_request("")));
