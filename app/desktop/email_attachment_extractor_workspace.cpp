@@ -474,6 +474,7 @@ private:
 
         make_caption(left, content_y + 486, content_width, "Attachment records");
         record_browser_ = new Fl_Browser(left, content_y + 506, content_width, 130);
+        record_browser_->type(FL_HOLD_BROWSER);
         record_browser_->callback(record_selection_callback, this);
         previous_page_button_ = make_button(left, content_y + 639, 92, 24, "Previous");
         bind(previous_page_button_, Action::previous_page);
