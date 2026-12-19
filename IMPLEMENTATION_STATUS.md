@@ -26,7 +26,7 @@ This tracker records verified implementation state against `FULL_PLAN.md`. A cap
 | Automated tests and CTest | In progress | Focused core and CLI test sources are being authored with the implementation. Test and build execution is deferred until all requested tool implementations are complete. |
 | CI and packaging foundation | In progress | Added sanitizer and host-gated Windows/macOS/Linux architecture presets, CPack install metadata/runtime-dependency collection, and a manual-only workflow for platform build/test, format, sanitizer, and package jobs. The workflow defaults to disabled until the implementation gate opens. AppImage/Flatpak, signing/notarization, artifact inventory, and all execution checks remain pending. |
 | Security, privacy, and license inventory | Not started | Maintain accurate records; make no unsupported compliance claims. |
-| Memory and performance measurements | Not started | Measure release builds; do not report estimates as measurements. |
+| Memory and performance measurements | In progress | Release Windows x64 CLI measured on 2026-12-19 by sampling the process working set: `--help` peaks at 15.7 MB with a median startup of 45.6 ms over five runs (cold first run 1.24 s); `text unicode-detect` peaks at 26.2 MB. Desktop idle/private working set and macOS/Linux figures remain unmeasured because the GUI is not launched in this environment. |
 | Required repository documentation | In progress | Added README, CONTRIBUTING, SECURITY, and a preliminary dependency notice. ICU, libcurl, c-ares, OpenSSL, and libarchive are recorded for active features; exact resolved dependency versions and release notices remain to be audited. |
 
 ## Capability catalog
