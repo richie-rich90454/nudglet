@@ -90,3 +90,6 @@ FULL_PLAN.md
 
 # generated Flatpak prefix archive
 packaging/linux/flatpak-prefix.tar.gz
+# Python build-script caches
+__pycache__/
+*.pyc
