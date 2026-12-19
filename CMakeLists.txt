@@ -1836,8 +1836,29 @@ if(DEFINED NUDGLET_WORKER_INSTALL_RPATH)
     endforeach()
 endif()
 
+set(NUDGLET_RUNTIME_DEPENDENCY_DIRECTORIES "")
+foreach(_runtime_prefix IN LISTS CMAKE_PREFIX_PATH)
+    if(IS_DIRECTORY "${_runtime_prefix}/bin")
+        list(APPEND NUDGLET_RUNTIME_DEPENDENCY_DIRECTORIES "${_runtime_prefix}/bin")
+    endif()
+endforeach()
+
+if(WIN32)
+    set(NUDGLET_RUNTIME_DEPENDENCY_FILTERS
+        PRE_EXCLUDE_REGEXES "api-ms-win-.*" "ext-ms-win-.*"
+        POST_EXCLUDE_REGEXES ".*[Ww]indows[/\\\\].*"
+        DIRECTORIES ${NUDGLET_RUNTIME_DEPENDENCY_DIRECTORIES})
+elseif(APPLE)
+    set(NUDGLET_RUNTIME_DEPENDENCY_FILTERS
+        PRE_EXCLUDE_REGEXES ".*/System/Library/.*" ".*/usr/lib/.*"
+        POST_EXCLUDE_REGEXES ".*/System/Library/.*" ".*/usr/lib/.*")
+else()
+    set(NUDGLET_RUNTIME_DEPENDENCY_FILTERS
+        PRE_EXCLUDE_REGEXES "linux-vdso.*"
+        POST_EXCLUDE_REGEXES "^/lib/.*" "^/usr/lib/.*")
+endif()
 install(TARGETS nudglet Nudglet
-    RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+    RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
@@ -1852,12 +1873,12 @@ endif()
 if(TARGET nudglet-worker-pdf)
     if(APPLE)
         install(TARGETS nudglet-worker-pdf
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-pdf
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1880,12 +1901,12 @@ endif()
 if(TARGET nudglet-worker-ocr)
     if(APPLE)
         install(TARGETS nudglet-worker-ocr
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-ocr
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1893,12 +1914,12 @@ endif()
 if(TARGET nudglet-worker-archive)
     if(APPLE)
         install(TARGETS nudglet-worker-archive
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-archive
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1906,12 +1927,12 @@ endif()
 if(TARGET nudglet-worker-network)
     if(APPLE)
         install(TARGETS nudglet-worker-network
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-network
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1919,12 +1940,12 @@ endif()
 if(TARGET nudglet-worker-media)
     if(APPLE)
         install(TARGETS nudglet-worker-media
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-media
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1932,12 +1953,12 @@ endif()
 if(TARGET nudglet-worker-image)
     if(APPLE)
         install(TARGETS nudglet-worker-image
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-image
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1945,12 +1966,12 @@ endif()
 if(TARGET nudglet-worker-face-detection)
     if(APPLE)
         install(TARGETS nudglet-worker-face-detection
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS
         )
     else()
         install(TARGETS nudglet-worker-face-detection
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
     endif()
@@ -1958,11 +1979,11 @@ endif()
 if(TARGET nudglet-worker-searchable-pdf)
     if(APPLE)
         install(TARGETS nudglet-worker-searchable-pdf
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION Nudglet.app/Contents/MacOS)
     else()
         install(TARGETS nudglet-worker-searchable-pdf
-            RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
+            RUNTIME_DEPENDENCIES ${NUDGLET_RUNTIME_DEPENDENCY_FILTERS}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     endif()
     if(EXISTS "${podofo_DIR}/copyright")
@@ -1979,22 +2000,6 @@ install(FILES LICENSE THIRD_PARTY_NOTICES.md README.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
 install(DIRECTORY docs/ DESTINATION ${CMAKE_INSTALL_DOCDIR})
-if(WIN32)
-    install(RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR}
-    )
-elseif(APPLE)
-    install(RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
-        RUNTIME DESTINATION Nudglet.app/Contents/Frameworks
-        LIBRARY DESTINATION Nudglet.app/Contents/Frameworks
-    )
-else()
-    install(RUNTIME_DEPENDENCY_SET NudgletRuntimeDependencies
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    )
-endif()
 
 set(CPACK_PACKAGE_NAME "Nudglet")
 set(CPACK_PACKAGE_VENDOR "Nudglet contributors")
