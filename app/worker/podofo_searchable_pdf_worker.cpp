@@ -39,6 +39,10 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+// Windows.h defines GetObject/DrawText as ANSI/Unicode macros that collide
+// with the PoDoFo member functions used below.
+#undef GetObject
+#undef DrawText
 #include <fcntl.h>
 #include <io.h>
 #else
